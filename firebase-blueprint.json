@@ -1,0 +1,2066 @@
+{
+  "entities": {
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public shared leaderboard record published from VIP Members settings without PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner publishing this leaderboard entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account UID shown as fallback label.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public trader display nickname on the leaderboard.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "country": {
+          "type": "string",
+          "description": "Selected country name for the leaderboard flag.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "profitBalance": {
+          "type": "number",
+          "description": "Configured leaderboard profit balance in USD."
+        },
+        "lossBalance": {
+          "type": "number",
+          "description": "Configured leaderboard loss balance in USD."
+        },
+        "netProfit": {
+          "type": "number",
+          "description": "Computed net leaderboard profit (profitBalance - lossBalance)."
+        },
+        "position": {
+          "type": "integer",
+          "description": "Fixed leaderboard rank (1-20) or 0 for automatic sorting by netProfit."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional compact profile avatar URL or data URI.",
+          "maxLength": 150000
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks the entry visible on the shared public leaderboard."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last save."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "displayName",
+        "country",
+        "profitBalance",
+        "lossBalance",
+        "netProfit",
+        "position",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "WalletAccount": {
+      "title": "WalletAccount",
+      "description": "Cross-device live and demo trading balance record synced by owner and controlled by verified admins without PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the wallet owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account numeric UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Trader display nickname shown in the admin panel.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "country": {
+          "type": "string",
+          "description": "Trader selected country label.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "currency": {
+          "type": "string",
+          "description": "Trading account currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "liveBalance": {
+          "type": "number",
+          "description": "Real-time Live account balance controlled by admin and updated by live trades."
+        },
+        "demoBalance": {
+          "type": "number",
+          "description": "Demo account balance for display in admin panel."
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Whether the user session is currently marked active."
+        },
+        "lastAdminBalanceSetAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when setting a user's live balance."
+        },
+        "vipIndicatorsGranted": {
+          "type": "boolean",
+          "description": "Admin-controlled instant access toggle for VIP Indicators without requiring a license key."
+        },
+        "lastAdminVipUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when toggling a user's VIP Indicators access."
+        },
+        "adminReminderJson": {
+          "type": "string",
+          "description": "Compact JSON string for an admin-sent reminder message.",
+          "maxLength": 4000
+        },
+        "lastAdminMessageAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when sending or clearing a reminder message."
+        },
+        "adminLockJson": {
+          "type": "string",
+          "description": "Compact JSON string for an admin account lock state.",
+          "maxLength": 1500
+        },
+        "lastAdminLockUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when locking or unlocking an account."
+        },
+        "adminIsClosed": {
+          "type": "boolean",
+          "description": "Whether an admin has closed this user account."
+        },
+        "adminClosedReason": {
+          "type": "string",
+          "description": "Reason shown on the closed account screen.",
+          "maxLength": 500
+        },
+        "lastAdminCloseUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when closing or reactivating an account."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last wallet update."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "nickname",
+        "country",
+        "currency",
+        "liveBalance",
+        "demoBalance",
+        "isOnline",
+        "lastAdminBalanceSetAtMs",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private PII-isolated user directory entry readable strictly by the owning user or verified admins.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Associated trading account UID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Private user email visible only to the owner and verified admins.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "nickname": {
+          "type": "string",
+          "description": "User display nickname.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "country": {
+          "type": "string",
+          "description": "User country name.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "currency": {
+          "type": "string",
+          "description": "Account currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "myAccountOnboardingCompleted": {
+          "type": "boolean",
+          "description": "Monotonic one-time flag recording whether the user has completed or dismissed the My Account onboarding flow."
+        },
+        "myAccountOnboardingCompletedAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds when the My Account onboarding flow was completed."
+        },
+        "hasCompletedTradingTutorial": {
+          "type": "boolean",
+          "description": "Monotonic one-time flag recording whether the user has completed or dismissed the interactive trading welcome tutorial."
+        },
+        "hasCompletedTradingTutorialAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds when the interactive trading welcome tutorial was completed."
+        },
+        "firstName": {
+          "type": "string",
+          "description": "User first name. Editable before identity verification approval; permanently locked once identity verification is approved.",
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "User last name. Editable before identity verification approval; permanently locked once identity verification is approved.",
+          "maxLength": 60
+        },
+        "dob": {
+          "type": "string",
+          "description": "User date of birth (YYYY-MM-DD). Editable before identity verification approval; permanently locked once identity verification is approved.",
+          "maxLength": 16
+        },
+        "address": {
+          "type": "string",
+          "description": "User residential address. Editable before identity verification approval; permanently locked once identity verification is approved.",
+          "maxLength": 200
+        },
+        "personalInfoLocked": {
+          "type": "boolean",
+          "description": "Monotonic server-locked flag set exclusively by authorized admins upon approving identity verification. Prevents ordinary users from modifying firstName, lastName, dob, or address."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile sync."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "email",
+        "nickname",
+        "country",
+        "currency",
+        "updatedAt"
+      ]
+    },
+    "VipAdminRecord": {
+      "title": "VipAdminRecord",
+      "description": "Delegated sub-admin Gmail approved exclusively by the Super Admin to access VIP ACCESS controls.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Lowercase Gmail address matching the document ID.",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional display label or name for this admin.",
+          "maxLength": 60
+        },
+        "addedByEmail": {
+          "type": "string",
+          "description": "Lowercase email of the Super Admin who granted access.",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when access was granted."
+        }
+      },
+      "required": [
+        "email",
+        "label",
+        "addedByEmail",
+        "addedAt"
+      ]
+    },
+    "UserTradeState": {
+      "title": "UserTradeState",
+      "description": "Private cross-device synced trading history (powering Analytics and Leaderboard profit/loss), Demo/Live balances, currency, and mode.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account UID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tradesJson": {
+          "type": "string",
+          "description": "Compact JSON array of user TradeOrder records (without bloated priceHistory arrays).",
+          "maxLength": 120000
+        },
+        "tradeCount": {
+          "type": "integer",
+          "description": "Number of trades stored in tradesJson."
+        },
+        "liveBalance": {
+          "type": "number",
+          "description": "Mirrored Live balance for fast cross-device restoration."
+        },
+        "demoBalance": {
+          "type": "number",
+          "description": "Authoritative cross-device Demo balance."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Selected account currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "accountMode": {
+          "type": "string",
+          "description": "Active trading account mode ('live' or 'demo').",
+          "enum": ["live", "demo"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last trade state sync."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "tradesJson",
+        "tradeCount",
+        "liveBalance",
+        "demoBalance",
+        "currency",
+        "accountMode",
+        "updatedAt"
+      ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Private cross-device withdrawal request submitted by a verified user and manually reviewed strictly by Super Admins.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "description": "Unique withdrawal request ID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the requesting user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account UID of the requesting user.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Private email of the requesting user visible only to owner and Super Admins.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "firstName": {
+          "type": "string",
+          "description": "Recipient first name submitted with the withdrawal.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Recipient last name submitted with the withdrawal.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "method": {
+          "type": "string",
+          "description": "Display name of the selected withdrawal payment method.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "methodId": {
+          "type": "string",
+          "description": "Stable identifier of the selected withdrawal payment method.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiveType": {
+          "type": "string",
+          "description": "Selected receiving account type (e.g., Binance ID, Personal Number, TRC-20 Wallet Address).",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "accountDetails": {
+          "type": "string",
+          "description": "Private receiving wallet address, phone number, or pay ID visible only to owner and Super Admins.",
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number",
+          "description": "Withdrawal request amount in the account currency."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Account currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Withdrawal review status.",
+          "enum": ["pending", "succeeded", "failed"]
+        },
+        "dateStr": {
+          "type": "string",
+          "description": "Display date string (DD.MM.YYYY).",
+          "minLength": 8,
+          "maxLength": 16
+        },
+        "timeStr": {
+          "type": "string",
+          "description": "Display time string (HH:MM:SS).",
+          "minLength": 5,
+          "maxLength": 16
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms recorded when the request was submitted."
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "description": "Super Admin email who manually verified or rejected the request.",
+          "maxLength": 160
+        },
+        "reviewedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the Super Admin reviewed the request."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note left by the Super Admin during manual review.",
+          "maxLength": 300
+        },
+        "refunded": {
+          "type": "boolean",
+          "description": "Whether a rejected withdrawal amount was refunded to the user's live balance."
+        },
+        "advanceFeeStatus": {
+          "type": "string",
+          "description": "Advance 10% withdrawal fee payment workflow status.",
+          "enum": ["none", "requested", "submitted", "approved", "rejected_unpaid"]
+        },
+        "feeAmount": {
+          "type": "number",
+          "description": "Calculated 10% advance commission fee amount for this withdrawal."
+        },
+        "feePaymentMethod": {
+          "type": "string",
+          "description": "Payment method locked to the user's deposit/withdrawal method for paying the advance fee.",
+          "maxLength": 48
+        },
+        "feeOrderId": {
+          "type": "string",
+          "description": "User-submitted Order ID proving advance fee payment (optional if feeTrxId is provided).",
+          "maxLength": 128
+        },
+        "feeTrxId": {
+          "type": "string",
+          "description": "User-submitted TRX / Transaction ID proving advance fee payment (optional if feeOrderId is provided).",
+          "maxLength": 128
+        },
+        "feePayerUid": {
+          "type": "string",
+          "description": "Optional payer UID or wallet account ID submitted during advance fee verification.",
+          "maxLength": 128
+        },
+        "feeRequestedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when Super Admin activated Get Fee advance payment mode."
+        },
+        "feeSubmittedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the user submitted their advance fee payment proof."
+        },
+        "feeReviewedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when Super Admin approved or rejected the advance fee payment."
+        },
+        "feeReviewedByEmail": {
+          "type": "string",
+          "description": "Super Admin email who approved or rejected the advance fee payment.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was last updated."
+        }
+      },
+      "required": [
+        "requestId",
+        "ownerUid",
+        "accountUid",
+        "userEmail",
+        "firstName",
+        "lastName",
+        "method",
+        "methodId",
+        "receiveType",
+        "accountDetails",
+        "amount",
+        "currency",
+        "status",
+        "dateStr",
+        "timeStr",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalNotification": {
+      "title": "GlobalNotification",
+      "description": "Public platform-wide notification broadcast published by verified admins for all users' main notification center.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique notification document ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Headline shown on the notification card.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "description": "Main announcement text shown to all users.",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "promoCode": {
+          "type": "string",
+          "description": "Optional promo code highlighted inside the notification.",
+          "maxLength": 32
+        },
+        "subNote": {
+          "type": "string",
+          "description": "Optional footer note displayed below the body.",
+          "maxLength": 240
+        },
+        "banner": {
+          "type": "string",
+          "description": "Optional preset banner image path.",
+          "enum": [
+            "",
+            "/assets/icons/notif_weekend_bonus.png",
+            "/assets/icons/notif_join_race.png"
+          ],
+          "maxLength": 200
+        },
+        "action": {
+          "type": "string",
+          "description": "Optional click target inside the platform.",
+          "enum": ["none", "deposit", "trader2026", "tournaments"]
+        },
+        "timestampStr": {
+          "type": "string",
+          "description": "Display timestamp string (DD/MM/YYYY HH:MM).",
+          "minLength": 8,
+          "maxLength": 24
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Always true so all users can read broadcast notifications."
+        },
+        "createdByEmail": {
+          "type": "string",
+          "description": "Verified admin email that published this notification.",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the notification was created."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the notification was published."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "promoCode",
+        "subNote",
+        "banner",
+        "action",
+        "timestampStr",
+        "isPublic",
+        "createdByEmail",
+        "createdByUid",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Cross-device deposit order created when a user proceeds to pay and marked succeeded after Binance Pay verification.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Unique deposit order ID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the depositing user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": {
+          "type": "string",
+          "description": "Selected payment method name.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "amount": {
+          "type": "number",
+          "description": "Base deposit amount requested by the user."
+        },
+        "bonusAmount": {
+          "type": "number",
+          "description": "Calculated promo bonus amount."
+        },
+        "totalCredit": {
+          "type": "number",
+          "description": "Total amount credited to live balance (amount + bonusAmount)."
+        },
+        "promoCode": {
+          "type": "string",
+          "description": "Applied promo code if any.",
+          "maxLength": 32
+        },
+        "currency": {
+          "type": "string",
+          "description": "Deposit asset or currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Deposit order verification status.",
+          "enum": ["pending", "succeeded", "failed"]
+        },
+        "matchedTxId": {
+          "type": "string",
+          "description": "Matched Binance Pay transaction ID preventing double credit.",
+          "maxLength": 128
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the deposit order was created."
+        },
+        "verifiedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the deposit order was verified."
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Platform account UID of the depositing user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the depositing user.",
+          "maxLength": 160
+        },
+        "firstName": {
+          "type": "string",
+          "description": "First name of the depositing user.",
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Last name of the depositing user.",
+          "maxLength": 60
+        },
+        "methodId": {
+          "type": "string",
+          "description": "Normalized payment method ID.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateStr": {
+          "type": "string",
+          "description": "Formatted deposit date (DD.MM.YYYY).",
+          "maxLength": 16
+        },
+        "timeStr": {
+          "type": "string",
+          "description": "Formatted deposit time (HH:MM:SS).",
+          "maxLength": 16
+        },
+        "verificationSource": {
+          "type": "string",
+          "description": "How the deposit status was determined.",
+          "enum": ["waiting", "binance_auto", "manual_admin"]
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "description": "Email of the Super Admin who manually reviewed or edited this deposit.",
+          "maxLength": 160
+        },
+        "reviewedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when a Super Admin reviewed or edited this deposit."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional Super Admin verification note.",
+          "maxLength": 300
+        },
+        "balanceCredited": {
+          "type": "boolean",
+          "description": "Whether the deposit totalCredit has already been credited to Live Balance."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the deposit order was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the deposit order was last updated."
+        }
+      },
+      "required": [
+        "orderId",
+        "ownerUid",
+        "method",
+        "amount",
+        "bonusAmount",
+        "totalCredit",
+        "promoCode",
+        "currency",
+        "status",
+        "matchedTxId",
+        "createdAtMs",
+        "verifiedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConsumedDeposit": {
+      "title": "ConsumedDeposit",
+      "description": "Immutable SHA-256 hash record of a consumed Binance Pay transaction ID preventing duplicate crediting across server restarts and accounts.",
+      "type": "object",
+      "properties": {
+        "txHash": {
+          "type": "string",
+          "description": "Lowercase 64-character SHA-256 hex hash of the Binance Pay transaction ID.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user whose order claimed this transaction.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Deposit order ID associated with this claimed transaction.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "amount": {
+          "type": "number",
+          "description": "Matched incoming payment amount."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Matched uppercase currency code.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the transaction was claimed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the transaction was claimed."
+        }
+      },
+      "required": [
+        "txHash",
+        "ownerUid",
+        "orderId",
+        "amount",
+        "currency",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "UserChartState": {
+      "title": "UserChartState",
+      "description": "Private cross-device synced chart workspace state including timeframe, chart style, drawings, and indicators.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timeframe": {
+          "type": "string",
+          "description": "Selected chart timeframe key.",
+          "enum": ["5s", "10s", "15s", "30s", "1m", "2m", "3m", "5m", "10m", "15m", "30m", "1h", "4h", "1d"]
+        },
+        "chartStyle": {
+          "type": "string",
+          "description": "Selected chart visual style.",
+          "enum": ["candles", "hollow", "bars", "area", "heiken"]
+        },
+        "drawings": {
+          "type": "array",
+          "description": "Bounded native list of ChartDrawing objects (max 150)."
+        },
+        "drawingsCount": {
+          "type": "integer",
+          "description": "Exact item count matching drawings.length."
+        },
+        "indicators": {
+          "type": "array",
+          "description": "Bounded native list of ChartIndicator objects (max 50)."
+        },
+        "indicatorsCount": {
+          "type": "integer",
+          "description": "Exact item count matching indicators.length."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last chart state save."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "timeframe",
+        "chartStyle",
+        "drawings",
+        "drawingsCount",
+        "indicators",
+        "indicatorsCount",
+        "updatedAt"
+      ]
+    },
+    "UserFinancialState": {
+      "title": "UserFinancialState",
+      "description": "Private cross-device synced account financial history (deposits, withdrawals, converted types, and deleted tombstones).",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account UID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deposits": {
+          "type": "array",
+          "description": "Bounded native list of deposit history records (max 200)."
+        },
+        "depositsCount": {
+          "type": "integer",
+          "description": "Exact item count matching deposits.length."
+        },
+        "withdrawals": {
+          "type": "array",
+          "description": "Bounded native list of withdrawal history records (max 200)."
+        },
+        "withdrawalsCount": {
+          "type": "integer",
+          "description": "Exact item count matching withdrawals.length."
+        },
+        "deletedIds": {
+          "type": "array",
+          "description": "Bounded native list of deleted/converted transaction tombstones (max 300)."
+        },
+        "deletedCount": {
+          "type": "integer",
+          "description": "Exact item count matching deletedIds.length."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last financial state update."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "deposits",
+        "depositsCount",
+        "withdrawals",
+        "withdrawalsCount",
+        "deletedIds",
+        "deletedCount",
+        "updatedAt"
+      ]
+    },
+    "IdentityVerification": {
+      "title": "IdentityVerification",
+      "description": "Manual identity verification submission per authenticated user with compressed document previews, admin review decision, and real-time status synchronization.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trading account UID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Private user email visible only to owner and authorized admins.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name submitted for identity verification.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "firstName": {
+          "type": "string",
+          "description": "First name submitted by the user.",
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Last name submitted by the user.",
+          "maxLength": 60
+        },
+        "dob": {
+          "type": "string",
+          "description": "Date of birth in YYYY-MM-DD format.",
+          "maxLength": 16
+        },
+        "country": {
+          "type": "string",
+          "description": "Issuing country selected for the document.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "address": {
+          "type": "string",
+          "description": "Residential address from user profile.",
+          "maxLength": 200
+        },
+        "documentType": {
+          "type": "string",
+          "description": "Selected identity document type.",
+          "enum": [
+            "identity_card",
+            "national_id",
+            "passport",
+            "residence_permit",
+            "driving_license"
+          ]
+        },
+        "frontImageData": {
+          "type": "string",
+          "description": "Compressed JPEG data URI of the front side or passport photo page.",
+          "minLength": 1,
+          "maxLength": 320000
+        },
+        "backImageData": {
+          "type": "string",
+          "description": "Compressed JPEG data URI of the back side (empty string for passport).",
+          "maxLength": 320000
+        },
+        "frontFileName": {
+          "type": "string",
+          "description": "Original filename of the front side image.",
+          "maxLength": 160
+        },
+        "backFileName": {
+          "type": "string",
+          "description": "Original filename of the back side image.",
+          "maxLength": 160
+        },
+        "verificationStatus": {
+          "type": "string",
+          "description": "Authoritative manual verification status controlled strictly by admins.",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "rejectionReason": {
+          "type": "string",
+          "description": "Admin-supplied reason explaining why verification requires resubmission.",
+          "maxLength": 1000
+        },
+        "rejectedSides": {
+          "type": "array",
+          "description": "Bounded list (max 3) of rejected document sides ('front', 'back', 'passport')."
+        },
+        "rejectedSidesCount": {
+          "type": "integer",
+          "description": "Exact item count matching rejectedSides.length."
+        },
+        "attemptNumber": {
+          "type": "integer",
+          "description": "Submission attempt counter starting at 1 and incrementing on resubmission."
+        },
+        "submittedAtMs": {
+          "type": "number",
+          "description": "Epoch ms of the latest user submission or resubmission."
+        },
+        "reviewedAtMs": {
+          "type": "number",
+          "description": "Epoch ms of the latest admin decision (0 while pending)."
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reviewing admin (empty while pending).",
+          "maxLength": 128
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "description": "Email of the reviewing admin (empty while pending).",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last modification."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "userEmail",
+        "fullName",
+        "firstName",
+        "lastName",
+        "dob",
+        "country",
+        "address",
+        "documentType",
+        "frontImageData",
+        "backImageData",
+        "frontFileName",
+        "backFileName",
+        "verificationStatus",
+        "rejectionReason",
+        "rejectedSides",
+        "rejectedSidesCount",
+        "attemptNumber",
+        "submittedAtMs",
+        "reviewedAtMs",
+        "reviewedByUid",
+        "reviewedByEmail",
+        "updatedAt"
+      ]
+    },
+    "IdentityVerificationLog": {
+      "title": "IdentityVerificationLog",
+      "description": "Immutable append-only audit log for manual identity verification submissions and admin decisions.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "Unique audit log ID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetOwnerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user whose verification changed.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetAccountUid": {
+          "type": "string",
+          "description": "Trading account UID of the target user.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Email of the target user.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "description": "Verification lifecycle event.",
+          "enum": ["submitted", "resubmitted", "approved", "rejected"]
+        },
+        "attemptNumber": {
+          "type": "integer",
+          "description": "Submission attempt number at the time of this event."
+        },
+        "actorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user or admin performing the action.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "description": "Email of the actor performing the action.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "rejectionReason": {
+          "type": "string",
+          "description": "Reason recorded on rejection events.",
+          "maxLength": 1000
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms recorded when the event occurred."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the audit log entry was written."
+        }
+      },
+      "required": [
+        "logId",
+        "targetOwnerUid",
+        "targetAccountUid",
+        "targetEmail",
+        "action",
+        "attemptNumber",
+        "actorUid",
+        "actorEmail",
+        "rejectionReason",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "VerifiedDocumentVault": {
+      "title": "VerifiedDocumentVault",
+      "description": "Permanent, admin-only archive of approved users' identity verification details and document snapshots for future matching, review, and troubleshooting.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified user (matches document ID).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trader numeric Account ID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the verified user.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name snapshot at approval time.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "firstName": {
+          "type": "string",
+          "description": "First name snapshot.",
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Last name snapshot.",
+          "maxLength": 60
+        },
+        "dob": {
+          "type": "string",
+          "description": "Date of birth snapshot (DD-MM-YYYY).",
+          "maxLength": 16
+        },
+        "country": {
+          "type": "string",
+          "description": "Country snapshot.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "address": {
+          "type": "string",
+          "description": "Address snapshot.",
+          "maxLength": 200
+        },
+        "documentType": {
+          "type": "string",
+          "description": "Type of approved identity document.",
+          "enum": [
+            "identity_card",
+            "national_id",
+            "passport",
+            "residence_permit",
+            "driving_license"
+          ]
+        },
+        "frontImageData": {
+          "type": "string",
+          "description": "Compressed front/passport base64 data URI.",
+          "minLength": 1,
+          "maxLength": 320000,
+          "pattern": "^data:image/(jpeg|jpg|png|webp);base64,.*$"
+        },
+        "backImageData": {
+          "type": "string",
+          "description": "Compressed back side base64 data URI (empty for passport).",
+          "maxLength": 320000
+        },
+        "frontFileName": {
+          "type": "string",
+          "description": "Original front/passport filename.",
+          "maxLength": 160
+        },
+        "backFileName": {
+          "type": "string",
+          "description": "Original back side filename.",
+          "maxLength": 160
+        },
+        "attemptNumber": {
+          "type": "integer",
+          "description": "Submission attempt number that was approved."
+        },
+        "submittedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the approved submission was uploaded."
+        },
+        "approvedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when an authorized admin approved and vaulted this record."
+        },
+        "approvedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the approving admin.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "approvedByEmail": {
+          "type": "string",
+          "description": "Email of the approving admin.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "caseStatus": {
+          "type": "string",
+          "description": "Internal Service Access case tracking status.",
+          "enum": [
+            "archived",
+            "reviewing",
+            "resolved"
+          ]
+        },
+        "adminNotes": {
+          "type": "string",
+          "description": "Optional admin troubleshooting and matching notes.",
+          "maxLength": 1500
+        },
+        "noteUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when adminNotes or caseStatus was last updated."
+        },
+        "noteUpdatedByEmail": {
+          "type": "string",
+          "description": "Email of the admin who last updated the notes/case status.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the verified record was archived."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the vault record was last updated."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "accountUid",
+        "userEmail",
+        "fullName",
+        "firstName",
+        "lastName",
+        "dob",
+        "country",
+        "address",
+        "documentType",
+        "frontImageData",
+        "backImageData",
+        "frontFileName",
+        "backFileName",
+        "attemptNumber",
+        "submittedAtMs",
+        "approvedAtMs",
+        "approvedByUid",
+        "approvedByEmail",
+        "caseStatus",
+        "adminNotes",
+        "noteUpdatedAtMs",
+        "noteUpdatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentPolicy": {
+      "title": "PaymentPolicy",
+      "description": "Global payment policy and server configuration managed strictly by verified Super Admins (Pay ID, amount-specific QR rules, limits, withdrawal fee %, auto-verify settings, availability flags, and payment notice).",
+      "type": "object",
+      "properties": {
+        "policyId": {
+          "type": "string",
+          "description": "Singleton document ID ('global').",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "binancePayId": {
+          "type": "string",
+          "description": "Override Binance Pay ID displayed to users (empty falls back to server config).",
+          "maxLength": 64
+        },
+        "binanceDefaultQrUrl": {
+          "type": "string",
+          "description": "Default public Binance Pay QR image URL (https:// or /assets/).",
+          "maxLength": 500
+        },
+        "binanceQrRulesJson": {
+          "type": "string",
+          "description": "Bounded JSON array of amount-specific QR rules ({ id, label, amount, qrUrl, enabled }).",
+          "maxLength": 25000
+        },
+        "autoVerifyEnabled": {
+          "type": "boolean",
+          "description": "Enables or pauses automatic Binance Pay deposit verification polling."
+        },
+        "pollIntervalSec": {
+          "type": "number",
+          "description": "Background verification polling interval in seconds (4–60)."
+        },
+        "orderExpiryMinutes": {
+          "type": "number",
+          "description": "Deposit order payment window countdown duration in minutes (15–360)."
+        },
+        "minDepositAmount": {
+          "type": "number",
+          "description": "Minimum deposit amount (1–100000)."
+        },
+        "maxDepositAmount": {
+          "type": "number",
+          "description": "Maximum deposit amount (10–1000000)."
+        },
+        "minWithdrawalAmount": {
+          "type": "number",
+          "description": "Minimum withdrawal amount (1–100000)."
+        },
+        "maxWithdrawalAmount": {
+          "type": "number",
+          "description": "Maximum withdrawal amount (10–1000000)."
+        },
+        "withdrawalFeePercent": {
+          "type": "number",
+          "description": "Withdrawal processing fee percentage (0–50)."
+        },
+        "depositsEnabled": {
+          "type": "boolean",
+          "description": "Global switch for accepting deposits."
+        },
+        "withdrawalsEnabled": {
+          "type": "boolean",
+          "description": "Global switch for accepting withdrawal requests."
+        },
+        "binancePayEnabled": {
+          "type": "boolean",
+          "description": "Global switch for Binance Pay channel."
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "Temporarily pauses payment actions with notice banner."
+        },
+        "paymentNotice": {
+          "type": "string",
+          "description": "Optional notice banner shown on the payment screen.",
+          "maxLength": 400
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "description": "Verified Super Admin email who last updated the policy.",
+          "maxLength": 160
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the policy was last updated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "policyId",
+        "binancePayId",
+        "binanceDefaultQrUrl",
+        "binanceQrRulesJson",
+        "autoVerifyEnabled",
+        "pollIntervalSec",
+        "orderExpiryMinutes",
+        "minDepositAmount",
+        "maxDepositAmount",
+        "minWithdrawalAmount",
+        "maxWithdrawalAmount",
+        "withdrawalFeePercent",
+        "depositsEnabled",
+        "withdrawalsEnabled",
+        "binancePayEnabled",
+        "maintenanceMode",
+        "paymentNotice",
+        "updatedByEmail",
+        "updatedAtMs",
+        "updatedAt"
+      ]
+    },
+    "CryptoWallet": {
+      "title": "CryptoWallet",
+      "description": "Public non-PII crypto deposit wallet address and QR code entry managed strictly by verified Super Admins under Payment Policy.",
+      "type": "object",
+      "properties": {
+        "walletId": {
+          "type": "string",
+          "description": "Document ID matching the crypto wallet entry.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "asset": {
+          "type": "string",
+          "description": "Crypto asset symbol (e.g., USDT, BTC, ETH, USDC).",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "network": {
+          "type": "string",
+          "description": "Short network code (e.g., BSC, TRX, ETH, BTC).",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "networkLabel": {
+          "type": "string",
+          "description": "Display network name (e.g., BNB Smart Chain (BEP20)).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "description": "On-chain deposit wallet address.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "qrImage": {
+          "type": "string",
+          "description": "QR image URL (https:// or /assets/) or compressed base64 data URI (<= 180000 chars).",
+          "maxLength": 180000
+        },
+        "contractEnding": {
+          "type": "string",
+          "description": "Optional last characters of the token contract address.",
+          "maxLength": 20
+        },
+        "minDepositText": {
+          "type": "string",
+          "description": "Optional minimum deposit display text (e.g., More than 0.01 USDT).",
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional deposit network info note shown above the QR code.",
+          "maxLength": 240
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this crypto deposit network is active for users."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display order priority (0-1000)."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms when this wallet entry was last updated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "walletId",
+        "asset",
+        "network",
+        "networkLabel",
+        "address",
+        "qrImage",
+        "contractEnding",
+        "minDepositText",
+        "note",
+        "enabled",
+        "sortOrder",
+        "updatedAtMs",
+        "updatedAt"
+      ]
+    },
+    "SupportChat": {
+      "title": "SupportChat",
+      "description": "Real-time per-user E-Pay (bKash/Nagad) live support conversation thread readable strictly by the owning user and verified admins.",
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "description": "Support chat ID matching the owning user's Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user requesting support.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "description": "Trader account numeric UID.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the user requesting support.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name of the user requesting support.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "channel": {
+          "type": "string",
+          "description": "Support channel category.",
+          "enum": ["epay"]
+        },
+        "methodId": {
+          "type": "string",
+          "description": "Latest deposit method ID (e.g. pop-bkash, pop-nagad).",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "methodName": {
+          "type": "string",
+          "description": "Latest deposit method display name (e.g. Bkash (P2C), Nagad (P2C)).",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Latest deposit order ID associated with the conversation.",
+          "maxLength": 32
+        },
+        "amount": {
+          "type": "number",
+          "description": "Latest requested deposit amount."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code of the deposit request.",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,8}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Conversation lifecycle status.",
+          "enum": ["open", "closed"]
+        },
+        "lastMessageText": {
+          "type": "string",
+          "description": "Preview of the most recent message.",
+          "maxLength": 500
+        },
+        "lastMessageSenderRole": {
+          "type": "string",
+          "description": "Role of the most recent message sender.",
+          "enum": ["", "user", "admin"]
+        },
+        "lastMessageAtMs": {
+          "type": "number",
+          "description": "Epoch ms of the latest message or order context update."
+        },
+        "unreadByAdmin": {
+          "type": "integer",
+          "description": "Count of unread user messages waiting for admin reply."
+        },
+        "unreadByUser": {
+          "type": "integer",
+          "description": "Count of unread admin replies waiting for the user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last conversation update."
+        }
+      },
+      "required": [
+        "chatId",
+        "ownerUid",
+        "accountUid",
+        "userEmail",
+        "userName",
+        "channel",
+        "methodId",
+        "methodName",
+        "orderId",
+        "amount",
+        "currency",
+        "status",
+        "lastMessageText",
+        "lastMessageSenderRole",
+        "lastMessageAtMs",
+        "unreadByAdmin",
+        "unreadByUser",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Immutable live chat message inside a user's E-Pay support conversation.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "description": "Unique message ID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "description": "Parent support chat ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderRole": {
+          "type": "string",
+          "description": "Role of the message author.",
+          "enum": ["user", "admin"]
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderEmail": {
+          "type": "string",
+          "description": "Verified lowercase email of the sender.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "text": {
+          "type": "string",
+          "description": "Message body text.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Optional deposit order ID attached to this message.",
+          "maxLength": 32
+        },
+        "methodName": {
+          "type": "string",
+          "description": "Optional payment method label attached to this message.",
+          "maxLength": 48
+        },
+        "amount": {
+          "type": "number",
+          "description": "Optional deposit amount attached to this message."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Optional currency code attached to this message.",
+          "maxLength": 8
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the message was created."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        }
+      },
+      "required": [
+        "messageId",
+        "chatId",
+        "senderUid",
+        "senderRole",
+        "senderName",
+        "senderEmail",
+        "text",
+        "orderId",
+        "methodName",
+        "amount",
+        "currency",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Real-time member support request ticket (Verification, Deposit/Withdrawal, Other issue) visible strictly to the owning user and verified admins.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountUid": { "type": "string", "maxLength": 32 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "subjectType": { "type": "string", "enum": ["verification", "deposit_withdrawal", "other"] },
+        "subjectLabel": { "type": "string", "maxLength": 120 },
+        "subIssue": { "type": "string", "maxLength": 240 },
+        "transactionId": { "type": "string", "maxLength": 64 },
+        "transactionSummary": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["open", "answered", "closed"] },
+        "lastMessageText": { "type": "string", "maxLength": 500 },
+        "lastMessageSenderRole": { "type": "string", "enum": ["user", "admin"] },
+        "lastMessageAtMs": { "type": "number" },
+        "unreadByAdmin": { "type": "number" },
+        "unreadByUser": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ticketId",
+        "ownerUid",
+        "accountUid",
+        "userEmail",
+        "userName",
+        "subjectType",
+        "subjectLabel",
+        "subIssue",
+        "transactionId",
+        "transactionSummary",
+        "status",
+        "lastMessageText",
+        "lastMessageSenderRole",
+        "lastMessageAtMs",
+        "unreadByAdmin",
+        "unreadByUser",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicketMessage": {
+      "title": "SupportTicketMessage",
+      "description": "Immutable message inside a member support ticket thread, with optional compressed image attachment previews.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "attachments": { "type": "array", "description": "Up to 3 compressed image data-URL previews." },
+        "attachmentNames": { "type": "array", "description": "Display names matching attachments array." },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageId",
+        "ticketId",
+        "senderUid",
+        "senderRole",
+        "senderName",
+        "text",
+        "attachments",
+        "attachmentNames",
+        "createdAtMs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leaderboardEntries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Shared public leaderboard overrides published by verified VIP members."
+    },
+    "/walletAccounts/{accountUid}": {
+      "schema": {
+        "$ref": "#/entities/WalletAccount"
+      },
+      "description": "Non-PII cross-device trading wallet balances synced in real time; admins can set any user's liveBalance."
+    },
+    "/userProfiles/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "PII-isolated private user profiles readable only by the owner or verified admins."
+    },
+    "/vipAdmins/{adminEmail}": {
+      "schema": {
+        "$ref": "#/entities/VipAdminRecord"
+      },
+      "description": "Delegated sub-admin allowlist managed exclusively by the Super Admin."
+    },
+    "/userTradeStates/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/UserTradeState"
+      },
+      "description": "Private per-user cross-device trade history, analytics source data, demo/live balances, currency, and account mode."
+    },
+    "/withdrawalRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/WithdrawalRequest"
+      },
+      "description": "Cross-device withdrawal requests submitted by users (always pending) and manually reviewed strictly by Super Admins."
+    },
+    "/globalNotifications/{notifId}": {
+      "schema": {
+        "$ref": "#/entities/GlobalNotification"
+      },
+      "description": "Broadcast notifications created by verified admins and readable by all users in real time."
+    },
+    "/depositRequests/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/DepositRequest"
+      },
+      "description": "Cross-device deposit orders tracked during automated Binance Pay verification."
+    },
+    "/userChartStates/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/UserChartState"
+      },
+      "description": "Private per-user cross-device chart state (timeframe, chartStyle, drawings, indicators)."
+    },
+    "/userFinancialStates/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/UserFinancialState"
+      },
+      "description": "Private per-user cross-device financial history (deposits, withdrawals, edits, and deletions)."
+    },
+    "/identityVerifications/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/IdentityVerification"
+      },
+      "description": "Private manual identity verification requests readable strictly by the owning user or authorized admins; approval/rejection strictly admin-only."
+    },
+    "/identityVerificationLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/IdentityVerificationLog"
+      },
+      "description": "Immutable append-only audit log for identity verification submissions and admin decisions."
+    },
+    "/verifiedDocumentVault/{ownerUid}": {
+      "schema": {
+        "$ref": "#/entities/VerifiedDocumentVault"
+      },
+      "description": "Permanent admin-only Service Access vault storing approved users' verified documents and personal details for future review, matching, and troubleshooting."
+    },
+    "/paymentPolicies/{policyId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentPolicy"
+      },
+      "description": "Singleton global payment policy configuration readable publicly for checkout/display and writable strictly by verified Super Admins."
+    },
+    "/paymentPolicies/{policyId}/cryptoWallets/{walletId}": {
+      "schema": {
+        "$ref": "#/entities/CryptoWallet"
+      },
+      "description": "Configurable crypto deposit wallet addresses and QR images readable publicly for checkout and writable strictly by verified Super Admins."
+    },
+    "/supportChats/{chatId}": {
+      "schema": {
+        "$ref": "#/entities/SupportChat"
+      },
+      "description": "Real-time per-user E-Pay (bKash/Nagad) live support conversation threads."
+    },
+    "/supportChats/{chatId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/SupportMessage"
+      },
+      "description": "Immutable live chat messages inside a user's E-Pay support thread."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": {
+        "$ref": "#/entities/SupportTicket"
+      },
+      "description": "Real-time member support tickets (Verification, Deposit/Withdrawal, Other issue) accessible only by the ticket owner and verified admins."
+    },
+    "/supportTickets/{ticketId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/SupportTicketMessage"
+      },
+      "description": "Immutable messages and compressed image previews inside a member support ticket thread."
+    },
+    "/consumedDeposits/{txHash}": {
+      "schema": {
+        "$ref": "#/entities/ConsumedDeposit"
+      },
+      "description": "Immutable SHA-256 hashes of consumed Binance Pay transaction IDs preventing double-crediting across restarts and accounts."
+    }
+  }
+}
