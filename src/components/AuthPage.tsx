@@ -349,24 +349,24 @@ const LoginCodeBanner: React.FC<LoginCodeBannerProps> = ({
   );
 };
 
-/* Google multi-color G mark */
-const GoogleLogoMark: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
-  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+/* Google multi-color G mark matching the uploaded icon button */
+const GoogleLogoMark: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
     <path
-      fill="#EA4335"
-      d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.28-3.28C17.68 1.62 15.09.5 12 .5 7.45.5 3.51 3.11 1.61 6.91l3.82 2.96C6.34 7.12 8.94 5.04 12 5.04z"
+      fill="#FFC107"
+      d="M43.611,20.083H42V20H24v8h11.303c-1.649,4.657-6.08,8-11.303,8c-6.627,0-12-5.373-12-12c0-6.627,5.373-12,12-12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C12.955,4,4,12.955,4,24c0,11.045,8.955,20,20,20c11.045,0,20-8.955,20-20C44,22.659,43.862,21.35,43.611,20.083z"
     />
     <path
-      fill="#4285F4"
-      d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.47c-.28 1.48-1.12 2.74-2.38 3.58l3.7 2.87c2.16-1.99 3.7-4.92 3.7-8.69z"
+      fill="#F14336"
+      d="M6.306,14.691l6.571,4.819C14.655,15.108,18.961,12,24,12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C16.318,4,9.656,8.337,6.306,14.691z"
     />
     <path
-      fill="#FBBC05"
-      d="M5.43 14.13c-.23-.69-.36-1.42-.36-2.18s.13-1.49.36-2.18L1.61 6.81C.59 8.84 0 11.12 0 12c0 .88.59 3.16 1.61 5.19l3.82-3.06z"
+      fill="#28B446"
+      d="M24,44c5.166,0,9.86-1.977,13.409-5.192l-6.19-5.238C29.211,35.091,26.715,36,24,36c-5.202,0-9.619-3.317-11.283-7.946l-6.522,5.025C9.505,39.556,16.227,44,24,44z"
     />
     <path
-      fill="#34A853"
-      d="M12 23.5c3.24 0 5.96-1.07 7.94-2.91l-3.7-2.87c-1.07.72-2.44 1.15-4.24 1.15-3.06 0-5.66-2.08-6.57-4.88L1.61 17.05C3.51 20.89 7.45 23.5 12 23.5z"
+      fill="#518EF8"
+      d="M43.611,20.083H42V20H24v8h11.303c-0.792,2.237-2.231,4.166-4.087,5.571c0.001-0.001,0.002-0.001,0.003-0.002l6.19,5.238C36.971,39.205,44,34,44,24C44,22.659,43.862,21.35,43.611,20.083z"
     />
   </svg>
 );
@@ -1982,20 +1982,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   <div className="h-[1px] flex-1 bg-[#3A4056]" />
                 </div>
 
-                <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-col items-center gap-2 pt-0.5">
                   <button
                     type="button"
                     disabled={googleSubmitting}
                     onClick={() => void handleGoogleAuthClick('login')}
                     aria-label="Sign in via Google"
-                    className="w-full max-w-[260px] h-[44px] px-4 rounded-[6px] border border-[#4D546B] hover:border-[#6E7796] hover:bg-white/[0.06] disabled:opacity-60 transition-all flex items-center justify-center gap-2.5 cursor-pointer text-[13px] font-bold text-white"
+                    title="Continue with Google"
+                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] active:scale-[0.97] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
                   >
-                    <GoogleLogoMark className="w-5 h-5 shrink-0" />
-                    <span>{googleSubmitting ? 'Connecting Google...' : 'Continue with Google'}</span>
+                    {googleSubmitting ? (
+                      <RefreshCw className="w-5 h-5 text-white animate-spin" />
+                    ) : (
+                      <GoogleLogoMark className="w-[24px] h-[24px] shrink-0" />
+                    )}
                   </button>
-                  <span className="text-[11px] text-[#7B839C]">
-                    Instant cross-device sync • Free & verified
-                  </span>
                 </div>
               </form>
             )}
@@ -2394,20 +2395,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   <div className="h-[1px] flex-1 bg-[#3A4056]" />
                 </div>
 
-                <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-col items-center gap-2 pt-0.5">
                   <button
                     type="button"
                     disabled={googleSubmitting}
                     onClick={() => void handleGoogleAuthClick('register')}
                     aria-label="Sign in via Google"
-                    className="w-full max-w-[260px] h-[44px] px-4 rounded-[6px] border border-[#4D546B] hover:border-[#6E7796] hover:bg-white/[0.06] disabled:opacity-60 transition-all flex items-center justify-center gap-2.5 cursor-pointer text-[13px] font-bold text-white"
+                    title="Continue with Google"
+                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] active:scale-[0.97] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
                   >
-                    <GoogleLogoMark className="w-5 h-5 shrink-0" />
-                    <span>{googleSubmitting ? 'Connecting Google...' : 'Continue with Google'}</span>
+                    {googleSubmitting ? (
+                      <RefreshCw className="w-5 h-5 text-white animate-spin" />
+                    ) : (
+                      <GoogleLogoMark className="w-[24px] h-[24px] shrink-0" />
+                    )}
                   </button>
-                  <span className="text-[11px] text-[#7B839C]">
-                    Starts with $0.00 Live & $10,000 Demo • Cloud synced
-                  </span>
                 </div>
               </form>
             )}

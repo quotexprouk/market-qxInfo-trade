@@ -204,7 +204,7 @@ export const SelectPairPanel: React.FC<SelectPairPanelProps> = ({
             </div>
           ) : (
             visiblePairs.map((pair) => {
-              const isOpen = openTabIds.includes(pair.id);
+              const isOpen = pair.id === activePairId;
               const isFav = favoriteIds.includes(pair.id);
               const isUp = pair.change24h >= 0;
               const changeLabel =

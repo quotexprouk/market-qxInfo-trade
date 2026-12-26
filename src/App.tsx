@@ -1002,7 +1002,29 @@ function AppWorkspace() {
       // Ignore storage error
     }
   }, [pinnedPairIds]);
-  const [activePairId, setActivePairId] = useState<string>('usd-pkr');
+  const [activePairId, setActivePairId] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('qx_active_pair_id_v1');
+      if (saved && ASSET_PAIRS.some((p) => p.id === saved)) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return 'usd-pkr';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('qx_active_pair_id_v1', activePairId);
+    } catch {
+      // Ignore storage error
+    }
+  }, [activePairId]);
+  useEffect(() => {
+    const pairObj = ASSET_PAIRS.find((p) => p.id === activePairId);
+    if (!pairObj) return;
+    setOpenTabs((prev) => (prev.some((p) => p.id === pairObj.id) ? prev : [...prev, pairObj]));
+  }, [activePairId]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
@@ -2947,24 +2969,37 @@ function AppWorkspace() {
       (cloudState) => {
         const isFirstHydration = didHydrateTradesUidRef.current !== authUid;
 
+        const nowForHydration = getSyncedUtcNow();
+        const activeLocalOpenTrades = latestTradesRef.current.filter(
+          (t) =>
+            !INITIAL_SEEDED_TRADE_IDS.has(t.id) &&
+            (t.status === 'open' || t.status === 'pending') &&
+            (t.status === 'pending' || t.expiryTime > nowForHydration - 5_000)
+        );
+
         if (!cloudState) {
           if (isFirstHydration) {
             didHydrateTradesUidRef.current = authUid;
             setCloudTradesHydratedForUid(authUid);
-            // Brand-new cloud account: always start with zero trade history (never inherit seeded/previous local trades).
-            setTrades([]);
+            // Preserve any active open/pending trades placed just before reload; never wipe running trades.
+            const keptTrades = activeLocalOpenTrades;
+            setTrades(keptTrades);
             try {
-              localStorage.removeItem('qx_user_trades_v1');
+              if (keptTrades.length > 0) {
+                localStorage.setItem('qx_user_trades_v1', JSON.stringify(keptTrades.slice(0, 250)));
+              } else {
+                localStorage.removeItem('qx_user_trades_v1');
+              }
             } catch {
               // Ignore storage error
             }
-            const initSig = `|${liveBalanceRef.current.toFixed(
+            const initSig = `${buildTradeSyncSignature(keptTrades)}|${liveBalanceRef.current.toFixed(
               2
             )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}|${accountModeRef.current}`;
             lastCloudTradeStateSigRef.current = initSig;
             void saveMyCloudTradeState({
               accountUid: initialWalletSyncPayloadRef.current.accountUid,
-              trades: [],
+              trades: keptTrades,
               liveBalance: liveBalanceRef.current,
               demoBalance: demoBalanceRef.current,
               currency: accountCurrencyRef.current,
@@ -2981,7 +3016,9 @@ function AppWorkspace() {
 
         const cloudOnlyTrades: TradeOrder[] = cloudState.trades.map((ct) => ({ ...ct }));
         const merged = isFirstHydration
-          ? cloudOnlyTrades
+          ? activeLocalOpenTrades.length > 0
+            ? mergeCloudAndLocalTrades(cloudState.trades, activeLocalOpenTrades)
+            : cloudOnlyTrades
           : mergeCloudAndLocalTrades(cloudState.trades, latestTradesRef.current);
         const cloudOnlySig = buildTradeSyncSignature(cloudState.trades);
         const mergedSig = buildTradeSyncSignature(merged);
@@ -6393,6 +6430,7 @@ function AppWorkspace() {
     )}|${accountCurrency}|${accountMode}`;
     if (lastCloudTradeStateSigRef.current === stateSig) return;
 
+    const hasActiveOpen = realTrades.some((t) => t.status === 'open' || t.status === 'pending');
     const timer = window.setTimeout(() => {
       if (!auth.currentUser?.emailVerified) return;
       lastCloudTradeStateSigRef.current = stateSig;
@@ -6408,7 +6446,7 @@ function AppWorkspace() {
           lastCloudTradeStateSigRef.current = '';
         }
       });
-    }, 1000);
+    }, hasActiveOpen ? 150 : 1000);
 
     return () => window.clearTimeout(timer);
   }, [

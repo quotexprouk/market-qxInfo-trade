@@ -454,9 +454,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   }, [selectedDrawingId, selectedIndicatorId]);
 
   const getScreenshotPitch = (w: number) =>
-    w < 768
-      ? Math.max(24, Math.min(36, Math.round((w || 390) / 12.2)))
-      : Math.max(20, Math.min(34, Math.round((w || 1200) / 40)));
+    Math.max(
+      14,
+      Math.round(
+        (w < 768
+          ? Math.max(24, Math.min(36, Math.round((w || 390) / 12.2)))
+          : Math.max(20, Math.min(34, Math.round((w || 1200) / 40)))) * 0.8
+      )
+    );
 
   const MAX_CANDLE_BODY_WIDTH = 47;
   const getMaxChartPitch = (w: number) =>
@@ -483,8 +488,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     targetCenterPrice: pair.id === 'usd-pkr' ? 289.626 : pair.id === 'usd-bdt' ? 131.430 : pair.basePrice,
     priceRange: pair.id === 'usd-pkr' ? 0.130 : pair.id === 'usd-bdt' ? 0.275 : pair.priceStep * 11,
     targetPriceRange: pair.id === 'usd-pkr' ? 0.130 : pair.id === 'usd-bdt' ? 0.275 : pair.priceStep * 11,
-    pitch: 28,
-    targetPitch: 28,
+    pitch: 22,
+    targetPitch: 22,
     vxMs: 0,
     vyPrice: 0,
     autoFollow: true,
@@ -1770,12 +1775,38 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.strokeStyle = isLightTheme
         ? 'rgba(28, 31, 45, 0.20)'
         : 'rgba(220, 226, 240, 0.29)';
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(Math.round(liveX) + 0.5, 0);
-      ctx.lineTo(Math.round(liveX) + 0.5, plotHeight);
-      ctx.stroke();
+      const liveLineX = Math.round(liveX) + 0.5;
+      if (style !== 'area') {
+        const liveTopY = Math.min(
+          priceToY(live.high),
+          priceToY(live.low),
+          priceToY(live.open),
+          priceToY(live.close)
+        );
+        const liveBotY = Math.max(
+          priceToY(live.high),
+          priceToY(live.low),
+          priceToY(live.open),
+          priceToY(live.close)
+        );
+        ctx.beginPath();
+        if (liveTopY > 0) {
+          ctx.moveTo(liveLineX, 0);
+          ctx.lineTo(liveLineX, Math.min(plotHeight, Math.floor(liveTopY)));
+        }
+        if (liveBotY < plotHeight) {
+          ctx.moveTo(liveLineX, Math.max(0, Math.ceil(liveBotY)));
+          ctx.lineTo(liveLineX, plotHeight);
+        }
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(liveLineX, 0);
+        ctx.lineTo(liveLineX, plotHeight);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
       ctx.restore();
 
@@ -1807,9 +1838,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       let visibleMaxHigh = -Infinity;
       let visibleMaxHighX = 0;
       let visibleMaxHighY = 0;
+      let visibleMaxHighIdx = -1;
       let visibleMinLow = Infinity;
       let visibleMinLowX = 0;
       let visibleMinLowY = 0;
+      let visibleMinLowIdx = -1;
 
       if (style === 'area') {
         const pts: Array<{ x: number; y: number }> = [];
@@ -1850,16 +1883,19 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           const yOpen = priceToY(c.open);
           const yClose = priceToY(c.close);
 
-          if (cx > 24 && cx < width - 70) {
+          // Only evaluate closed (previous) candles — never attach High/Low badge to the running candle
+          if (c.time < live.time && cx > 24 && cx < width - 70) {
             if (c.high > visibleMaxHigh) {
               visibleMaxHigh = c.high;
               visibleMaxHighX = cx;
               visibleMaxHighY = yHigh;
+              visibleMaxHighIdx = i;
             }
             if (c.low < visibleMinLow) {
               visibleMinLow = c.low;
               visibleMinLowX = cx;
               visibleMinLowY = yLow;
+              visibleMinLowIdx = i;
             }
           }
 
@@ -2110,7 +2146,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillText(endLabelText, expiryX + 9, tradeLabelY);
 
-        if (hasOpenPairTrade || !isDesktopChart) {
+        if (hasOpenPairTrade) {
           const remainingTradeSec = Math.max(0, Math.ceil((effectiveExpiryMs - liveNowMs) / 1000));
           ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
           ctx.fillStyle = isLightTheme ? '#3E4760' : '#9BA4BF';
@@ -2119,8 +2155,131 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
       ctx.restore();
 
-      // 8. Active Open Trades — Short Order Icon (candle middle -> next candle opening) or 40%-Compact Capsule Pill
-      for (const tr of trades) {
+      // 8. Active Open Trades — Short Order Icon (Dot 1 + Dot 2 + side-by-side arrow icons) or 40%-Compact Capsule Pill
+      const isShortMode = Boolean(cfg.shortOrderLabel);
+      if (isShortMode) {
+        const iconR = 5.25;
+        const dotR = 2.4;
+        const dotStrokeW = 1.4;
+        const iconStep = iconR * 2 + 2.2;
+
+        const visibleShortTrades = trades
+          .filter((tr) => tr.pairId === p.id && tr.status === 'open')
+          .map((tr) => ({ tr, ty: priceToY(tr.entryPrice) }))
+          .filter(({ ty }) => ty >= -30 && ty <= mainHeight + 30)
+          .sort((a, b) => b.tr.openTime - a.tr.openTime || b.tr.id.localeCompare(a.tr.id));
+
+        const placedShortIcons: Array<{ x: number; y: number }> = [];
+        const shortLayouts = visibleShortTrades.map(({ tr, ty }) => {
+          const candleOpenMs = Math.floor(tr.openTime / ivMs) * ivMs;
+          const tx = timeToX(candleOpenMs);
+          const dot2X = timeToX(candleOpenMs + ivMs);
+          const lineEndX = Math.max(dot2X, width);
+          const isBuy = tr.direction === 'buy';
+          const trColor = isBuy ? '#0FAF59' : '#EC5543';
+          const trFadeColor = isBuy ? 'rgba(15, 175, 89, 0.21)' : 'rgba(236, 85, 67, 0.21)';
+
+          let arrowX = tx - dotR - 1.6 - iconR;
+          while (
+            placedShortIcons.some(
+              (pt) => Math.abs(arrowX - pt.x) < iconStep && Math.abs(ty - pt.y) < iconR * 2 + 1.5
+            )
+          ) {
+            arrowX -= iconStep;
+          }
+          placedShortIcons.push({ x: arrowX, y: ty });
+
+          return { tr, ty, tx, dot2X, lineEndX, isBuy, trColor, trFadeColor, arrowX };
+        });
+
+        // Pass 1: horizontal faint stubs, continuation rays, and solid bridges (oldest -> newest)
+        ctx.save();
+        for (let i = shortLayouts.length - 1; i >= 0; i--) {
+          const { ty, tx, dot2X, lineEndX, trColor, trFadeColor, arrowX } = shortLayouts[i];
+          ctx.strokeStyle = trFadeColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          const leftStubStart = Math.max(0, Math.min(tx, arrowX - iconR - 3));
+          if (tx > leftStubStart) {
+            ctx.moveTo(leftStubStart, ty);
+            ctx.lineTo(Math.max(0, tx), ty);
+          }
+          if (lineEndX > dot2X) {
+            ctx.moveTo(Math.max(0, dot2X), ty);
+            ctx.lineTo(lineEndX, ty);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = trColor;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(Math.max(0, tx), ty);
+          ctx.lineTo(Math.max(0, dot2X), ty);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Pass 2: entry Dot 1 (candle middle) and Dot 2 (next candle opening) — white core + colored ring
+        ctx.save();
+        for (let i = shortLayouts.length - 1; i >= 0; i--) {
+          const { ty, tx, dot2X, trColor } = shortLayouts[i];
+          for (const dx of [tx, dot2X]) {
+            if (dx >= -6 && dx <= width + 6) {
+              ctx.beginPath();
+              ctx.arc(dx, ty, dotR, 0, Math.PI * 2);
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fill();
+              ctx.lineWidth = dotStrokeW;
+              ctx.strokeStyle = trColor;
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+
+        // Pass 3: circular Up/Down arrow badges fanned side-by-side to the left of Dot 1
+        ctx.save();
+        for (let i = shortLayouts.length - 1; i >= 0; i--) {
+          const { ty, isBuy, trColor, arrowX } = shortLayouts[i];
+          if (arrowX < -16 || arrowX > width + 16) continue;
+
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+          ctx.shadowBlur = 4.2;
+          ctx.shadowOffsetY = 1.1;
+          ctx.beginPath();
+          ctx.arc(arrowX, ty, iconR, 0, Math.PI * 2);
+          ctx.fillStyle = trColor;
+          ctx.fill();
+
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+
+          const arrowStem = 2.45;
+          const arrowWingX = 1.9;
+          const arrowWingY = 0.5;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.25;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          if (isBuy) {
+            ctx.moveTo(arrowX, ty + arrowStem);
+            ctx.lineTo(arrowX, ty - arrowStem);
+            ctx.moveTo(arrowX - arrowWingX, ty - arrowWingY);
+            ctx.lineTo(arrowX, ty - arrowStem);
+            ctx.lineTo(arrowX + arrowWingX, ty - arrowWingY);
+          } else {
+            ctx.moveTo(arrowX, ty - arrowStem);
+            ctx.lineTo(arrowX, ty + arrowStem);
+            ctx.moveTo(arrowX - arrowWingX, ty + arrowWingY);
+            ctx.lineTo(arrowX, ty + arrowStem);
+            ctx.lineTo(arrowX + arrowWingX, ty + arrowWingY);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else for (const tr of trades) {
         if (tr.pairId !== p.id || tr.status !== 'open') continue;
         const ty = priceToY(tr.entryPrice);
         if (ty < -30 || ty > mainHeight + 30) continue;
@@ -2134,80 +2293,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         const isBuy = tr.direction === 'buy';
         const trColor = isBuy ? '#0FAF59' : '#EC5543';
         const trFadeColor = isBuy ? 'rgba(15, 175, 89, 0.21)' : 'rgba(236, 85, 67, 0.21)';
-        const isShortMode = Boolean(cfg.shortOrderLabel);
 
         ctx.save();
-        if (isShortMode) {
-          const iconR = 5.25;
-          // Subtle thin line stub to the left of the icon & continuation ray right of Dot 2
-          ctx.strokeStyle = trFadeColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(Math.max(0, tx - iconR - 3.5), ty);
-          ctx.lineTo(Math.max(0, tx), ty);
-          if (lineEndX > dot2X) {
-            ctx.moveTo(Math.max(0, dot2X), ty);
-            ctx.lineTo(lineEndX, ty);
-          }
-          ctx.stroke();
-
-          // Solid 1.5px line from trade icon (candle middle) to next candle opening line
-          ctx.strokeStyle = trColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(Math.max(0, tx), ty);
-          ctx.lineTo(Math.max(0, dot2X), ty);
-          ctx.stroke();
-
-          // Dot 2 on next candle opening line — White core + colored ring
-          if (dot2X >= -6 && dot2X <= width + 6) {
-            ctx.beginPath();
-            ctx.arc(dot2X, ty, 2.4, 0, Math.PI * 2);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fill();
-            ctx.lineWidth = 1.4;
-            ctx.strokeStyle = trColor;
-            ctx.stroke();
-          }
-
-          // Circular Up/Down trade icon centered right in the middle of the candle (30% smaller)
-          if (tx >= -16 && tx <= width + 16) {
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-            ctx.shadowBlur = 4.2;
-            ctx.shadowOffsetY = 1.1;
-            ctx.beginPath();
-            ctx.arc(tx, ty, iconR, 0, Math.PI * 2);
-            ctx.fillStyle = trColor;
-            ctx.fill();
-
-            ctx.shadowColor = 'transparent';
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetY = 0;
-
-            const arrowStem = 2.45;
-            const arrowWingX = 1.9;
-            const arrowWingY = 0.5;
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 1.25;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            if (isBuy) {
-              ctx.moveTo(tx, ty + arrowStem);
-              ctx.lineTo(tx, ty - arrowStem);
-              ctx.moveTo(tx - arrowWingX, ty - arrowWingY);
-              ctx.lineTo(tx, ty - arrowStem);
-              ctx.lineTo(tx + arrowWingX, ty - arrowWingY);
-            } else {
-              ctx.moveTo(tx, ty - arrowStem);
-              ctx.lineTo(tx, ty + arrowStem);
-              ctx.moveTo(tx - arrowWingX, ty + arrowWingY);
-              ctx.lineTo(tx, ty + arrowStem);
-              ctx.lineTo(tx + arrowWingX, ty + arrowWingY);
-            }
-            ctx.stroke();
-          }
-        } else {
+        {
           // Thin continuation line from Dot 2 rightward
           if (lineEndX > dot2X) {
             ctx.strokeStyle = trFadeColor;
@@ -2605,11 +2693,38 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
       ctx.restore();
 
-      // 11. Floating Badges (Highest High & Lowest Low visible candle badges — compact & 30% reduced opacity)
-      if (visibleMaxHigh > -Infinity && visibleMaxHighY > (isDesktopChart ? 72 : 24) && visibleMaxHighY < plotHeight - 24) {
+      // 11. Floating Badge (Single closed-candle High OR Low extreme per screen, 50% reduced opacity)
+      const canShowHigh =
+        visibleMaxHigh > -Infinity &&
+        visibleMaxHighY > (isDesktopChart ? 72 : 24) &&
+        visibleMaxHighY < plotHeight - 24;
+      const canShowLow =
+        visibleMinLow < Infinity &&
+        visibleMinLowY > 24 &&
+        visibleMinLowY < plotHeight - 24;
+
+      let chosenExtreme: 'high' | 'low' | null = null;
+      if (canShowHigh && canShowLow) {
+        if (visibleMaxHighIdx > visibleMinLowIdx) {
+          chosenExtreme = 'high';
+        } else if (visibleMinLowIdx > visibleMaxHighIdx) {
+          chosenExtreme = 'low';
+        } else {
+          chosenExtreme =
+            Math.abs(visibleMaxHigh - curPrice) >= Math.abs(curPrice - visibleMinLow)
+              ? 'high'
+              : 'low';
+        }
+      } else if (canShowHigh) {
+        chosenExtreme = 'high';
+      } else if (canShowLow) {
+        chosenExtreme = 'low';
+      }
+
+      if (chosenExtreme === 'high') {
         const highStr = visibleMaxHigh.toFixed(p.decimals);
         ctx.save();
-        ctx.globalAlpha = 0.7;
+        ctx.globalAlpha = 0.35;
         ctx.font = '500 9.5px "Roboto", Arial, Helvetica, sans-serif';
         const hw = ctx.measureText(highStr).width + 10;
         drawRoundedBox(ctx, visibleMaxHighX - hw / 2, visibleMaxHighY - 20, hw, 15, 3);
@@ -2620,12 +2735,10 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillText(highStr, visibleMaxHighX, visibleMaxHighY - 12.5);
         ctx.restore();
-      }
-
-      if (visibleMinLow < Infinity && visibleMinLowY > 24 && visibleMinLowY < plotHeight - 24) {
+      } else if (chosenExtreme === 'low') {
         const lowStr = visibleMinLow.toFixed(p.decimals);
         ctx.save();
-        ctx.globalAlpha = 0.7;
+        ctx.globalAlpha = 0.35;
         ctx.font = '500 9.5px "Roboto", Arial, Helvetica, sans-serif';
         const lw = ctx.measureText(lowStr).width + 10;
         drawRoundedBox(ctx, visibleMinLowX - lw / 2, visibleMinLowY + 5, lw, 15, 3);

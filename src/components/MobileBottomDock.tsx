@@ -265,24 +265,25 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       {/* Mobile Trade Ticket — exact DevTools box model: p-[10px], ~173px total height */}
       <div className="mob-dock-inner p-[10px] flex flex-col">
         {/* Row 1: Pair Selector + PENDING TRADE */}
-        <div className="flex flex-wrap min-[340px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1 min-w-0 h-[22px]">
+        <div className="flex flex-wrap min-[340px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1 min-w-0 h-[26px]">
           <button
+            id="mobile-asset-btn"
             type="button"
             onClick={onOpenPairPicker}
-            className="mob-press flex items-center gap-1 min-[340px]:gap-1.5 min-w-0 flex-1 max-w-full cursor-pointer"
+            className="mob-press -ml-[8px] h-[26px] max-w-[177px] min-w-0 px-[8px] py-[5px] rounded-[4px] bg-[#2B3040] font-['Roboto',Arial,Helvetica,sans-serif] flex items-center gap-[6px] cursor-pointer shrink"
           >
             <img
               src={activePair.largeIcon ?? activePair.icon}
               alt={activePair.symbol}
-              className="w-[18px] h-[16px] min-[340px]:w-[20px] min-[340px]:h-[18px] object-contain shrink-0"
+              className="w-[20px] h-[16px] object-contain shrink-0"
             />
-            <span className="text-[12px] min-[340px]:text-[13px] font-bold text-white truncate min-w-0 leading-none">
+            <span className="max-w-[81px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
               {activePair.symbol}
             </span>
-            <span className="text-[12px] min-[340px]:text-[13px] font-bold text-[#FF8A00] tabular-nums shrink-0 ml-0.5 leading-none">
+            <span className="text-[12px] font-bold leading-[16px] text-[#FF8A00] tabular-nums whitespace-nowrap shrink-0">
               {activePair.payout}%
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#D6DBE8] shrink-0" />
+            <ChevronDown className="w-[14px] h-[14px] text-white stroke-[2.2] shrink-0" />
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
