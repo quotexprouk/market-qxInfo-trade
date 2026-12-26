@@ -159,6 +159,12 @@ service cloud.firestore {
         'lastAdminBalanceSetAtMs',
         'vipIndicatorsGranted',
         'lastAdminVipUpdatedAtMs',
+        'vipMemberGranted',
+        'lastAdminVipMemberUpdatedAtMs',
+        'advancedChartsGranted',
+        'advancedChartsExpiresAtMs',
+        'advancedChartsDurationLabel',
+        'lastAdminAdvancedChartsUpdatedAtMs',
         'adminReminderJson',
         'lastAdminMessageAtMs',
         'adminLockJson',
@@ -193,6 +199,12 @@ service cloud.firestore {
       data.lastAdminBalanceSetAtMs >= 0 &&
       (!('vipIndicatorsGranted' in data) || data.vipIndicatorsGranted is bool) &&
       (!('lastAdminVipUpdatedAtMs' in data) || ((data.lastAdminVipUpdatedAtMs is int || data.lastAdminVipUpdatedAtMs is float) && data.lastAdminVipUpdatedAtMs >= 0)) &&
+      (!('vipMemberGranted' in data) || data.vipMemberGranted is bool) &&
+      (!('lastAdminVipMemberUpdatedAtMs' in data) || ((data.lastAdminVipMemberUpdatedAtMs is int || data.lastAdminVipMemberUpdatedAtMs is float) && data.lastAdminVipMemberUpdatedAtMs >= 0)) &&
+      (!('advancedChartsGranted' in data) || data.advancedChartsGranted is bool) &&
+      (!('advancedChartsExpiresAtMs' in data) || ((data.advancedChartsExpiresAtMs is int || data.advancedChartsExpiresAtMs is float) && data.advancedChartsExpiresAtMs >= 0)) &&
+      (!('advancedChartsDurationLabel' in data) || (data.advancedChartsDurationLabel is string && data.advancedChartsDurationLabel.size() <= 32)) &&
+      (!('lastAdminAdvancedChartsUpdatedAtMs' in data) || ((data.lastAdminAdvancedChartsUpdatedAtMs is int || data.lastAdminAdvancedChartsUpdatedAtMs is float) && data.lastAdminAdvancedChartsUpdatedAtMs >= 0)) &&
       (!('adminReminderJson' in data) || (data.adminReminderJson is string && data.adminReminderJson.size() <= 4000)) &&
       (!('lastAdminMessageAtMs' in data) || ((data.lastAdminMessageAtMs is int || data.lastAdminMessageAtMs is float) && data.lastAdminMessageAtMs >= 0)) &&
       (!('adminLockJson' in data) || (data.adminLockJson is string && data.adminLockJson.size() <= 1500)) &&
@@ -1048,6 +1060,12 @@ service cloud.firestore {
             incoming().lastAdminBalanceSetAtMs == 0 &&
             (!('vipIndicatorsGranted' in incoming()) || incoming().vipIndicatorsGranted == false) &&
             (!('lastAdminVipUpdatedAtMs' in incoming()) || incoming().lastAdminVipUpdatedAtMs == 0) &&
+            (!('vipMemberGranted' in incoming()) || incoming().vipMemberGranted == false) &&
+            (!('lastAdminVipMemberUpdatedAtMs' in incoming()) || incoming().lastAdminVipMemberUpdatedAtMs == 0) &&
+            (!('advancedChartsGranted' in incoming()) || incoming().advancedChartsGranted == false) &&
+            (!('advancedChartsExpiresAtMs' in incoming()) || incoming().advancedChartsExpiresAtMs == 0) &&
+            (!('advancedChartsDurationLabel' in incoming()) || incoming().advancedChartsDurationLabel == '') &&
+            (!('lastAdminAdvancedChartsUpdatedAtMs' in incoming()) || incoming().lastAdminAdvancedChartsUpdatedAtMs == 0) &&
             (!('adminReminderJson' in incoming()) || incoming().adminReminderJson == '') &&
             (!('lastAdminMessageAtMs' in incoming()) || incoming().lastAdminMessageAtMs == 0) &&
             (!('adminLockJson' in incoming()) || incoming().adminLockJson == '') &&
@@ -1068,6 +1086,12 @@ service cloud.firestore {
             'lastAdminBalanceSetAtMs',
             'vipIndicatorsGranted',
             'lastAdminVipUpdatedAtMs',
+            'vipMemberGranted',
+            'lastAdminVipMemberUpdatedAtMs',
+            'advancedChartsGranted',
+            'advancedChartsExpiresAtMs',
+            'advancedChartsDurationLabel',
+            'lastAdminAdvancedChartsUpdatedAtMs',
             'adminReminderJson',
             'lastAdminMessageAtMs',
             'adminLockJson',
@@ -2423,6 +2447,95 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
 
       allow update, delete: if false;
+    }
+
+    function isValidAdvancedChartsConfig(data, configId) {
+      return data.keys().hasAll([
+        'configId',
+        'enabled',
+        'advanceCandles',
+        'defaultTimeframe',
+        'defaultChartStyle',
+        'syncWithMainPair',
+        'allowUserTimeframeChange',
+        'allowUserPairChange',
+        'allowUserStyleChange',
+        'showCandleCountdown',
+        'showSignalPreview',
+        'showLiveComparison',
+        'pageTitle',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'configId',
+        'enabled',
+        'advanceCandles',
+        'defaultTimeframe',
+        'defaultChartStyle',
+        'syncWithMainPair',
+        'allowUserTimeframeChange',
+        'allowUserPairChange',
+        'allowUserStyleChange',
+        'showCandleCountdown',
+        'showSignalPreview',
+        'showLiveComparison',
+        'pageTitle',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      data.configId is string &&
+      data.configId == configId &&
+      data.configId == 'global' &&
+      data.enabled is bool &&
+      data.advanceCandles is int &&
+      data.advanceCandles >= 1 &&
+      data.advanceCandles <= 5 &&
+      data.defaultTimeframe is string &&
+      data.defaultTimeframe.size() >= 2 &&
+      data.defaultTimeframe.size() <= 8 &&
+      data.defaultChartStyle is string &&
+      data.defaultChartStyle in ['area', 'candles', 'hollow', 'bars', 'heiken'] &&
+      data.syncWithMainPair is bool &&
+      data.allowUserTimeframeChange is bool &&
+      data.allowUserPairChange is bool &&
+      data.allowUserStyleChange is bool &&
+      data.showCandleCountdown is bool &&
+      data.showSignalPreview is bool &&
+      data.showLiveComparison is bool &&
+      data.pageTitle is string &&
+      data.pageTitle.size() >= 1 &&
+      data.pageTitle.size() <= 64 &&
+      data.updatedByEmail is string &&
+      data.updatedByEmail.size() >= 3 &&
+      data.updatedByEmail.size() <= 160 &&
+      request.auth.token.email is string &&
+      data.updatedByEmail == request.auth.token.email.lower() &&
+      (data.updatedAtMs is int || data.updatedAtMs is float) &&
+      data.updatedAtMs >= 0 &&
+      data.updatedAt is timestamp;
+    }
+
+    match /advancedChartsConfigs/{configId} {
+      allow get: if isVerifiedUser() && isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidAdvancedChartsConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidAdvancedChartsConfig(incoming(), configId)
+        && incoming().configId == existing().configId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
     }
   }
 }

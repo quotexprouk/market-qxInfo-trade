@@ -468,6 +468,12 @@ export interface CloudWalletAccount {
   lastAdminBalanceSetAtMs: number;
   vipIndicatorsGranted?: boolean;
   lastAdminVipUpdatedAtMs?: number;
+  vipMemberGranted?: boolean;
+  lastAdminVipMemberUpdatedAtMs?: number;
+  advancedChartsGranted?: boolean;
+  advancedChartsExpiresAtMs?: number;
+  advancedChartsDurationLabel?: string;
+  lastAdminAdvancedChartsUpdatedAtMs?: number;
   adminReminderJson?: string;
   lastAdminMessageAtMs?: number;
   adminLockJson?: string;
@@ -691,6 +697,16 @@ export function subscribeMyCloudWallet(
           lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
           vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
           lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
+          vipMemberGranted: Boolean(d.vipMemberGranted),
+          lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
+          advancedChartsGranted: Boolean(d.advancedChartsGranted),
+          advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
+          advancedChartsDurationLabel:
+            typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
+          lastAdminAdvancedChartsUpdatedAtMs: Math.max(
+            0,
+            Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
+          ),
           adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
           lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
           adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',
@@ -750,6 +766,16 @@ export function subscribeAdminCloudWallets(
           lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
           vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
           lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
+          vipMemberGranted: Boolean(d.vipMemberGranted),
+          lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
+          advancedChartsGranted: Boolean(d.advancedChartsGranted),
+          advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
+          advancedChartsDurationLabel:
+            typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
+          lastAdminAdvancedChartsUpdatedAtMs: Math.max(
+            0,
+            Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
+          ),
           adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
           lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
           adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',
@@ -924,6 +950,12 @@ export async function syncMyCloudWalletAndProfile(input: {
       lastAdminBalanceSetAtMs: 0,
       vipIndicatorsGranted: false,
       lastAdminVipUpdatedAtMs: 0,
+      vipMemberGranted: false,
+      lastAdminVipMemberUpdatedAtMs: 0,
+      advancedChartsGranted: false,
+      advancedChartsExpiresAtMs: 0,
+      advancedChartsDurationLabel: '',
+      lastAdminAdvancedChartsUpdatedAtMs: 0,
       adminReminderJson: '',
       lastAdminMessageAtMs: 0,
       adminLockJson: '',
@@ -1098,6 +1130,246 @@ export async function adminSetCloudUserVipIndicators(input: {
   }
 }
 
+export async function adminSetCloudUserVipMember(input: {
+  accountUid: string;
+  ownerUid?: string;
+  nickname: string;
+  country: string;
+  currency: string;
+  liveBalance: number;
+  demoBalance: number;
+  isOnline: boolean;
+  enabled: boolean;
+  updatedAtMs: number;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('AUTH_REQUIRED');
+  if (!user.emailVerified) throw new Error('EMAIL_UNVERIFIED');
+
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015');
+  const cleanNickname = (input.nickname.trim() || `#${cleanAccountUid}`).slice(0, 48);
+  const cleanCountry = (input.country.trim().length >= 2 ? input.country.trim() : 'Bangladesh').slice(0, 40);
+  const cleanCurrency = sanitizeCurrency(input.currency);
+  const safeLive = Math.max(0, Math.min(100_000_000, Number(input.liveBalance.toFixed(2))));
+  const safeDemo = Math.max(0, Math.min(100_000_000, Number(input.demoBalance.toFixed(2))));
+
+  const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+  const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
+  try {
+    const existingSnap = await getDoc(walletRef);
+    if (existingSnap.exists()) {
+      await updateDoc(walletRef, {
+        vipMemberGranted: Boolean(input.enabled),
+        lastAdminVipMemberUpdatedAtMs: input.updatedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
+      await setDoc(walletRef, {
+        ownerUid: ownerId,
+        accountUid: cleanAccountUid,
+        nickname: cleanNickname,
+        country: cleanCountry,
+        currency: cleanCurrency,
+        liveBalance: safeLive,
+        demoBalance: safeDemo,
+        isOnline: Boolean(input.isOnline),
+        lastAdminBalanceSetAtMs: 0,
+        vipIndicatorsGranted: false,
+        lastAdminVipUpdatedAtMs: 0,
+        vipMemberGranted: Boolean(input.enabled),
+        lastAdminVipMemberUpdatedAtMs: input.updatedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, walletPath);
+  }
+}
+
+export async function adminSetCloudUserAdvancedCharts(input: {
+  accountUid: string;
+  ownerUid?: string;
+  nickname: string;
+  country: string;
+  currency: string;
+  liveBalance: number;
+  demoBalance: number;
+  isOnline: boolean;
+  enabled: boolean;
+  expiresAtMs: number;
+  durationLabel: string;
+  updatedAtMs: number;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('AUTH_REQUIRED');
+  if (!user.emailVerified) throw new Error('EMAIL_UNVERIFIED');
+
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015');
+  const cleanNickname = (input.nickname.trim() || `#${cleanAccountUid}`).slice(0, 48);
+  const cleanCountry = (input.country.trim().length >= 2 ? input.country.trim() : 'Bangladesh').slice(0, 40);
+  const cleanCurrency = sanitizeCurrency(input.currency);
+  const safeLive = Math.max(0, Math.min(100_000_000, Number(input.liveBalance.toFixed(2))));
+  const safeDemo = Math.max(0, Math.min(100_000_000, Number(input.demoBalance.toFixed(2))));
+  const safeExpiresAtMs = input.enabled ? Math.max(0, Math.floor(Number(input.expiresAtMs || 0))) : 0;
+  const cleanDurationLabel = input.enabled ? String(input.durationLabel || '').trim().slice(0, 32) : '';
+
+  const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+  const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
+  try {
+    const existingSnap = await getDoc(walletRef);
+    if (existingSnap.exists()) {
+      await updateDoc(walletRef, {
+        advancedChartsGranted: Boolean(input.enabled),
+        advancedChartsExpiresAtMs: safeExpiresAtMs,
+        advancedChartsDurationLabel: cleanDurationLabel,
+        lastAdminAdvancedChartsUpdatedAtMs: input.updatedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
+      await setDoc(walletRef, {
+        ownerUid: ownerId,
+        accountUid: cleanAccountUid,
+        nickname: cleanNickname,
+        country: cleanCountry,
+        currency: cleanCurrency,
+        liveBalance: safeLive,
+        demoBalance: safeDemo,
+        isOnline: Boolean(input.isOnline),
+        lastAdminBalanceSetAtMs: 0,
+        vipIndicatorsGranted: false,
+        lastAdminVipUpdatedAtMs: 0,
+        vipMemberGranted: false,
+        lastAdminVipMemberUpdatedAtMs: 0,
+        advancedChartsGranted: Boolean(input.enabled),
+        advancedChartsExpiresAtMs: safeExpiresAtMs,
+        advancedChartsDurationLabel: cleanDurationLabel,
+        lastAdminAdvancedChartsUpdatedAtMs: input.updatedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, walletPath);
+  }
+}
+
+const ADVANCED_CHARTS_CONFIG_COLLECTION = 'advancedChartsConfigs';
+const GLOBAL_ADVANCED_CHARTS_CONFIG_ID = 'global';
+const VALID_ADV_CHART_STYLES = new Set(['area', 'candles', 'hollow', 'bars', 'heiken']);
+const VALID_ADV_TIMEFRAMES = new Set([
+  '5s',
+  '10s',
+  '15s',
+  '30s',
+  '1m',
+  '2m',
+  '3m',
+  '5m',
+  '10m',
+  '15m',
+  '30m',
+  '1h',
+  '4h',
+  '1d',
+]);
+
+export interface CloudAdvancedChartsConfig {
+  enabled: boolean;
+  advanceCandles: number;
+  defaultTimeframe: string;
+  defaultChartStyle: string;
+  syncWithMainPair: boolean;
+  allowUserTimeframeChange: boolean;
+  allowUserPairChange: boolean;
+  allowUserStyleChange: boolean;
+  showCandleCountdown: boolean;
+  showSignalPreview: boolean;
+  showLiveComparison: boolean;
+  pageTitle: string;
+  updatedAtMs: number;
+}
+
+export function subscribeAdvancedChartsConfig(
+  onData: (cfg: CloudAdvancedChartsConfig | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const ref = doc(db, ADVANCED_CHARTS_CONFIG_COLLECTION, GLOBAL_ADVANCED_CHARTS_CONFIG_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data();
+      const rawOffset = Math.round(Number(d.advanceCandles ?? 2));
+      const safeOffset = Number.isFinite(rawOffset) ? Math.max(1, Math.min(5, rawOffset)) : 2;
+      const rawTf = String(d.defaultTimeframe ?? '1m');
+      const rawStyle = String(d.defaultChartStyle ?? 'candles');
+      onData({
+        enabled: d.enabled !== false,
+        advanceCandles: safeOffset,
+        defaultTimeframe: VALID_ADV_TIMEFRAMES.has(rawTf) ? rawTf : '1m',
+        defaultChartStyle: VALID_ADV_CHART_STYLES.has(rawStyle) ? rawStyle : 'candles',
+        syncWithMainPair: d.syncWithMainPair !== false,
+        allowUserTimeframeChange: d.allowUserTimeframeChange !== false,
+        allowUserPairChange: d.allowUserPairChange !== false,
+        allowUserStyleChange: d.allowUserStyleChange !== false,
+        showCandleCountdown: d.showCandleCountdown !== false,
+        showSignalPreview: d.showSignalPreview !== false,
+        showLiveComparison: d.showLiveComparison !== false,
+        pageTitle:
+          String(d.pageTitle ?? 'Advanced Charts').trim().slice(0, 64) || 'Advanced Charts',
+        updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0)),
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function saveAdvancedChartsConfig(
+  input: Omit<CloudAdvancedChartsConfig, 'updatedAtMs'>
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('AUTH_REQUIRED');
+  if (!user.emailVerified) throw new Error('EMAIL_UNVERIFIED');
+
+  const safeOffset = Math.max(1, Math.min(5, Math.round(Number(input.advanceCandles) || 2)));
+  const safeTf = VALID_ADV_TIMEFRAMES.has(input.defaultTimeframe) ? input.defaultTimeframe : '1m';
+  const safeStyle = VALID_ADV_CHART_STYLES.has(input.defaultChartStyle)
+    ? input.defaultChartStyle
+    : 'candles';
+  const safeTitle = (input.pageTitle || 'Advanced Charts').trim().slice(0, 64) || 'Advanced Charts';
+  const actorEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL);
+  const path = `${ADVANCED_CHARTS_CONFIG_COLLECTION}/${GLOBAL_ADVANCED_CHARTS_CONFIG_ID}`;
+
+  try {
+    await setDoc(doc(db, ADVANCED_CHARTS_CONFIG_COLLECTION, GLOBAL_ADVANCED_CHARTS_CONFIG_ID), {
+      configId: GLOBAL_ADVANCED_CHARTS_CONFIG_ID,
+      enabled: Boolean(input.enabled),
+      advanceCandles: safeOffset,
+      defaultTimeframe: safeTf,
+      defaultChartStyle: safeStyle,
+      syncWithMainPair: Boolean(input.syncWithMainPair),
+      allowUserTimeframeChange: Boolean(input.allowUserTimeframeChange),
+      allowUserPairChange: Boolean(input.allowUserPairChange),
+      allowUserStyleChange: Boolean(input.allowUserStyleChange),
+      showCandleCountdown: Boolean(input.showCandleCountdown),
+      showSignalPreview: Boolean(input.showSignalPreview),
+      showLiveComparison: Boolean(input.showLiveComparison),
+      pageTitle: safeTitle,
+      updatedByEmail: actorEmail,
+      updatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function getMyCloudWallet(ownerUid: string): Promise<CloudWalletAccount | null> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return null;
@@ -1126,6 +1398,16 @@ export async function getMyCloudWallet(ownerUid: string): Promise<CloudWalletAcc
         lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
         vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
         lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
+        vipMemberGranted: Boolean(d.vipMemberGranted),
+        lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
+        advancedChartsGranted: Boolean(d.advancedChartsGranted),
+        advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
+        advancedChartsDurationLabel:
+          typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
+        lastAdminAdvancedChartsUpdatedAtMs: Math.max(
+          0,
+          Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
+        ),
         adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
         lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
         adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',

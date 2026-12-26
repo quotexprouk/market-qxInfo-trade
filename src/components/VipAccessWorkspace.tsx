@@ -8,6 +8,7 @@ import {
   ArrowUpFromLine,
   Ban,
   Bell,
+  CandlestickChart,
   Check,
   ChevronDown,
   ChevronUp,
@@ -38,6 +39,7 @@ import {
   Search,
   Send,
   Server,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sliders,
@@ -53,8 +55,12 @@ import {
 } from 'lucide-react';
 import {
   AccountMode,
+  AdvancedChartsConfig,
+  ChartStyle,
   CurrencyCode,
+  DEFAULT_ADVANCED_CHARTS_CONFIG,
   ManagedUserRecord,
+  TimeframeKey,
   UserLockState,
   UserReminderMessage,
 } from '../types/trading';
@@ -1454,6 +1460,21 @@ interface VipAccessPageProps {
     user: ManagedUserRecord,
     enabled: boolean
   ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  onSetUserVipMember?: (
+    user: ManagedUserRecord,
+    enabled: boolean
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  onSetUserAdvancedCharts?: (
+    user: ManagedUserRecord,
+    enabled: boolean,
+    expiresAtMs: number,
+    durationLabel: string
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  advancedChartsConfig?: AdvancedChartsConfig;
+  onSaveAdvancedChartsConfig?: (
+    next: AdvancedChartsConfig
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  onOpenAdvancedChartsPreview?: () => void;
   onUpdateUser: (userId: string, updater: (prev: ManagedUserRecord) => ManagedUserRecord) => void;
   onPreviewClosedUser: (user: ManagedUserRecord) => void;
   onOpenVipMembers?: () => void;
@@ -1558,6 +1579,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   onRemoveVipAdmin,
   onSetUserLiveBalance,
   onSetUserVipIndicators,
+  onSetUserVipMember,
+  onSetUserAdvancedCharts,
+  advancedChartsConfig,
+  onSaveAdvancedChartsConfig,
+  onOpenAdvancedChartsPreview,
   onUpdateUser,
   onPreviewClosedUser,
   onOpenVipMembers,
@@ -1617,13 +1643,41 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [notifPageOpen, setNotifPageOpen] = useState(false);
   const [licensePageOpen, setLicensePageOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<
-    null | 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support'
+    null | 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'vipMembers' | 'chartsAccess'
   >(null);
   const toggleSection = (
-    key: 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support'
+    key: 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'vipMembers' | 'chartsAccess'
   ) => {
     setExpandedSection((prev) => (prev === key ? null : key));
   };
+  const [vipMembersModalView, setVipMembersModalView] = useState<null | 'all' | 'add'>(null);
+  const [vipMembersSearch, setVipMembersSearch] = useState('');
+  const [managingVipUser, setManagingVipUser] = useState<ManagedUserRecord | null>(null);
+  const [vipMemberBusy, setVipMemberBusy] = useState(false);
+  const [vipMemberStatusMsg, setVipMemberStatusMsg] = useState<{ ok: boolean; text: string } | null>(
+    null
+  );
+  const [chartsAccessModalView, setChartsAccessModalView] = useState<
+    null | 'vipUsers' | 'addUsers'
+  >(null);
+  const [chartsAccessSearch, setChartsAccessSearch] = useState('');
+  const [managingChartUser, setManagingChartUser] = useState<ManagedUserRecord | null>(null);
+  const [managingChartMode, setManagingChartMode] = useState<'manage' | 'add'>('manage');
+  const [selectedChartDurationKey, setSelectedChartDurationKey] = useState<string>('1h');
+  const [chartsAccessBusy, setChartsAccessBusy] = useState(false);
+  const [chartsAccessStatusMsg, setChartsAccessStatusMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [chartsPlaceholderNotice, setChartsPlaceholderNotice] = useState<string | null>(null);
+  const effectiveAdvChartsConfig = advancedChartsConfig ?? DEFAULT_ADVANCED_CHARTS_CONFIG;
+  const [advanceChartsAdminOpen, setAdvanceChartsAdminOpen] = useState(false);
+  const [advDraft, setAdvDraft] = useState<AdvancedChartsConfig>(() => effectiveAdvChartsConfig);
+  const [advBusy, setAdvBusy] = useState(false);
+  const [advStatusMsg, setAdvStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    setAdvDraft(advancedChartsConfig ?? DEFAULT_ADVANCED_CHARTS_CONFIG);
+  }, [advancedChartsConfig]);
   const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
   const [paymentPolicyOpen, setPaymentPolicyOpen] = useState(false);
   const [paymentPolicyTab, setPaymentPolicyTab] = useState<PaymentPolicyTab>('binance');
@@ -1795,13 +1849,23 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       !adminPermPageOpen &&
       !notifPageOpen &&
       !licensePageOpen &&
-      !panelSearchOpen
+      !panelSearchOpen &&
+      !vipMembersModalView &&
+      !managingVipUser &&
+      !chartsAccessModalView &&
+      !managingChartUser &&
+      !advanceChartsAdminOpen
     ) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !controlModal) {
-        if (panelSearchOpen) setPanelSearchOpen(false);
+        if (managingChartUser) setManagingChartUser(null);
+        else if (chartsAccessModalView) setChartsAccessModalView(null);
+        else if (advanceChartsAdminOpen) setAdvanceChartsAdminOpen(false);
+        else if (managingVipUser) setManagingVipUser(null);
+        else if (vipMembersModalView) setVipMembersModalView(null);
+        else if (panelSearchOpen) setPanelSearchOpen(false);
         else if (notifPageOpen) setNotifPageOpen(false);
         else if (adminPermPageOpen) setAdminPermPageOpen(false);
         else if (licensePageOpen) setLicensePageOpen(false);
@@ -1820,6 +1884,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     notifPageOpen,
     licensePageOpen,
     panelSearchOpen,
+    vipMembersModalView,
+    managingVipUser,
+    chartsAccessModalView,
+    managingChartUser,
+    advanceChartsAdminOpen,
     controlModal,
   ]);
 
@@ -2512,6 +2581,77 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       iconBg: 'bg-[#14253B]',
       iconBorder: 'border-[#0095FF]/55',
       onOpen: () => setServiceAccessVaultOpen(true),
+    },
+    {
+      id: 'vip-members-all',
+      title: 'All VIP Members',
+      category: 'VIP Members',
+      keywords: 'vip members all users manage add remove black section',
+      icon: <Users className="w-[18px] h-[18px] text-[#D8B8FF]" />,
+      iconBg: 'bg-[#211836]',
+      iconBorder: 'border-[#8F4DFF]/55',
+      onOpen: () => {
+        setVipMembersSearch('');
+        setVipMemberStatusMsg(null);
+        setVipMembersModalView('all');
+      },
+    },
+    {
+      id: 'vip-members-add',
+      title: 'Add Members',
+      category: 'VIP Members',
+      keywords: 'add vip members normal users enable black section',
+      icon: <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />,
+      iconBg: 'bg-[#132920]',
+      iconBorder: 'border-[#0FAF59]/55',
+      onOpen: () => {
+        setVipMembersSearch('');
+        setVipMemberStatusMsg(null);
+        setVipMembersModalView('add');
+      },
+    },
+    {
+      id: 'charts-access-vip-users',
+      title: 'VIP Charts User',
+      category: 'Charts Access',
+      keywords: 'charts access vip charts user manage timer expire remove',
+      icon: <CandlestickChart className="w-[18px] h-[18px] text-[#7AC7FF]" />,
+      iconBg: 'bg-[#14253B]',
+      iconBorder: 'border-[#0095FF]/55',
+      onOpen: () => {
+        setChartsAccessSearch('');
+        setChartsAccessStatusMsg(null);
+        setChartsAccessModalView('vipUsers');
+      },
+    },
+    {
+      id: 'charts-access-add-users',
+      title: 'Add New User',
+      category: 'Charts Access',
+      keywords: 'charts access add new user normal users grant timer',
+      icon: <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />,
+      iconBg: 'bg-[#132920]',
+      iconBorder: 'border-[#0FAF59]/55',
+      onOpen: () => {
+        setChartsAccessSearch('');
+        setChartsAccessStatusMsg(null);
+        setChartsAccessModalView('addUsers');
+      },
+    },
+    {
+      id: 'charts-access-advance-charts',
+      title: 'Advance Charts',
+      category: 'Charts Access',
+      keywords: 'charts access advance charts settings offset candles timeframe style toggle',
+      icon: <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />,
+      iconBg: 'bg-[#211836]',
+      iconBorder: 'border-[#8F4DFF]/55',
+      onOpen: () => {
+        setChartsPlaceholderNotice(null);
+        setAdvStatusMsg(null);
+        setAdvDraft(effectiveAdvChartsConfig);
+        setAdvanceChartsAdminOpen(true);
+      },
     },
   ];
 
@@ -3632,6 +3772,340 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               )}
             </AnimatePresence>
           </section>
+
+          {/* SECTION 7 (BOTTOM): VIP MEMBERS — View-only Dark VIP Section Access Control */}
+          <section
+            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+              expandedSection === 'vipMembers'
+                ? 'border-[#8F4DFF]/60'
+                : 'border-[#2E354B] hover:border-[#8F4DFF]/45'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => toggleSection('vipMembers')}
+              aria-expanded={expandedSection === 'vipMembers'}
+              className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
+                  <img
+                    src="/assets/icons/icon_live_vip.png"
+                    alt="VIP Members"
+                    className="w-[22px] h-[22px] object-contain"
+                  />
+                </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                    VIP Members
+                  </h2>
+                  <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10.5px] font-extrabold font-mono-num shrink-0">
+                    {managedUsers.filter((u) => Boolean(u.vipMemberGranted)).length} VIP
+                  </span>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
+                  expandedSection === 'vipMembers' ? 'rotate-180 text-[#D8B8FF]' : ''
+                }`}
+              />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {expandedSection === 'vipMembers' && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
+                    <p className="text-[12px] text-[#8E96B0] leading-relaxed">
+                      Normal users only see the standard balance modal. Users added to VIP Members see the dark VIP section (VIP Indicators &amp; VIP ACCESS) in view-only mode and cannot open those pages. Authorized Admin &amp; Sub-Admin Gmail accounts always have full access.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVipMembersSearch('');
+                          setVipMemberStatusMsg(null);
+                          setVipMembersModalView('all');
+                        }}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
+                            <Users className="w-[18px] h-[18px] text-[#D8B8FF]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                All VIP Members
+                              </span>
+                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10px] font-extrabold font-mono-num shrink-0">
+                                {managedUsers.length}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                              All users list &bull;{' '}
+                              {managedUsers.filter((u) => Boolean(u.vipMemberGranted)).length} VIP active
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVipMembersSearch('');
+                          setVipMemberStatusMsg(null);
+                          setVipMembersModalView('add');
+                        }}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                            <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                Add Members
+                              </span>
+                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#49EA8F] text-[10px] font-extrabold font-mono-num shrink-0">
+                                {managedUsers.filter((u) => !u.vipMemberGranted).length}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                              Normal users list &bull; Enable VIP view-only panel
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+
+          {/* SECTION 8: CHARTS ACCESS (Bottom-most section) */}
+          {(() => {
+            const activeChartUsersCount = managedUsers.filter((u) => {
+              if (!u.advancedChartsGranted) return false;
+              const exp = u.advancedChartsExpiresAtMs ?? 0;
+              return exp === 0 || utcNowMs < exp;
+            }).length;
+            const normalChartUsersCount = managedUsers.length - activeChartUsersCount;
+
+            return (
+              <section
+                className={`bg-[#1F2434] border rounded-[10px] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.22)] transition-colors ${
+                  expandedSection === 'chartsAccess'
+                    ? 'border-[#0095FF]/60'
+                    : 'border-[#2E354B] hover:border-[#0095FF]/45'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleSection('chartsAccess')}
+                  aria-expanded={expandedSection === 'chartsAccess'}
+                  className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                      <CandlestickChart className="w-[22px] h-[22px] text-[#7AC7FF]" />
+                    </div>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        Charts Access
+                      </h2>
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#0095FF]/18 border border-[#0095FF]/45 text-[#7AC7FF] text-[10.5px] font-extrabold font-mono-num shrink-0">
+                        {activeChartUsersCount} ACTIVE
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronDown
+                    className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
+                      expandedSection === 'chartsAccess' ? 'rotate-180 text-[#7AC7FF]' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {expandedSection === 'chartsAccess' && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
+                        <p className="text-[12px] text-[#8E96B0] leading-relaxed">
+                          Grant time-limited Advanced Charts access to users. Granted users see the dark VIP section with <strong className="text-white">Advanced Charts</strong> right below VIP Indicators and can open only Advanced Charts (VIP Indicators and VIP ACCESS stay locked).
+                        </p>
+
+                        {chartsPlaceholderNotice && (
+                          <div className="px-3.5 py-2.5 rounded-[7px] bg-[#14253B] border border-[#0095FF]/45 text-[12px] text-[#9ED4FF] font-semibold flex items-center justify-between gap-2">
+                            <span>{chartsPlaceholderNotice}</span>
+                            <button
+                              type="button"
+                              onClick={() => setChartsPlaceholderNotice(null)}
+                              className="opacity-75 hover:opacity-100 cursor-pointer"
+                              aria-label="Dismiss"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {/* 1. VIP Charts User */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChartsAccessSearch('');
+                              setChartsAccessStatusMsg(null);
+                              setChartsPlaceholderNotice(null);
+                              setChartsAccessModalView('vipUsers');
+                            }}
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                                <Users className="w-[18px] h-[18px] text-[#7AC7FF]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    VIP Charts User
+                                  </span>
+                                  <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0095FF]/18 border border-[#0095FF]/45 text-[#7AC7FF] text-[10px] font-extrabold font-mono-num shrink-0">
+                                    {activeChartUsersCount}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  Active users list &bull; Manage timer &amp; remove
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#7AC7FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </button>
+
+                          {/* 2. Add New User */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChartsAccessSearch('');
+                              setChartsAccessStatusMsg(null);
+                              setChartsPlaceholderNotice(null);
+                              setChartsAccessModalView('addUsers');
+                            }}
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                                <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    Add New User
+                                  </span>
+                                  <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#49EA8F] text-[10px] font-extrabold font-mono-num shrink-0">
+                                    {normalChartUsersCount}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  Normal users list &bull; Grant timed access
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </button>
+
+                          {/* 3. Advance Charts (Admin Settings & Management) */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChartsPlaceholderNotice(null);
+                              setAdvStatusMsg(null);
+                              setAdvDraft(effectiveAdvChartsConfig);
+                              setAdvanceChartsAdminOpen(true);
+                            }}
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
+                                <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    Advance Charts
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                                      effectiveAdvChartsConfig.enabled
+                                        ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                                        : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                                    }`}
+                                  >
+                                    {effectiveAdvChartsConfig.enabled ? 'ON' : 'OFF'}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  +{effectiveAdvChartsConfig.advanceCandles}{' '}
+                                  {effectiveAdvChartsConfig.advanceCandles === 1
+                                    ? 'Candle'
+                                    : 'Candles'}{' '}
+                                  &bull; {effectiveAdvChartsConfig.defaultTimeframe} &bull; Manage
+                                  &amp; Settings
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </button>
+
+                          {/* 4. Charts Setting (placeholder for next step) */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChartsPlaceholderNotice(
+                                'Charts Setting section will be configured in the next update.'
+                              )
+                            }
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F59E0B]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
+                                <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    Charts Setting
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                                  Coming in next update
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </section>
+            );
+          })()}
         </div>
 
       </div>
@@ -3903,6 +4377,1103 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           }
         />
       )}
+
+      {/* FULLSCREEN OVERLAY: VIP MEMBERS — ALL VIP MEMBERS / ADD MEMBERS LIST */}
+      <AnimatePresence>
+        {vipMembersModalView !== null && (() => {
+          const isAddMode = vipMembersModalView === 'add';
+          const q = vipMembersSearch.trim().toLowerCase();
+          const sourceList = isAddMode
+            ? managedUsers.filter((u) => !u.vipMemberGranted)
+            : managedUsers;
+          const filteredList = q
+            ? sourceList.filter((u) =>
+                `${u.nickname} ${u.email} ${u.uid} ${u.country}`.toLowerCase().includes(q)
+              )
+            : sourceList;
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[116] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1100px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingVipUser(null);
+                        setVipMembersModalView(null);
+                      }}
+                      className="w-9 h-9 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] border border-[#353D56] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      aria-label="Back to VIP ACCESS"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-white truncate flex items-center gap-2">
+                        <span>{isAddMode ? 'Add Members' : 'All VIP Members'}</span>
+                        <span className="px-2 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10.5px] font-extrabold font-mono-num">
+                          {filteredList.length}
+                        </span>
+                      </h2>
+                      <p className="text-[11.5px] text-[#8E96B0] truncate">
+                        {isAddMode
+                          ? 'Select any normal user and click Manage to add or remove VIP Members access.'
+                          : 'Complete list of all users. Click Manage to Add to VIP or Remove from VIP.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVipMembersModalView(isAddMode ? 'all' : 'add');
+                        setVipMemberStatusMsg(null);
+                      }}
+                      className="px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors"
+                    >
+                      {isAddMode ? 'All VIP Members' : 'Add Members'}
+                    </button>
+                  </div>
+                </div>
+              </header>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 sm:px-6 sm:py-5">
+                <div className="max-w-[1100px] mx-auto flex flex-col gap-3.5 pb-8">
+                  <div className="flex items-center gap-2.5 bg-[#1B2030] border border-[#2D344A] rounded-[8px] px-3.5 py-2.5">
+                    <Search className="w-4 h-4 text-[#7D86A2] shrink-0" />
+                    <input
+                      type="text"
+                      value={vipMembersSearch}
+                      onChange={(e) => setVipMembersSearch(e.target.value)}
+                      placeholder="Search by email, nickname, user ID, or country..."
+                      className="flex-1 bg-transparent text-[13px] text-white placeholder-[#68718C] focus:outline-none"
+                    />
+                    {vipMembersSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setVipMembersSearch('')}
+                        className="text-[#7D86A2] hover:text-white cursor-pointer"
+                        aria-label="Clear search"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {vipMemberStatusMsg && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-[7px] border text-[12px] font-semibold flex items-center justify-between gap-2 ${
+                        vipMemberStatusMsg.ok
+                          ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#7CF0AF]'
+                          : 'bg-[#EC5543]/14 border-[#EC5543]/45 text-[#FF9E94]'
+                      }`}
+                    >
+                      <span>{vipMemberStatusMsg.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => setVipMemberStatusMsg(null)}
+                        className="opacity-75 hover:opacity-100 cursor-pointer"
+                        aria-label="Dismiss"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {filteredList.length === 0 ? (
+                    <div className="bg-[#1B2030] border border-[#2D344A] rounded-[10px] py-12 px-6 text-center text-[#8E96B0] text-[13px]">
+                      {isAddMode
+                        ? 'No normal users found matching your search.'
+                        : 'No users found matching your search.'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {filteredList.map((u) => {
+                        const isVip = Boolean(u.vipMemberGranted);
+                        const isAdminEmail =
+                          u.email.toLowerCase() === superAdminEmail.toLowerCase() ||
+                          vipAdminsList.some(
+                            (adm) => adm.email.toLowerCase() === u.email.toLowerCase()
+                          );
+                        return (
+                          <div
+                            key={u.id}
+                            className="bg-[#1B2030] hover:bg-[#20263A] border border-[#2C3348] rounded-[9px] px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0 border font-extrabold text-[12px] ${
+                                  isVip
+                                    ? 'bg-[#211836] border-[#8F4DFF]/60 text-[#E5D0FF]'
+                                    : 'bg-[#252B3E] border-[#353D56] text-[#AEB6CC]'
+                                }`}
+                              >
+                                {(u.nickname || u.email || 'U').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[13px] font-bold text-white truncate max-w-[200px] sm:max-w-[320px]">
+                                    {u.nickname || u.email}
+                                  </span>
+                                  {isAdminEmail && (
+                                    <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0095FF]/18 border border-[#0095FF]/45 text-[#7AC7FF] text-[9.5px] font-extrabold uppercase shrink-0">
+                                      Admin
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`px-1.5 py-[1px] rounded-[4px] border text-[9.5px] font-extrabold uppercase shrink-0 ${
+                                      isVip
+                                        ? 'bg-[#8F4DFF]/22 border-[#A36BFF]/55 text-[#E5D0FF]'
+                                        : 'bg-[#282F44] border-[#3B4460] text-[#9BA3BC]'
+                                    }`}
+                                  >
+                                    {isVip ? 'VIP' : 'Normal'}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  {u.email} &bull; ID: {u.uid}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVipMemberStatusMsg(null);
+                                setManagingVipUser(u);
+                              }}
+                              className="shrink-0 px-3.5 py-2 rounded-[6px] bg-[#282E42] hover:bg-[#026FD3] border border-[#3E4868] hover:border-[#2491F2] text-[12px] font-bold text-white cursor-pointer transition-colors"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* MANAGE VIP MEMBERSHIP ACTION MODAL (ADD TO VIP / REMOVE FROM VIP) */}
+      <AnimatePresence>
+        {managingVipUser && (() => {
+          const liveUser =
+            managedUsers.find((u) => u.id === managingVipUser.id || u.uid === managingVipUser.uid) ??
+            managingVipUser;
+          const isVip = Boolean(liveUser.vipMemberGranted);
+          const applyVipChange = async (enabled: boolean) => {
+            if (vipMemberBusy) return;
+            setVipMemberBusy(true);
+            try {
+              if (onSetUserVipMember) {
+                const res = await onSetUserVipMember(liveUser, enabled);
+                setVipMemberStatusMsg({ ok: res.ok, text: res.message });
+              } else {
+                onUpdateUser(liveUser.id, (prev) => ({
+                  ...prev,
+                  vipMemberGranted: enabled,
+                  lastAdminVipMemberUpdatedAtMs: Date.now(),
+                }));
+                setVipMemberStatusMsg({
+                  ok: true,
+                  text: enabled
+                    ? `${liveUser.nickname} added to VIP Members.`
+                    : `${liveUser.nickname} removed from VIP Members.`,
+                });
+              }
+              setManagingVipUser(null);
+            } finally {
+              setVipMemberBusy(false);
+            }
+          };
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => !vipMemberBusy && setManagingVipUser(null)}
+              className="keep-light-text fixed inset-0 z-[130] bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[420px] rounded-[10px] bg-[#1E2334] border border-[#343D56] shadow-[0_24px_64px_rgba(0,0,0,0.7)] overflow-hidden"
+              >
+                <div className="px-5 py-4 bg-[#171B29] border-b border-[#2C344A] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-[14.5px] font-extrabold text-white truncate">
+                      Manage VIP Membership
+                    </h3>
+                    <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                      {liveUser.email} &bull; ID: {liveUser.uid}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={vipMemberBusy}
+                    onClick={() => setManagingVipUser(null)}
+                    className="w-8 h-8 rounded-[6px] bg-[#252B3E] hover:bg-[#323A54] text-[#9BA3BC] hover:text-white flex items-center justify-center cursor-pointer"
+                    aria-label="Close"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 flex flex-col gap-4">
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[7px] bg-[#151824] border border-[#2C344A]">
+                    <span className="text-[12px] text-[#9BA3BC] font-semibold">Current Status</span>
+                    <span
+                      className={`px-2 py-[2px] rounded-[4px] border text-[10.5px] font-extrabold uppercase ${
+                        isVip
+                          ? 'bg-[#8F4DFF]/22 border-[#A36BFF]/55 text-[#E5D0FF]'
+                          : 'bg-[#282F44] border-[#3B4460] text-[#9BA3BC]'
+                      }`}
+                    >
+                      {isVip ? 'VIP Member (View Only)' : 'Normal User'}
+                    </span>
+                  </div>
+
+                  <p className="text-[11.5px] text-[#8E96B0] leading-relaxed">
+                    Adding this user to VIP shows the dark VIP section (VIP Indicators &amp; VIP ACCESS) inside their balance dropdown in view-only mode. They cannot open those pages.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={vipMemberBusy}
+                      onClick={() => applyVipChange(true)}
+                      className="h-[42px] px-4 rounded-[7px] bg-[#6E34BC] hover:bg-[#8244D6] disabled:opacity-50 border border-[#A36BFF]/60 text-[12.5px] font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <UserCheck className="w-4 h-4 shrink-0" />
+                      <span>Add to VIP</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={vipMemberBusy}
+                      onClick={() => applyVipChange(false)}
+                      className="h-[42px] px-4 rounded-[7px] bg-[#361D22] hover:bg-[#4D262D] disabled:opacity-50 border border-[#EC5543]/55 text-[12.5px] font-extrabold text-[#FFB0A7] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4 shrink-0" />
+                      <span>Remove from VIP</span>
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* FULLSCREEN OVERLAY: CHARTS ACCESS — VIP CHARTS USER / ADD NEW USER */}
+      <AnimatePresence>
+        {chartsAccessModalView !== null && (() => {
+          const isAddMode = chartsAccessModalView === 'addUsers';
+          const isUserActiveChart = (u: ManagedUserRecord) => {
+            if (!u.advancedChartsGranted) return false;
+            const exp = u.advancedChartsExpiresAtMs ?? 0;
+            return exp === 0 || utcNowMs < exp;
+          };
+          const formatTimeLeft = (u: ManagedUserRecord) => {
+            const exp = u.advancedChartsExpiresAtMs ?? 0;
+            if (exp <= 0) return u.advancedChartsDurationLabel || 'Permanent';
+            const remMs = exp - utcNowMs;
+            if (remMs <= 0) return 'Expired';
+            const totalSec = Math.floor(remMs / 1000);
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            const s = totalSec % 60;
+            if (h > 0) return `${h}h ${m}m left`;
+            if (m > 0) return `${m}m ${s}s left`;
+            return `${s}s left`;
+          };
+          const q = chartsAccessSearch.trim().toLowerCase();
+          const sourceList = managedUsers.filter((u) =>
+            isAddMode ? !isUserActiveChart(u) : isUserActiveChart(u)
+          );
+          const filteredList = q
+            ? sourceList.filter((u) =>
+                `${u.nickname} ${u.email} ${u.uid} ${u.country}`.toLowerCase().includes(q)
+              )
+            : sourceList;
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[116] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1100px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingChartUser(null);
+                        setChartsAccessModalView(null);
+                      }}
+                      className="w-9 h-9 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] border border-[#353D56] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                      aria-label="Back to VIP ACCESS"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-white truncate flex items-center gap-2">
+                        <span>{isAddMode ? 'Add New User' : 'VIP Charts User'}</span>
+                        <span
+                          className={`px-2 py-[1px] rounded-[4px] border text-[10.5px] font-extrabold font-mono-num ${
+                            isAddMode
+                              ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                              : 'bg-[#0095FF]/18 border-[#0095FF]/45 text-[#7AC7FF]'
+                          }`}
+                        >
+                          {filteredList.length}
+                        </span>
+                      </h2>
+                      <p className="text-[11.5px] text-[#8E96B0] truncate">
+                        {isAddMode
+                          ? 'Select any normal user and click Add to grant timed Advanced Charts access.'
+                          : 'Users currently holding active Advanced Charts access. Click Manage to update timer or remove.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChartsAccessModalView(isAddMode ? 'vipUsers' : 'addUsers');
+                      setChartsAccessStatusMsg(null);
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors"
+                  >
+                    {isAddMode ? 'VIP Charts User' : 'Add New User'}
+                  </button>
+                </div>
+              </header>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 sm:px-6 sm:py-5">
+                <div className="max-w-[1100px] mx-auto flex flex-col gap-3.5 pb-8">
+                  <div className="flex items-center gap-2.5 bg-[#1B2030] border border-[#2D344A] rounded-[8px] px-3.5 py-2.5">
+                    <Search className="w-4 h-4 text-[#7D86A2] shrink-0" />
+                    <input
+                      type="text"
+                      value={chartsAccessSearch}
+                      onChange={(e) => setChartsAccessSearch(e.target.value)}
+                      placeholder="Search by email, nickname, user ID, or country..."
+                      className="flex-1 bg-transparent text-[13px] text-white placeholder-[#68718C] focus:outline-none"
+                    />
+                    {chartsAccessSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setChartsAccessSearch('')}
+                        className="text-[#7D86A2] hover:text-white cursor-pointer"
+                        aria-label="Clear search"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {chartsAccessStatusMsg && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-[7px] border text-[12px] font-semibold flex items-center justify-between gap-2 ${
+                        chartsAccessStatusMsg.ok
+                          ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#7CF0AF]'
+                          : 'bg-[#EC5543]/14 border-[#EC5543]/45 text-[#FF9E94]'
+                      }`}
+                    >
+                      <span>{chartsAccessStatusMsg.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => setChartsAccessStatusMsg(null)}
+                        className="opacity-75 hover:opacity-100 cursor-pointer"
+                        aria-label="Dismiss"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {filteredList.length === 0 ? (
+                    <div className="bg-[#1B2030] border border-[#2D344A] rounded-[10px] py-12 px-6 text-center text-[#8E96B0] text-[13px]">
+                      {isAddMode
+                        ? 'No normal users found matching your search.'
+                        : 'No users currently have active VIP Charts access.'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {filteredList.map((u) => {
+                        const active = isUserActiveChart(u);
+                        return (
+                          <div
+                            key={u.id}
+                            className="bg-[#1B2030] hover:bg-[#20263A] border border-[#2C3348] rounded-[9px] px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0 border font-extrabold text-[12px] ${
+                                  active
+                                    ? 'bg-[#14253B] border-[#0095FF]/60 text-[#7AC7FF]'
+                                    : 'bg-[#252B3E] border-[#353D56] text-[#AEB6CC]'
+                                }`}
+                              >
+                                {(u.nickname || u.email || 'U').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[13px] font-bold text-white truncate max-w-[200px] sm:max-w-[320px]">
+                                    {u.nickname || u.email}
+                                  </span>
+                                  {active ? (
+                                    <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0095FF]/18 border border-[#0095FF]/45 text-[#7AC7FF] text-[9.5px] font-extrabold uppercase shrink-0 flex items-center gap-1 tabular-nums">
+                                      <Clock className="w-2.5 h-2.5" />
+                                      <span>{formatTimeLeft(u)}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-[1px] rounded-[4px] bg-[#282F44] border border-[#3B4460] text-[#9BA3BC] text-[9.5px] font-extrabold uppercase shrink-0">
+                                      Normal
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  {u.email} &bull; ID: {u.uid}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChartsAccessStatusMsg(null);
+                                setSelectedChartDurationKey('1h');
+                                setManagingChartMode(isAddMode ? 'add' : 'manage');
+                                setManagingChartUser(u);
+                              }}
+                              className={`shrink-0 px-3.5 py-2 rounded-[6px] border text-[12px] font-bold text-white cursor-pointer transition-colors ${
+                                isAddMode
+                                  ? 'bg-[#0FAF59]/22 hover:bg-[#0FAF59] border-[#0FAF59]/55 hover:border-[#2CE07F]'
+                                  : 'bg-[#282E42] hover:bg-[#026FD3] border-[#3E4868] hover:border-[#2491F2]'
+                              }`}
+                            >
+                              {isAddMode ? 'Add' : 'Manage'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* MANAGE / ADD VIP CHARTS ACCESS DURATION MODAL */}
+      <AnimatePresence>
+        {managingChartUser && (() => {
+          const CHART_DURATIONS = [
+            { key: '15m', label: '15 min', ms: 15 * 60 * 1000 },
+            { key: '30m', label: '30 min', ms: 30 * 60 * 1000 },
+            { key: '1h', label: '1 hour', ms: 60 * 60 * 1000 },
+            { key: '2h', label: '2 hours', ms: 2 * 60 * 60 * 1000 },
+            { key: '3h', label: '3 hours', ms: 3 * 60 * 60 * 1000 },
+            { key: '6h', label: '6 hours', ms: 6 * 60 * 60 * 1000 },
+            { key: '9h', label: '9 hours', ms: 9 * 60 * 60 * 1000 },
+          ] as const;
+
+          const liveUser =
+            managedUsers.find(
+              (u) => u.id === managingChartUser.id || u.uid === managingChartUser.uid
+            ) ?? managingChartUser;
+          const exp = liveUser.advancedChartsExpiresAtMs ?? 0;
+          const isActive = Boolean(liveUser.advancedChartsGranted) && (exp === 0 || utcNowMs < exp);
+
+          const applyChartAccess = async (enabled: boolean, durationKey?: string) => {
+            if (chartsAccessBusy) return;
+            setChartsAccessBusy(true);
+            try {
+              const preset =
+                CHART_DURATIONS.find((d) => d.key === (durationKey || selectedChartDurationKey)) ??
+                CHART_DURATIONS[2];
+              const expiresAtMs = enabled ? Date.now() + preset.ms : 0;
+              const durationLabel = enabled ? preset.label : '';
+              if (onSetUserAdvancedCharts) {
+                const res = await onSetUserAdvancedCharts(
+                  liveUser,
+                  enabled,
+                  expiresAtMs,
+                  durationLabel
+                );
+                setChartsAccessStatusMsg({ ok: res.ok, text: res.message });
+              } else {
+                onUpdateUser(liveUser.id, (prev) => ({
+                  ...prev,
+                  advancedChartsGranted: enabled,
+                  advancedChartsExpiresAtMs: expiresAtMs,
+                  advancedChartsDurationLabel: durationLabel,
+                  lastAdminAdvancedChartsUpdatedAtMs: Date.now(),
+                }));
+                setChartsAccessStatusMsg({
+                  ok: true,
+                  text: enabled
+                    ? `${liveUser.nickname} granted VIP Charts access for ${durationLabel}.`
+                    : `${liveUser.nickname} removed from VIP Charts access.`,
+                });
+              }
+              setManagingChartUser(null);
+            } finally {
+              setChartsAccessBusy(false);
+            }
+          };
+
+          const selectedPreset =
+            CHART_DURATIONS.find((d) => d.key === selectedChartDurationKey) ?? CHART_DURATIONS[2];
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => !chartsAccessBusy && setManagingChartUser(null)}
+              className="keep-light-text fixed inset-0 z-[130] bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[460px] rounded-[10px] bg-[#1E2334] border border-[#343D56] shadow-[0_24px_64px_rgba(0,0,0,0.7)] overflow-hidden"
+              >
+                <div className="px-5 py-4 bg-[#171B29] border-b border-[#2C344A] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-[14.5px] font-extrabold text-white truncate">
+                      {managingChartMode === 'add'
+                        ? 'Add to VIP Charts User'
+                        : 'Manage VIP Charts Access'}
+                    </h3>
+                    <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                      {liveUser.email} &bull; ID: {liveUser.uid}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={chartsAccessBusy}
+                    onClick={() => setManagingChartUser(null)}
+                    className="w-8 h-8 rounded-[6px] bg-[#252B3E] hover:bg-[#323A54] text-[#9BA3BC] hover:text-white flex items-center justify-center cursor-pointer"
+                    aria-label="Close"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 flex flex-col gap-4">
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[7px] bg-[#151824] border border-[#2C344A]">
+                    <span className="text-[12px] text-[#9BA3BC] font-semibold">Current Status</span>
+                    <span
+                      className={`px-2 py-[2px] rounded-[4px] border text-[10.5px] font-extrabold uppercase ${
+                        isActive
+                          ? 'bg-[#0095FF]/18 border-[#0095FF]/45 text-[#7AC7FF]'
+                          : 'bg-[#282F44] border-[#3B4460] text-[#9BA3BC]'
+                      }`}
+                    >
+                      {isActive
+                        ? `Active (${liveUser.advancedChartsDurationLabel || 'VIP'})`
+                        : 'Normal User'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-[11.5px] font-bold text-[#B9C2DA] mb-2">
+                      Select Access Duration (auto-expires when timer ends)
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                      {CHART_DURATIONS.map((opt) => {
+                        const selected = opt.key === selectedChartDurationKey;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            disabled={chartsAccessBusy}
+                            onClick={() => setSelectedChartDurationKey(opt.key)}
+                            className={`h-[36px] px-2 rounded-[6px] border text-[11.5px] font-bold cursor-pointer transition-colors ${
+                              selected
+                                ? 'bg-[#0095FF]/25 border-[#0095FF] text-white'
+                                : 'bg-[#161A27] hover:bg-[#232A3E] border-[#2D354C] text-[#AEB6CC]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-[11.5px] text-[#8E96B0] leading-relaxed">
+                    This user will see the dark section in their balance dropdown with{' '}
+                    <strong className="text-white">Advanced Charts</strong> directly below VIP Indicators. They can only open Advanced Charts; VIP Indicators &amp; VIP ACCESS stay locked.
+                  </p>
+
+                  <div
+                    className={`grid gap-2.5 ${
+                      isActive ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={chartsAccessBusy}
+                      onClick={() => applyChartAccess(true)}
+                      className="h-[42px] px-4 rounded-[7px] bg-[#0077CC] hover:bg-[#0095FF] disabled:opacity-50 border border-[#44B3FF]/60 text-[12.5px] font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <Clock className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isActive
+                          ? `Set ${selectedPreset.label}`
+                          : `Add for ${selectedPreset.label}`}
+                      </span>
+                    </button>
+                    {isActive && (
+                      <button
+                        type="button"
+                        disabled={chartsAccessBusy}
+                        onClick={() => applyChartAccess(false)}
+                        className="h-[42px] px-4 rounded-[7px] bg-[#361D22] hover:bg-[#4D262D] disabled:opacity-50 border border-[#EC5543]/55 text-[12.5px] font-extrabold text-[#FFB0A7] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <X className="w-4 h-4 shrink-0" />
+                        <span>Remove Access</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* ====================================================================
+          FULLSCREEN OVERLAY: ADVANCE CHARTS ADMIN SETTINGS & MANAGEMENT
+          ==================================================================== */}
+      <AnimatePresence>
+        {advanceChartsAdminOpen && (() => {
+          const offsetChoices = [1, 2, 3, 4, 5];
+          const tfChoices: TimeframeKey[] = ['5s', '10s', '15s', '30s', '1m', '2m', '5m', '15m'];
+          const styleChoices: Array<{ id: ChartStyle; label: string }> = [
+            { id: 'candles', label: 'Candles' },
+            { id: 'hollow', label: 'Hollow' },
+            { id: 'bars', label: 'Bars' },
+            { id: 'area', label: 'Area' },
+            { id: 'heiken', label: 'Heiken Ashi' },
+          ];
+          const toggleItems: Array<{
+            key:
+              | 'syncWithMainPair'
+              | 'allowUserTimeframeChange'
+              | 'allowUserPairChange'
+              | 'allowUserStyleChange'
+              | 'showCandleCountdown'
+              | 'showSignalPreview'
+              | 'showLiveComparison';
+            title: string;
+            desc: string;
+          }> = [
+            {
+              key: 'syncWithMainPair',
+              title: 'Follow Main Chart Pair',
+              desc: 'Start on and follow the user’s currently selected trading pair.',
+            },
+            {
+              key: 'allowUserPairChange',
+              title: 'Allow User Pair Selection',
+              desc: 'Let users switch between different OTC & FX pairs inside Advanced Charts.',
+            },
+            {
+              key: 'allowUserTimeframeChange',
+              title: 'Allow User Timeframe Change',
+              desc: 'Let users switch between 5s, 10s, 15s, 30s, 1m, 2m, 5m, and 15m.',
+            },
+            {
+              key: 'allowUserStyleChange',
+              title: 'Allow Chart Style Change',
+              desc: 'Let users switch between Candles, Hollow, Bars, Area, and Heiken Ashi.',
+            },
+            {
+              key: 'showCandleCountdown',
+              title: 'Show Candle Countdown Timer',
+              desc: 'Display live remaining time for the active candle inside the panel.',
+            },
+            {
+              key: 'showSignalPreview',
+              title: 'Show Upcoming BUY / SELL Direction',
+              desc: 'Display deterministic candle direction preview card on the right panel.',
+            },
+            {
+              key: 'showLiveComparison',
+              title: 'Show Live Price Comparison',
+              desc: 'Display Main (0) vs Advance (+N) live price delta side by side.',
+            },
+          ];
+
+          const handleSaveAdvSettings = async () => {
+            if (advBusy) return;
+            const cleaned: AdvancedChartsConfig = {
+              ...advDraft,
+              advanceCandles: Math.max(1, Math.min(5, Math.round(Number(advDraft.advanceCandles) || 2))),
+              pageTitle: (advDraft.pageTitle || 'Advanced Charts').trim().slice(0, 64) || 'Advanced Charts',
+              updatedAtMs: Date.now(),
+            };
+            if (!onSaveAdvancedChartsConfig) {
+              setAdvStatusMsg({ ok: false, text: 'Save handler is not connected.' });
+              return;
+            }
+            setAdvBusy(true);
+            setAdvStatusMsg(null);
+            try {
+              const res = await onSaveAdvancedChartsConfig(cleaned);
+              setAdvStatusMsg({ ok: res.ok, text: res.message });
+            } catch (err) {
+              console.error('Save Advanced Charts settings failed:', err);
+              setAdvStatusMsg({
+                ok: false,
+                text: 'Failed to save Advanced Charts settings. Please try again.',
+              });
+            } finally {
+              setAdvBusy(false);
+            }
+          };
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[115] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-[38px] h-[38px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/70 flex items-center justify-center shrink-0">
+                      <CandlestickChart className="w-4 h-4 text-[#D8B8FF]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
+                        Advance Charts Management
+                      </h2>
+                      <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
+                        Control advance candle offset, default chart settings, and user permissions.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onOpenAdvancedChartsPreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdvanceChartsAdminOpen(false);
+                          onOpenAdvancedChartsPreview();
+                        }}
+                        className="h-[36px] px-3 sm:px-3.5 rounded-[7px] bg-[#211836] hover:bg-[#2C2048] border border-[#8F4DFF]/60 text-[12px] font-bold text-[#E1C8FF] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden sm:inline">Open Preview</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAdvanceChartsAdminOpen(false)}
+                      aria-label="Close Advance Charts Management"
+                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </header>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-5 sm:py-6">
+                <div className="max-w-[1060px] mx-auto flex flex-col gap-5 pb-10">
+                  {advStatusMsg && (
+                    <div
+                      className={`px-4 py-3 rounded-[8px] border text-[12.5px] font-semibold flex items-center gap-2 ${
+                        advStatusMsg.ok
+                          ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#49EA8F]'
+                          : 'bg-[#DE4A3F]/14 border-[#EC5543]/45 text-[#FF9B92]'
+                      }`}
+                    >
+                      {advStatusMsg.ok ? (
+                        <Check className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{advStatusMsg.text}</span>
+                    </div>
+                  )}
+
+                  {/* Master Status & Custom Title */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-4">
+                    <div className="flex items-center justify-between gap-4 bg-[#181C29] border border-[#2C3348] rounded-[8px] px-4 py-3.5">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-extrabold text-white flex items-center gap-2">
+                          <Power
+                            className={`w-4 h-4 shrink-0 ${
+                              advDraft.enabled ? 'text-[#2CE07F]' : 'text-[#FF8C82]'
+                            }`}
+                          />
+                          <span>Advanced Charts Status</span>
+                        </div>
+                        <p className="text-[11.5px] text-[#8E96B0] mt-1">
+                          {advDraft.enabled
+                            ? 'Active for all authorized VIP Charts users and Admins.'
+                            : 'Paused for regular VIP Charts users (Admins can still preview).'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAdvDraft((prev) => ({ ...prev, enabled: !prev.enabled }))
+                        }
+                        aria-pressed={advDraft.enabled}
+                        className={`relative w-[56px] h-[30px] rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          advDraft.enabled
+                            ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                            : 'bg-[#2B3145] border-[#3F4863]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-all ${
+                            advDraft.enabled ? 'left-[29px]' : 'left-[3px]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 justify-center">
+                      <label className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#9BA3BC]">
+                        Custom Page Title
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={64}
+                        value={advDraft.pageTitle}
+                        onChange={(e) =>
+                          setAdvDraft((prev) => ({ ...prev, pageTitle: e.target.value }))
+                        }
+                        placeholder="Advanced Charts"
+                        className="h-[42px] px-3.5 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#8F4DFF] outline-none text-[13px] font-semibold text-white placeholder-[#68718C]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Advance Offset + Default Timeframe + Default Style */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-5">
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="text-[12.5px] font-extrabold uppercase tracking-[0.04em] text-white">
+                          Advance Candle Offset
+                        </div>
+                        <span className="px-2 py-0.5 rounded-[4px] bg-[#8F4DFF]/18 border border-[#8F4DFF]/45 text-[#D8B8FF] text-[11px] font-extrabold font-mono-num">
+                          +{advDraft.advanceCandles}{' '}
+                          {advDraft.advanceCandles === 1 ? 'Candle' : 'Candles'} Ahead
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-[#8E96B0]">
+                        Matches the exact deterministic market feed ahead of the Main Trading Chart.
+                      </p>
+                      <div className="grid grid-cols-5 gap-2">
+                        {offsetChoices.map((n) => {
+                          const active = advDraft.advanceCandles === n;
+                          return (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() =>
+                                setAdvDraft((prev) => ({ ...prev, advanceCandles: n }))
+                              }
+                              className={`h-[44px] rounded-[7px] border text-[13px] font-extrabold font-mono-num cursor-pointer transition-all ${
+                                active
+                                  ? 'bg-[#8F4DFF] border-[#C19CFF] text-white shadow-[0_0_16px_rgba(143,77,255,0.35)]'
+                                  : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                              }`}
+                            >
+                              +{n}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="h-[1px] bg-[#2E354B]" />
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="flex flex-col gap-2.5">
+                        <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                          Default Timeframe
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {tfChoices.map((tf) => {
+                            const active = advDraft.defaultTimeframe === tf;
+                            return (
+                              <button
+                                key={tf}
+                                type="button"
+                                onClick={() =>
+                                  setAdvDraft((prev) => ({ ...prev, defaultTimeframe: tf }))
+                                }
+                                className={`h-[38px] rounded-[6px] border text-[12px] font-extrabold font-mono-num cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#0077CC] border-[#44B3FF] text-white'
+                                    : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                                }`}
+                              >
+                                {tf}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2.5">
+                        <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                          Default Chart Style
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {styleChoices.map((st) => {
+                            const active = advDraft.defaultChartStyle === st.id;
+                            return (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() =>
+                                  setAdvDraft((prev) => ({ ...prev, defaultChartStyle: st.id }))
+                                }
+                                className={`h-[38px] px-2.5 rounded-[6px] border text-[12px] font-bold cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#0077CC] border-[#44B3FF] text-white'
+                                    : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Feature & Permission Toggles */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-3">
+                    <div className="flex items-center gap-2 text-[12.5px] font-extrabold uppercase tracking-[0.04em] text-white">
+                      <SlidersHorizontal className="w-4 h-4 text-[#7AC7FF]" />
+                      <span>Feature &amp; Permission Controls</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {toggleItems.map((item) => {
+                        const checked = Boolean(advDraft[item.key]);
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setAdvDraft((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
+                            }
+                            aria-pressed={checked}
+                            className="px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2334] border border-[#2C3348] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[12.5px] font-bold text-white truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5 leading-snug">
+                                {item.desc}
+                              </div>
+                            </div>
+                            <span
+                              className={`relative w-[44px] h-[24px] rounded-full border shrink-0 transition-colors ${
+                                checked
+                                  ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                                  : 'bg-[#2B3145] border-[#3F4863]'
+                              }`}
+                            >
+                              <span
+                                className={`absolute top-[2px] w-[18px] h-[18px] rounded-full bg-white shadow transition-all ${
+                                  checked ? 'left-[22px]' : 'left-[2px]'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Action Footer */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-[11.5px] text-[#9BA3BC]">
+                      {isCloudAdminConnected ? (
+                        <Cloud className="w-4 h-4 text-[#2CE07F] shrink-0" />
+                      ) : (
+                        <CloudOff className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                      )}
+                      <span>
+                        {isCloudAdminConnected
+                          ? 'Saves locally and syncs to Firestore for all devices.'
+                          : 'Saves locally on this device (connect Admin Google sign-in for cloud sync).'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdvDraft(DEFAULT_ADVANCED_CHARTS_CONFIG);
+                          setAdvStatusMsg(null);
+                        }}
+                        className="h-[40px] px-4 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-[12px] font-bold text-[#D2D8E8] cursor-pointer transition-colors"
+                      >
+                        Reset Default
+                      </button>
+                      <button
+                        type="button"
+                        disabled={advBusy}
+                        onClick={handleSaveAdvSettings}
+                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-60 border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        {advBusy ? (
+                          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                        ) : (
+                          <Check className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>{advBusy ? 'Saving...' : 'Save Settings'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* ====================================================================
           FULLSCREEN TAB 4: ADMIN PERMISSION (SUB-ADMIN GMAIL MANAGER)

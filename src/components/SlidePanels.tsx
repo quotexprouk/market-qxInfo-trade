@@ -758,7 +758,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   key={label}
                   type="button"
                   onClick={() => handler?.()}
-                  className="mob-press w-full text-left px-[16px] h-[37px] flex items-center text-[15px] font-bold text-white hover:bg-[#282A38]/55 rounded-[5px] transition-colors cursor-pointer"
+                  className="mob-press w-full text-left px-[16px] h-[37px] flex items-center text-[15px] font-medium text-white hover:bg-[#282A38]/55 rounded-[5px] transition-colors cursor-pointer"
                 >
                   {label}
                 </button>
@@ -917,12 +917,12 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     alt={userDisplayCountry}
                     className="w-[21px] h-[21px] md:w-[16px] md:h-[16px] rounded-full object-cover shrink-0"
                   />
-                  <span className="text-[14.5px] md:text-[12px] font-normal md:font-semibold text-[#F2F4F8] md:text-[#EBEEF5] truncate md:whitespace-normal md:break-words leading-tight">
+                  <span className="text-[12.6px] md:text-[10.4px] font-normal text-[#F2F4F8] md:text-[#EBEEF5] truncate md:whitespace-normal md:break-words leading-tight">
                     {userDisplayName}
                   </span>
                 </div>
                 <span
-                  className={`font-['Roboto',sans-serif] text-[15px] md:text-[12px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
+                  className={`font-['Roboto',sans-serif] text-[12px] md:text-[9.6px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
                     userDisplayProfit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                   }`}
                 >
@@ -985,50 +985,50 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                       : 'bg-[#1C1F2D] md:hover:bg-[#2B3040]'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 md:gap-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-[6px] md:gap-[5px] min-w-0 flex-1">
                     {/* Rank Medal / Number */}
-                    <div className="w-[22px] md:w-[16px] flex items-center justify-center shrink-0">
+                    <div className="w-[17px] md:w-[14px] flex items-center justify-center shrink-0">
                       {tr.rank === 1 ? (
                         <img
-                          src="/assets/icons/more/lb_medal_1.png"
+                          src="/assets/icons/more/lb_medal_1_clean.png"
                           alt="#1"
-                          className="w-[19px] h-[19px] md:w-[16px] md:h-[16px] object-contain"
+                          className="w-[16px] h-[16px] md:w-[13.5px] md:h-[13.5px] object-contain"
                         />
                       ) : tr.rank === 2 ? (
                         <img
-                          src="/assets/icons/more/lb_medal_2.png"
+                          src="/assets/icons/more/lb_medal_2_clean.png"
                           alt="#2"
-                          className="w-[19px] h-[19px] md:w-[15px] md:h-[15px] object-contain"
+                          className="w-[16px] h-[16px] md:w-[13.5px] md:h-[13.5px] object-contain"
                         />
                       ) : tr.rank === 3 ? (
                         <img
-                          src="/assets/icons/more/lb_medal_3.png"
+                          src="/assets/icons/more/lb_medal_3_clean.png"
                           alt="#3"
-                          className="w-[19px] h-[19px] md:w-[15px] md:h-[16px] object-contain"
+                          className="w-[16px] h-[16px] md:w-[13.5px] md:h-[13.5px] object-contain"
                         />
                       ) : (
-                        <span className="font-['Roboto',sans-serif] text-[13px] md:text-[10.5px] font-medium md:font-semibold text-[#7A8197] md:text-[#7D859F] tabular-nums">
+                        <span className="font-['Roboto',sans-serif] text-[12px] md:text-[9.5px] font-medium md:font-semibold text-[#7A8197] md:text-[#7D859F] tabular-nums">
                           {tr.rank}
                         </span>
                       )}
                     </div>
 
-                    {/* Overlapping Country Flag + Avatar */}
-                    <div className="flex items-center shrink-0 -space-x-2 md:-space-x-1.5">
+                    {/* Overlapping Country Flag + Avatar (-20% size, tight spacing) */}
+                    <div className="flex items-center shrink-0 -space-x-[6px] md:-space-x-[5px]">
                       <img
                         src={tr.flagIcon}
                         alt={tr.country}
-                        className="w-[19px] h-[19px] md:w-[15px] md:h-[15px] rounded-full object-cover border border-[#1C1F2D] z-10"
+                        className="w-[15.2px] h-[15.2px] md:w-[12px] md:h-[12px] rounded-full object-cover border border-[#1C1F2D] z-10"
                       />
                       <img
                         src={tr.avatarIcon}
                         alt={tr.name}
-                        className="w-[20px] h-[20px] md:w-[17px] md:h-[17px] rounded-full object-cover border border-[#1C1F2D]"
+                        className="w-[16px] h-[16px] md:w-[13.6px] md:h-[13.6px] rounded-full object-cover border border-[#1C1F2D]"
                       />
                     </div>
 
                     <span
-                      className={`text-[13.5px] md:text-[10.5px] font-medium leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 ${
+                      className={`font-[system-ui,-apple-system,'Segoe_UI',Arial,sans-serif] text-[10.1px] md:text-[7.9px] font-normal tracking-normal leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 ${
                         tr.isCurrentUser ? 'text-[#3DB1FF]' : 'text-[#F0F2F7] md:text-[#EBEEF5]'
                       }`}
                     >
@@ -1037,7 +1037,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </div>
 
                   <span
-                    className={`font-['Roboto',sans-serif] text-[13.5px] md:text-[11.5px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
+                    className={`font-['Roboto',sans-serif] text-[10.8px] md:text-[9.2px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
                       tr.profit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                     }`}
                   >

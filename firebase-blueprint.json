@@ -137,6 +137,31 @@
           "type": "number",
           "description": "Epoch ms written strictly by admins when toggling a user's VIP Indicators access."
         },
+        "vipMemberGranted": {
+          "type": "boolean",
+          "description": "Admin-controlled read-only VIP Members flag showing the dark VIP section in the user's balance dropdown without granting page access."
+        },
+        "lastAdminVipMemberUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when adding or removing a user from VIP Members."
+        },
+        "advancedChartsGranted": {
+          "type": "boolean",
+          "description": "Admin-controlled access flag granting a user entry to the Advanced Charts section."
+        },
+        "advancedChartsExpiresAtMs": {
+          "type": "number",
+          "description": "Epoch ms when Advanced Charts access automatically expires (0 means permanent / no expiry)."
+        },
+        "advancedChartsDurationLabel": {
+          "type": "string",
+          "description": "Human-readable duration label selected by admin (e.g. 15 min, 1 hour, 9 hours, Permanent).",
+          "maxLength": 32
+        },
+        "lastAdminAdvancedChartsUpdatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms written strictly by admins when updating a user's Advanced Charts access."
+        },
         "adminReminderJson": {
           "type": "string",
           "description": "Compact JSON string for an admin-sent reminder message.",
@@ -1939,6 +1964,47 @@
         "createdAtMs",
         "createdAt"
       ]
+    },
+    "AdvancedChartsConfig": {
+      "title": "AdvancedChartsConfig",
+      "description": "Global admin-controlled configuration for the Advanced Charts preview page synced across devices.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "enabled": { "type": "boolean" },
+        "advanceCandles": { "type": "integer" },
+        "defaultTimeframe": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "defaultChartStyle": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "syncWithMainPair": { "type": "boolean" },
+        "allowUserTimeframeChange": { "type": "boolean" },
+        "allowUserPairChange": { "type": "boolean" },
+        "allowUserStyleChange": { "type": "boolean" },
+        "showCandleCountdown": { "type": "boolean" },
+        "showSignalPreview": { "type": "boolean" },
+        "showLiveComparison": { "type": "boolean" },
+        "pageTitle": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "configId",
+        "enabled",
+        "advanceCandles",
+        "defaultTimeframe",
+        "defaultChartStyle",
+        "syncWithMainPair",
+        "allowUserTimeframeChange",
+        "allowUserPairChange",
+        "allowUserStyleChange",
+        "showCandleCountdown",
+        "showSignalPreview",
+        "showLiveComparison",
+        "pageTitle",
+        "updatedByEmail",
+        "updatedAtMs",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2061,6 +2127,12 @@
         "$ref": "#/entities/ConsumedDeposit"
       },
       "description": "Immutable SHA-256 hashes of consumed Binance Pay transaction IDs preventing double-crediting across restarts and accounts."
+    },
+    "/advancedChartsConfigs/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AdvancedChartsConfig"
+      },
+      "description": "Global admin-controlled Advanced Charts settings readable by verified users and writable strictly by verified admins."
     }
   }
 }

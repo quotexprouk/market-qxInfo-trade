@@ -274,8 +274,45 @@ export interface ManagedUserRecord {
   isCloudSynced?: boolean;
   lastAdminBalanceSetAtMs?: number;
   lastAdminVipUpdatedAtMs?: number;
+  vipMemberGranted?: boolean;
+  lastAdminVipMemberUpdatedAtMs?: number;
+  advancedChartsGranted?: boolean;
+  advancedChartsExpiresAtMs?: number;
+  advancedChartsDurationLabel?: string;
+  lastAdminAdvancedChartsUpdatedAtMs?: number;
   lastAdminMessageAtMs?: number;
   lastAdminLockUpdatedAtMs?: number;
   lastAdminCloseUpdatedAtMs?: number;
 }
 
+export interface AdvancedChartsConfig {
+  enabled: boolean;
+  advanceCandles: number;
+  defaultTimeframe: TimeframeKey;
+  defaultChartStyle: ChartStyle;
+  syncWithMainPair: boolean;
+  allowUserTimeframeChange: boolean;
+  allowUserPairChange: boolean;
+  allowUserStyleChange: boolean;
+  showCandleCountdown: boolean;
+  showSignalPreview: boolean;
+  showLiveComparison: boolean;
+  pageTitle: string;
+  updatedAtMs?: number;
+}
+
+export const DEFAULT_ADVANCED_CHARTS_CONFIG: AdvancedChartsConfig = {
+  enabled: true,
+  advanceCandles: 2,
+  defaultTimeframe: '1m',
+  defaultChartStyle: 'candles',
+  syncWithMainPair: true,
+  allowUserTimeframeChange: true,
+  allowUserPairChange: true,
+  allowUserStyleChange: true,
+  showCandleCountdown: true,
+  showSignalPreview: true,
+  showLiveComparison: true,
+  pageTitle: 'Advanced Charts',
+  updatedAtMs: 0,
+};

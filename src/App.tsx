@@ -13,6 +13,7 @@ import {
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
   AccountMode,
+  AdvancedChartsConfig,
   AssetPair,
   Candle,
   CandleSignal,
@@ -20,6 +21,7 @@ import {
   ChartIndicator,
   ChartStyle,
   CurrencyCode,
+  DEFAULT_ADVANCED_CHARTS_CONFIG,
   DrawingTool,
   DrawingToolType,
   IndicatorType,
@@ -75,6 +77,8 @@ import {
   VipAccessPage,
   VipAccessSession,
 } from './components/VipAccessWorkspace';
+import { AdvancedChartsPage } from './components/AdvancedChartsPage';
+import { MiniAdvanceChartOverlay } from './components/MiniAdvanceChartOverlay';
 import {
   AuthPage,
   clearDemoAuthSession,
@@ -141,6 +145,8 @@ import {
   adminSaveUserLeaderboardOverride,
   adminSetCloudUserReminder,
   adminSetCloudUserVipIndicators,
+  adminSetCloudUserVipMember,
+  adminSetCloudUserAdvancedCharts,
   adminUpdateVerifiedVaultNote,
   auth,
   checkIsCloudAdmin,
@@ -176,6 +182,7 @@ import {
   saveMyCloudFinancialState,
   saveMyCloudTradeState,
   savePublicLeaderboardOverride,
+  saveAdvancedChartsConfig,
   signInWithGooglePopup,
   signOutFirebaseAuth,
   submitMyIdentityVerification,
@@ -184,6 +191,7 @@ import {
   subscribeAdminIdentityVerificationLogs,
   subscribeAdminIdentityVerifications,
   subscribeAdminVerifiedDocumentVault,
+  subscribeAdvancedChartsConfig,
   subscribeAuthUser,
   subscribeGlobalNotifications,
   subscribeMyCloudChartState,
@@ -1385,6 +1393,46 @@ function AppWorkspace() {
 
   const [isCloudAdmin, setIsCloudAdmin] = useState<boolean>(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
+  const [myVipMemberGranted, setMyVipMemberGranted] = useState<boolean>(false);
+  const [myAdvancedChartsGranted, setMyAdvancedChartsGranted] = useState<boolean>(false);
+  const [myAdvancedChartsExpiresAtMs, setMyAdvancedChartsExpiresAtMs] = useState<number>(0);
+  const [advancedChartsConfig, setAdvancedChartsConfig] = useState<AdvancedChartsConfig>(() => {
+    try {
+      const raw = window.localStorage.getItem('qx_advanced_charts_config_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<AdvancedChartsConfig>;
+        if (parsed && typeof parsed === 'object') {
+          const offset = Math.round(Number(parsed.advanceCandles ?? 2));
+          return {
+            ...DEFAULT_ADVANCED_CHARTS_CONFIG,
+            ...parsed,
+            advanceCandles: Number.isFinite(offset) ? Math.max(1, Math.min(5, offset)) : 2,
+          };
+        }
+      }
+    } catch {
+      // ignore corrupted local storage
+    }
+    return DEFAULT_ADVANCED_CHARTS_CONFIG;
+  });
+  const [miniAdvanceChartOpen, setMiniAdvanceChartOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('qx_mini_advance_chart_open_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [miniAdvanceChartStyle, setMiniAdvanceChartStyle] = useState<ChartStyle | null>(() => {
+    try {
+      const saved = window.localStorage.getItem('qx_mini_advance_chart_style_v1');
+      if (saved && VALID_CHART_STYLES.has(saved as ChartStyle)) {
+        return saved as ChartStyle;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
   const [vipAdminsList, setVipAdminsList] = useState<VipAdminRecord[]>([]);
   const [myCloudDeposits, setMyCloudDeposits] = useState<CloudDepositRequest[]>([]);
   const [adminDepositRequests, setAdminDepositRequests] = useState<CloudDepositRequest[]>([]);
@@ -1514,6 +1562,24 @@ function AppWorkspace() {
         cloudVipTs > 0 && cloudVipTs >= localVipTs
           ? Boolean(cw.vipIndicatorsGranted)
           : u.vipIndicatorsEnabled;
+      const cloudVipMemberTs = cw.lastAdminVipMemberUpdatedAtMs ?? 0;
+      const localVipMemberTs = u.lastAdminVipMemberUpdatedAtMs ?? 0;
+      const resolvedVipMemberGranted =
+        cloudVipMemberTs > 0 && cloudVipMemberTs >= localVipMemberTs
+          ? Boolean(cw.vipMemberGranted)
+          : Boolean(u.vipMemberGranted);
+      const cloudAdvChartsTs = cw.lastAdminAdvancedChartsUpdatedAtMs ?? 0;
+      const localAdvChartsTs = u.lastAdminAdvancedChartsUpdatedAtMs ?? 0;
+      const useCloudAdvCharts = cloudAdvChartsTs > 0 && cloudAdvChartsTs >= localAdvChartsTs;
+      const resolvedAdvancedChartsGranted = useCloudAdvCharts
+        ? Boolean(cw.advancedChartsGranted)
+        : Boolean(u.advancedChartsGranted);
+      const resolvedAdvancedChartsExpiresAtMs = useCloudAdvCharts
+        ? cw.advancedChartsExpiresAtMs ?? 0
+        : u.advancedChartsExpiresAtMs ?? 0;
+      const resolvedAdvancedChartsDurationLabel = useCloudAdvCharts
+        ? cw.advancedChartsDurationLabel || ''
+        : u.advancedChartsDurationLabel || '';
 
       const cloudMsgTs = cw.lastAdminMessageAtMs ?? 0;
       const localMsgTs = u.lastAdminMessageAtMs ?? 0;
@@ -1560,6 +1626,10 @@ function AppWorkspace() {
         demoBalance: u.id === activeManagedUserId ? u.demoBalance : cw.demoBalance,
         isOnline: u.id === activeManagedUserId ? u.isOnline : cw.isOnline,
         vipIndicatorsEnabled: resolvedVipIndicators,
+        vipMemberGranted: resolvedVipMemberGranted,
+        advancedChartsGranted: resolvedAdvancedChartsGranted,
+        advancedChartsExpiresAtMs: resolvedAdvancedChartsExpiresAtMs,
+        advancedChartsDurationLabel: resolvedAdvancedChartsDurationLabel,
         reminderMessage: resolvedReminder,
         lockState: resolvedLock,
         isClosed: useCloudClose ? Boolean(cw.adminIsClosed) : u.isClosed,
@@ -1568,6 +1638,8 @@ function AppWorkspace() {
         isCloudSynced: true,
         lastAdminBalanceSetAtMs: cw.lastAdminBalanceSetAtMs,
         lastAdminVipUpdatedAtMs: Math.max(cloudVipTs, localVipTs),
+        lastAdminVipMemberUpdatedAtMs: Math.max(cloudVipMemberTs, localVipMemberTs),
+        lastAdminAdvancedChartsUpdatedAtMs: Math.max(cloudAdvChartsTs, localAdvChartsTs),
         lastAdminMessageAtMs: Math.max(cloudMsgTs, localMsgTs),
         lastAdminLockUpdatedAtMs: Math.max(cloudLockTs, localLockTs),
         lastAdminCloseUpdatedAtMs: Math.max(cloudCloseTs, localCloseTs),
@@ -1616,6 +1688,10 @@ function AppWorkspace() {
         licenseKey: null,
         vipIndicatorsEnabled: Boolean(cw.vipIndicatorsGranted),
         vipMembersEnabled: false,
+        vipMemberGranted: Boolean(cw.vipMemberGranted),
+        advancedChartsGranted: Boolean(cw.advancedChartsGranted),
+        advancedChartsExpiresAtMs: cw.advancedChartsExpiresAtMs ?? 0,
+        advancedChartsDurationLabel: cw.advancedChartsDurationLabel || '',
         reminderMessage: parsedMsg,
         lockState: parsedLock,
         isClosed: Boolean(cw.adminIsClosed),
@@ -1625,6 +1701,8 @@ function AppWorkspace() {
         isCloudSynced: true,
         lastAdminBalanceSetAtMs: cw.lastAdminBalanceSetAtMs,
         lastAdminVipUpdatedAtMs: cw.lastAdminVipUpdatedAtMs ?? 0,
+        lastAdminVipMemberUpdatedAtMs: cw.lastAdminVipMemberUpdatedAtMs ?? 0,
+        lastAdminAdvancedChartsUpdatedAtMs: cw.lastAdminAdvancedChartsUpdatedAtMs ?? 0,
         lastAdminMessageAtMs: cw.lastAdminMessageAtMs ?? 0,
         lastAdminLockUpdatedAtMs: cw.lastAdminLockUpdatedAtMs ?? 0,
         lastAdminCloseUpdatedAtMs: cw.lastAdminCloseUpdatedAtMs ?? 0,
@@ -1656,6 +1734,10 @@ function AppWorkspace() {
         licenseKey: null,
         vipIndicatorsEnabled: false,
         vipMembersEnabled: false,
+        vipMemberGranted: false,
+        advancedChartsGranted: false,
+        advancedChartsExpiresAtMs: 0,
+        advancedChartsDurationLabel: '',
         reminderMessage: null,
         lockState: null,
         isClosed: false,
@@ -1665,6 +1747,8 @@ function AppWorkspace() {
         isCloudSynced: true,
         lastAdminBalanceSetAtMs: 0,
         lastAdminVipUpdatedAtMs: 0,
+        lastAdminVipMemberUpdatedAtMs: 0,
+        lastAdminAdvancedChartsUpdatedAtMs: 0,
         lastAdminMessageAtMs: 0,
         lastAdminLockUpdatedAtMs: 0,
         lastAdminCloseUpdatedAtMs: 0,
@@ -1737,6 +1821,21 @@ function AppWorkspace() {
   const adminGrantedVipIndicators = Boolean(currentActiveUser?.vipIndicatorsEnabled);
   const effectiveVipIndicatorsAllowed = adminGrantedVipIndicators || hasActiveManualVipLicense;
   const effectiveVipMembersAllowed = currentActiveUser?.vipMembersEnabled ?? false;
+  const hasActiveAdvancedCharts = Boolean(
+    myAdvancedChartsGranted &&
+      (myAdvancedChartsExpiresAtMs === 0 || utcNowMs < myAdvancedChartsExpiresAtMs)
+  );
+
+  useEffect(() => {
+    if (
+      activeSidebarSection === 'advancedCharts' &&
+      !isCloudAdmin &&
+      !hasActiveAdvancedCharts
+    ) {
+      setActiveSidebarSection('trade');
+      showAdminVipNotice('Advanced Charts access has expired.');
+    }
+  }, [activeSidebarSection, isCloudAdmin, hasActiveAdvancedCharts, showAdminVipNotice]);
 
   const handleUpdateManagedUser = useCallback(
     (userId: string, updater: (prev: ManagedUserRecord) => ManagedUserRecord) => {
@@ -2476,6 +2575,9 @@ function AppWorkspace() {
         lastCheckedAuthIdentityRef.current = '';
         setIsCloudAdmin(false);
         setIsSuperAdmin(false);
+        setMyVipMemberGranted(false);
+        setMyAdvancedChartsGranted(false);
+        setMyAdvancedChartsExpiresAtMs(0);
         setVipAdminsList([]);
         setCloudWallets([]);
         setCloudProfiles([]);
@@ -2851,6 +2953,14 @@ function AppWorkspace() {
           }
         }
 
+        const nextVipMemberGranted = Boolean(wallet.vipMemberGranted);
+        setMyVipMemberGranted(nextVipMemberGranted);
+
+        const nextAdvChartsGranted = Boolean(wallet.advancedChartsGranted);
+        const nextAdvChartsExp = Math.max(0, Number(wallet.advancedChartsExpiresAtMs ?? 0));
+        setMyAdvancedChartsGranted(nextAdvChartsGranted);
+        setMyAdvancedChartsExpiresAtMs(nextAdvChartsExp);
+
         const msgTs = wallet.lastAdminMessageAtMs || 0;
         if (msgTs > 0 && msgTs > lastAppliedAdminMessageAtMsRef.current) {
           lastAppliedAdminMessageAtMsRef.current = msgTs;
@@ -3205,6 +3315,13 @@ function AppWorkspace() {
                 p.lastAdminBalanceSetAtMs === n.lastAdminBalanceSetAtMs &&
                 Boolean(p.vipIndicatorsGranted) === Boolean(n.vipIndicatorsGranted) &&
                 (p.lastAdminVipUpdatedAtMs ?? 0) === (n.lastAdminVipUpdatedAtMs ?? 0) &&
+                Boolean(p.vipMemberGranted) === Boolean(n.vipMemberGranted) &&
+                (p.lastAdminVipMemberUpdatedAtMs ?? 0) === (n.lastAdminVipMemberUpdatedAtMs ?? 0) &&
+                Boolean(p.advancedChartsGranted) === Boolean(n.advancedChartsGranted) &&
+                (p.advancedChartsExpiresAtMs ?? 0) === (n.advancedChartsExpiresAtMs ?? 0) &&
+                (p.advancedChartsDurationLabel ?? '') === (n.advancedChartsDurationLabel ?? '') &&
+                (p.lastAdminAdvancedChartsUpdatedAtMs ?? 0) ===
+                  (n.lastAdminAdvancedChartsUpdatedAtMs ?? 0) &&
                 (p.lastAdminMessageAtMs ?? 0) === (n.lastAdminMessageAtMs ?? 0) &&
                 (p.lastAdminLockUpdatedAtMs ?? 0) === (n.lastAdminLockUpdatedAtMs ?? 0) &&
                 (p.lastAdminCloseUpdatedAtMs ?? 0) === (n.lastAdminCloseUpdatedAtMs ?? 0) &&
@@ -3289,6 +3406,44 @@ function AppWorkspace() {
       unsubNotifs();
     };
   }, [demoAuthSession]);
+
+  useEffect(() => {
+    if (!authUid || !authEmailVerified) return;
+    const unsubAdv = subscribeAdvancedChartsConfig(
+      (cloudCfg) => {
+        if (!cloudCfg) return;
+        const merged: AdvancedChartsConfig = {
+          enabled: cloudCfg.enabled,
+          advanceCandles: Math.max(1, Math.min(5, Math.round(cloudCfg.advanceCandles || 2))),
+          defaultTimeframe: VALID_CHART_TIMEFRAMES.has(cloudCfg.defaultTimeframe as TimeframeKey)
+            ? (cloudCfg.defaultTimeframe as TimeframeKey)
+            : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultTimeframe,
+          defaultChartStyle: VALID_CHART_STYLES.has(cloudCfg.defaultChartStyle as ChartStyle)
+            ? (cloudCfg.defaultChartStyle as ChartStyle)
+            : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultChartStyle,
+          syncWithMainPair: cloudCfg.syncWithMainPair,
+          allowUserTimeframeChange: cloudCfg.allowUserTimeframeChange,
+          allowUserPairChange: cloudCfg.allowUserPairChange,
+          allowUserStyleChange: cloudCfg.allowUserStyleChange,
+          showCandleCountdown: cloudCfg.showCandleCountdown,
+          showSignalPreview: cloudCfg.showSignalPreview,
+          showLiveComparison: cloudCfg.showLiveComparison,
+          pageTitle: cloudCfg.pageTitle || 'Advanced Charts',
+          updatedAtMs: cloudCfg.updatedAtMs,
+        };
+        setAdvancedChartsConfig(merged);
+        try {
+          window.localStorage.setItem('qx_advanced_charts_config_v1', JSON.stringify(merged));
+        } catch {
+          // ignore storage quota
+        }
+      },
+      () => {
+        // Gracefully fall back to localStorage if Firestore rules are pending publish
+      }
+    );
+    return () => unsubAdv();
+  }, [authUid, authEmailVerified]);
 
   const latestCloudGlobalRefresh = useMemo(() => {
     let maxAtMs = 0;
@@ -6604,6 +6759,9 @@ function AppWorkspace() {
     lastCheckedAuthIdentityRef.current = '';
     setIsCloudAdmin(false);
     setIsSuperAdmin(false);
+    setMyVipMemberGranted(false);
+    setMyAdvancedChartsGranted(false);
+    setMyAdvancedChartsExpiresAtMs(0);
     setVipAdminsList([]);
     setCloudWallets([]);
     setCloudProfiles([]);
@@ -6881,6 +7039,229 @@ function AppWorkspace() {
     ]
   );
 
+  const handleSetUserVipMember = useCallback(
+    async (
+      user: ManagedUserRecord,
+      enabled: boolean
+    ): Promise<{ ok: boolean; syncedCloud: boolean; message: string }> => {
+      const nowMs = Date.now();
+
+      handleUpdateManagedUser(user.id, (prev) => ({
+        ...prev,
+        vipMemberGranted: enabled,
+        lastAdminVipMemberUpdatedAtMs: nowMs,
+      }));
+
+      if (user.id === activeManagedUserId || user.uid === activeAccountId) {
+        setMyVipMemberGranted(enabled);
+      }
+
+      if (isCloudAdmin && auth.currentUser?.emailVerified) {
+        try {
+          await adminSetCloudUserVipMember({
+            accountUid: user.uid,
+            ownerUid: user.cloudOwnerUid,
+            nickname: user.nickname,
+            country: user.country,
+            currency: user.currency,
+            liveBalance: user.liveBalance,
+            demoBalance: user.demoBalance,
+            isOnline: user.isOnline,
+            enabled,
+            updatedAtMs: nowMs,
+          });
+          showAdminVipNotice(
+            enabled
+              ? `${user.nickname} added to VIP Members & synced to cloud.`
+              : `${user.nickname} removed from VIP Members & synced to cloud.`
+          );
+          return {
+            ok: true,
+            syncedCloud: true,
+            message: enabled
+              ? 'Added to VIP Members & synced! User can now view the VIP section (read-only).'
+              : 'Removed from VIP Members & synced! User is now back to Normal account.',
+          };
+        } catch (err) {
+          console.error('Admin cloud VIP Member write failed:', err);
+          return {
+            ok: false,
+            syncedCloud: false,
+            message: 'Saved locally, but cloud sync failed. Verify Admin Google sign-in.',
+          };
+        }
+      }
+
+      showAdminVipNotice(
+        enabled
+          ? `${user.nickname} added to VIP Members locally.`
+          : `${user.nickname} removed from VIP Members locally.`
+      );
+      return {
+        ok: true,
+        syncedCloud: false,
+        message: enabled
+          ? 'Added to VIP Members locally. Connect Cloud Sync for other devices.'
+          : 'Removed from VIP Members locally. Connect Cloud Sync for other devices.',
+      };
+    },
+    [
+      handleUpdateManagedUser,
+      activeManagedUserId,
+      activeAccountId,
+      isCloudAdmin,
+      showAdminVipNotice,
+    ]
+  );
+
+  const handleSetUserAdvancedCharts = useCallback(
+    async (
+      user: ManagedUserRecord,
+      enabled: boolean,
+      expiresAtMs: number,
+      durationLabel: string
+    ): Promise<{ ok: boolean; syncedCloud: boolean; message: string }> => {
+      const nowMs = Date.now();
+      const safeExp = enabled ? Math.max(0, Math.floor(expiresAtMs || 0)) : 0;
+      const cleanLabel = enabled ? durationLabel.trim().slice(0, 32) : '';
+
+      handleUpdateManagedUser(user.id, (prev) => ({
+        ...prev,
+        advancedChartsGranted: enabled,
+        advancedChartsExpiresAtMs: safeExp,
+        advancedChartsDurationLabel: cleanLabel,
+        lastAdminAdvancedChartsUpdatedAtMs: nowMs,
+      }));
+
+      if (user.id === activeManagedUserId || user.uid === activeAccountId) {
+        setMyAdvancedChartsGranted(enabled);
+        setMyAdvancedChartsExpiresAtMs(safeExp);
+      }
+
+      if (isCloudAdmin && auth.currentUser?.emailVerified) {
+        try {
+          await adminSetCloudUserAdvancedCharts({
+            accountUid: user.uid,
+            ownerUid: user.cloudOwnerUid,
+            nickname: user.nickname,
+            country: user.country,
+            currency: user.currency,
+            liveBalance: user.liveBalance,
+            demoBalance: user.demoBalance,
+            isOnline: user.isOnline,
+            enabled,
+            expiresAtMs: safeExp,
+            durationLabel: cleanLabel,
+            updatedAtMs: nowMs,
+          });
+          showAdminVipNotice(
+            enabled
+              ? `${user.nickname} granted Advanced Charts (${cleanLabel || 'Active'}) & synced to cloud.`
+              : `${user.nickname} removed from Advanced Charts & synced to cloud.`
+          );
+          return {
+            ok: true,
+            syncedCloud: true,
+            message: enabled
+              ? `Advanced Charts access granted for ${cleanLabel || 'Active'} & synced to cloud!`
+              : 'Advanced Charts access removed & synced to cloud!',
+          };
+        } catch (err) {
+          console.error('Admin cloud Advanced Charts write failed:', err);
+          return {
+            ok: false,
+            syncedCloud: false,
+            message: 'Saved locally, but cloud sync failed. Verify Admin Google sign-in.',
+          };
+        }
+      }
+
+      showAdminVipNotice(
+        enabled
+          ? `${user.nickname} granted Advanced Charts (${cleanLabel || 'Active'}) locally.`
+          : `${user.nickname} removed from Advanced Charts locally.`
+      );
+      return {
+        ok: true,
+        syncedCloud: false,
+        message: enabled
+          ? `Advanced Charts access granted locally for ${cleanLabel || 'Active'}. Connect Cloud Sync for other devices.`
+          : 'Advanced Charts access removed locally.',
+      };
+    },
+    [
+      handleUpdateManagedUser,
+      activeManagedUserId,
+      activeAccountId,
+      isCloudAdmin,
+      showAdminVipNotice,
+    ]
+  );
+
+  const handleSaveAdvancedChartsConfig = useCallback(
+    async (
+      nextCfg: AdvancedChartsConfig
+    ): Promise<{ ok: boolean; syncedCloud: boolean; message: string }> => {
+      const normalized: AdvancedChartsConfig = {
+        ...DEFAULT_ADVANCED_CHARTS_CONFIG,
+        ...nextCfg,
+        advanceCandles: Math.max(1, Math.min(5, Math.round(Number(nextCfg.advanceCandles) || 2))),
+        pageTitle: (nextCfg.pageTitle || 'Advanced Charts').trim().slice(0, 64) || 'Advanced Charts',
+        updatedAtMs: Date.now(),
+      };
+      setAdvancedChartsConfig(normalized);
+      try {
+        window.localStorage.setItem('qx_advanced_charts_config_v1', JSON.stringify(normalized));
+      } catch {
+        // ignore storage quota
+      }
+
+      if (isCloudAdmin && auth.currentUser?.emailVerified) {
+        try {
+          await saveAdvancedChartsConfig({
+            enabled: normalized.enabled,
+            advanceCandles: normalized.advanceCandles,
+            defaultTimeframe: normalized.defaultTimeframe,
+            defaultChartStyle: normalized.defaultChartStyle,
+            syncWithMainPair: normalized.syncWithMainPair,
+            allowUserTimeframeChange: normalized.allowUserTimeframeChange,
+            allowUserPairChange: normalized.allowUserPairChange,
+            allowUserStyleChange: normalized.allowUserStyleChange,
+            showCandleCountdown: normalized.showCandleCountdown,
+            showSignalPreview: normalized.showSignalPreview,
+            showLiveComparison: normalized.showLiveComparison,
+            pageTitle: normalized.pageTitle,
+          });
+          showAdminVipNotice(
+            `Advanced Charts saved (${normalized.enabled ? 'ON' : 'OFF'}, +${normalized.advanceCandles} candles) & synced to cloud.`
+          );
+          return {
+            ok: true,
+            syncedCloud: true,
+            message: 'Settings saved & synced to cloud for all devices!',
+          };
+        } catch (err) {
+          console.error('Advanced Charts cloud save failed:', err);
+          return {
+            ok: true,
+            syncedCloud: false,
+            message: 'Saved locally. Cloud sync failed (publish updated Firestore rules in Firebase Console if needed).',
+          };
+        }
+      }
+
+      showAdminVipNotice(
+        `Advanced Charts saved locally (${normalized.enabled ? 'ON' : 'OFF'}, +${normalized.advanceCandles} candles).`
+      );
+      return {
+        ok: true,
+        syncedCloud: false,
+        message: 'Saved locally on this device. Connect Admin Google sign-in for cloud sync.',
+      };
+    },
+    [isCloudAdmin, showAdminVipNotice]
+  );
+
   const handleToggleAccountMode = (nextMode: AccountMode) => {
     if (nextMode === accountMode) return;
     const prevMode = accountMode;
@@ -6940,6 +7321,9 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'vipIndicators') {
+      if (!isCloudAdmin && (myVipMemberGranted || hasActiveAdvancedCharts)) {
+        return;
+      }
       if (adminGrantedVipIndicators) {
         if (!vipIndicatorsSession) {
           const adminSession: VipIndicatorsSession = {
@@ -6988,6 +7372,9 @@ function AppWorkspace() {
         setActiveSidebarSection('vipAccess');
         return;
       }
+      if (myVipMemberGranted || hasActiveAdvancedCharts) {
+        return;
+      }
       if (authUid) {
         showAdminVipNotice(
           'Access denied: Only authorized Admin Gmail accounts can open VIP ACCESS.'
@@ -6995,6 +7382,16 @@ function AppWorkspace() {
         return;
       }
       setVipAccessGateOpen(true);
+      return;
+    }
+    if (sec === 'advancedCharts') {
+      if (!isCloudAdmin && !hasActiveAdvancedCharts) {
+        return;
+      }
+      if (activeSidebarSection !== 'advancedCharts') {
+        triggerLoading(160);
+      }
+      setActiveSidebarSection('advancedCharts');
       return;
     }
     if (
@@ -7182,6 +7579,7 @@ function AppWorkspace() {
     activeSidebarSection === 'payments' ||
     activeSidebarSection === 'trades' ||
     activeSidebarSection === 'vipIndicators' ||
+    activeSidebarSection === 'advancedCharts' ||
     activeSidebarSection === 'vipMembers' ||
     activeSidebarSection === 'vipAccess';
 
@@ -7250,8 +7648,12 @@ function AppWorkspace() {
         onOpenTrades={() => handleSubNavTab('trades')}
         onOpenMyAccount={() => handleSidebarSelect('account')}
         onOpenVipIndicators={() => handleSidebarSelect('vipIndicators')}
+        onOpenAdvancedCharts={() => handleSidebarSelect('advancedCharts')}
         onOpenVipMembers={() => handleSidebarSelect('vipMembers')}
         onOpenVipAccess={() => handleSidebarSelect('vipAccess')}
+        showVipSection={isCloudAdmin || myVipMemberGranted || hasActiveAdvancedCharts}
+        vipSectionReadOnly={!isCloudAdmin && (myVipMemberGranted || hasActiveAdvancedCharts)}
+        showAdvancedCharts={isCloudAdmin || hasActiveAdvancedCharts}
         onOpenLogout={() => setModal({ type: 'logout' })}
         onClearNotifications={() => setUnreadNotifications(0)}
         onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
@@ -7674,8 +8076,38 @@ function AppWorkspace() {
                 />
               )}
 
+              {activeSidebarSection === 'advancedCharts' &&
+                (isCloudAdmin || hasActiveAdvancedCharts) && (
+                <AdvancedChartsPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  profile={accountProfile}
+                  mainPair={activePair}
+                  allPairs={allPairsWithPayouts}
+                  currencySymbol={currencyCfg.symbol}
+                  config={advancedChartsConfig}
+                  isAdmin={isCloudAdmin}
+                  accessExpiresAtMs={myAdvancedChartsExpiresAtMs}
+                  utcNowMs={utcNowMs}
+                  isOpenOnMainChart={miniAdvanceChartOpen}
+                  onOpenInMainChart={(style) => {
+                    setMiniAdvanceChartStyle(style);
+                    setMiniAdvanceChartOpen(true);
+                    try {
+                      window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
+                      window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                    } catch {
+                      // ignore storage errors
+                    }
+                    handleSidebarSelect('trade');
+                  }}
+                  onBackToTrade={() => handleSidebarSelect('trade')}
+                />
+              )}
+
               {activeSidebarSection === 'vipIndicators' &&
-                effectiveVipIndicatorsAllowed && (
+                effectiveVipIndicatorsAllowed &&
+                (isCloudAdmin || (!myVipMemberGranted && !hasActiveAdvancedCharts)) && (
                 <VipIndicatorsPage
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
@@ -7814,6 +8246,11 @@ function AppWorkspace() {
                   onRemoveVipAdmin={handleRemoveVipAdmin}
                   onSetUserLiveBalance={handleSetUserLiveBalance}
                   onSetUserVipIndicators={handleSetUserVipIndicators}
+                  onSetUserVipMember={handleSetUserVipMember}
+                  onSetUserAdvancedCharts={handleSetUserAdvancedCharts}
+                  advancedChartsConfig={advancedChartsConfig}
+                  onSaveAdvancedChartsConfig={handleSaveAdvancedChartsConfig}
+                  onOpenAdvancedChartsPreview={() => handleSidebarSelect('advancedCharts')}
                   onUpdateUser={handleUpdateManagedUser}
                   onPreviewClosedUser={(u) => setPreviewClosedUser(u)}
                   onOpenVipMembers={() => {
@@ -8929,6 +9366,26 @@ function AppWorkspace() {
                 setUnreadNotifications((n) => n + 1);
               }}
             />
+            {miniAdvanceChartOpen &&
+              (isCloudAdmin || (hasActiveAdvancedCharts && advancedChartsConfig.enabled)) && (
+                <MiniAdvanceChartOverlay
+                  pair={activePair}
+                  allPairs={allPairsWithPayouts}
+                  currencySymbol={currencyCfg.symbol}
+                  timeframe={timeframe}
+                  chartStyle={miniAdvanceChartStyle ?? advancedChartsConfig.defaultChartStyle}
+                  advanceCandles={advancedChartsConfig.advanceCandles}
+                  utcNowMs={utcNowMs}
+                  onClose={() => {
+                    setMiniAdvanceChartOpen(false);
+                    try {
+                      window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }}
+                />
+              )}
             <LoadingOverlay visible={chartSwitching} scoped />
           </main>
 
@@ -9246,6 +9703,7 @@ function AppWorkspace() {
             if (
               activeSidebarSection === 'vipMembers' ||
               activeSidebarSection === 'vipIndicators' ||
+              activeSidebarSection === 'advancedCharts' ||
               activeSidebarSection === 'vipAccess'
             ) {
               setActiveSidebarSection('trade');

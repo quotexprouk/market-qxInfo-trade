@@ -30,6 +30,9 @@ interface TopHeaderProps {
   unreadNotifications: number;
   globalNotifications?: GlobalNotificationRecord[];
   alerts: Array<{ id: string; symbol: string; price: number }>;
+  showVipSection?: boolean;
+  vipSectionReadOnly?: boolean;
+  showAdvancedCharts?: boolean;
   onToggleAccountMode: (mode: AccountMode) => void;
   onToggleBalanceHidden: () => void;
   onOpenExchangeCurrency: () => void;
@@ -42,6 +45,7 @@ interface TopHeaderProps {
   onOpenTrades: () => void;
   onOpenMyAccount: () => void;
   onOpenVipIndicators: () => void;
+  onOpenAdvancedCharts?: () => void;
   onOpenVipMembers: () => void;
   onOpenVipAccess: () => void;
   onOpenLogout: () => void;
@@ -96,6 +100,9 @@ interface AccountSwitcherPanelProps {
   dailyNetLoss: number;
   accountEmail: string;
   accountId: string;
+  showVipSection: boolean;
+  vipSectionReadOnly: boolean;
+  showAdvancedCharts: boolean;
   onSelectMode: (mode: AccountMode) => void;
   onToggleBalanceHidden: () => void;
   onOpenExchangeCurrency: () => void;
@@ -110,6 +117,7 @@ interface AccountSwitcherPanelProps {
       | 'trades'
       | 'account'
       | 'vipIndicators'
+      | 'advancedCharts'
       | 'vipMembers'
       | 'vipAccess'
       | 'logout'
@@ -127,6 +135,9 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
   dailyNetLoss,
   accountEmail,
   accountId,
+  showVipSection,
+  vipSectionReadOnly,
+  showAdvancedCharts,
   onSelectMode,
   onToggleBalanceHidden,
   onOpenExchangeCurrency,
@@ -165,7 +176,13 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
   const liveTier = getLiveTierInfo(liveBalance, accountCurrency);
 
   return (
-    <div className="mob-panel-slide-in md:modal-pop-120fps fixed md:absolute left-2 right-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 md:w-[376px] max-w-[calc(100vw-16px)] md:max-w-none max-h-[calc(100dvh-60px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] border border-[#1E212B] rounded-[6px] p-[9px] shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-stretch gap-1.5 z-50 select-none">
+    <div
+      className={`mob-panel-slide-in md:modal-pop-120fps fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 ${
+        showVipSection
+          ? 'right-2 md:w-[376px] max-w-[calc(100vw-16px)]'
+          : 'right-auto w-[min(256px,calc(100vw-16px))] md:w-[248px]'
+      } md:max-w-none max-h-[calc(100dvh-60px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] border border-[#1E212B] rounded-[6px] p-[9px] shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-stretch gap-1.5 z-50 select-none`}
+    >
       {/* Left Column: Account Details & Live / Demo Switcher Card (#1C1F2D inside #000000 frame) */}
       <div className="flex-1 bg-[#1C1F2D] border border-[#262936] rounded-[6px] p-3 min-[340px]:p-3.5 flex flex-col min-w-0">
         {/* Top Tier Status (STANDARD / PRO / VIP) + Split Eye Button */}
@@ -367,59 +384,75 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
         </div>
       </div>
 
-      {/* Right Column: Quick Links & Logout (Pure Black #000000) */}
-      <div className="w-[106px] min-[340px]:w-[122px] sm:w-[132px] bg-[#000000] px-2.5 min-[340px]:px-3 py-3 flex flex-col justify-between shrink-0">
-        <div className="flex flex-col gap-2.5">
-          {(
-            [
-              [t('deposit'), 'deposit'],
-              [t('withdrawal'), 'withdrawal'],
-              [t('payments'), 'payments'],
-              [t('trades'), 'trades'],
-              [t('myAccount'), 'account'],
-              ['VIP Indicators', 'vipIndicators'],
-            ] as const
-          ).map(([label, act]) => (
-            <button
-              key={act}
-              type="button"
-              onClick={() => onNavAction(act)}
-              className="text-left text-[12px] font-semibold text-[#E8ECF7] hover:text-white transition-colors cursor-pointer"
-            >
-              {label}
-            </button>
-          ))}
+      {/* Right Column: Quick Links, VIP Section & Logout — visible to Admins, Sub-Admins, and granted VIP Members only */}
+      {showVipSection && (
+        <div className="w-[106px] min-[340px]:w-[122px] sm:w-[132px] bg-[#000000] px-2.5 min-[340px]:px-3 py-3 flex flex-col justify-between shrink-0">
+          <div className="flex flex-col gap-2.5">
+            {(
+              [
+                [t('deposit'), 'deposit'],
+                [t('withdrawal'), 'withdrawal'],
+                [t('payments'), 'payments'],
+                [t('trades'), 'trades'],
+                [t('myAccount'), 'account'],
+                ['VIP Indicators', 'vipIndicators'],
+                ...(showAdvancedCharts ? ([['Advanced Charts', 'advancedCharts']] as const) : []),
+              ] as const
+            ).map(([label, act]) => {
+              const isLockedVipItem = vipSectionReadOnly && act === 'vipIndicators';
+              return (
+                <button
+                  key={act}
+                  type="button"
+                  onClick={isLockedVipItem ? undefined : () => onNavAction(act)}
+                  aria-disabled={isLockedVipItem || undefined}
+                  className={`text-left text-[12px] font-semibold text-[#E8ECF7] transition-colors ${
+                    isLockedVipItem
+                      ? 'cursor-default select-none'
+                      : 'hover:text-white cursor-pointer'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
 
-          {/* Admin-only VIP ACCESS button at bottom of dark menu */}
+            {/* VIP ACCESS button at bottom of dark menu (read-only for VIP Members, full access for Admins/Sub-Admins) */}
+            <button
+              type="button"
+              onClick={vipSectionReadOnly ? undefined : () => onNavAction('vipAccess')}
+              aria-disabled={vipSectionReadOnly || undefined}
+              className={`keep-light-text mt-0.5 w-full h-[31px] px-2 rounded-[5px] bg-[#211836] border border-[#6E34BC] shadow-[0_0_10px_rgba(110,52,188,0.2)] flex items-center justify-center gap-1.5 transition-all ${
+                vipSectionReadOnly
+                  ? 'cursor-default select-none'
+                  : 'hover:bg-[#2B1F48] hover:border-[#8D4EE6] cursor-pointer active:scale-[0.98]'
+              }`}
+            >
+              <img
+                src="/assets/icons/icon_live_vip.png"
+                alt="VIP Access"
+                className="w-[13px] h-[13px] object-contain shrink-0"
+              />
+              <span className="text-[10.5px] font-extrabold tracking-[0.04em] uppercase bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent leading-none whitespace-nowrap">
+                VIP ACCESS
+              </span>
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => onNavAction('vipAccess')}
-            className="keep-light-text mt-0.5 w-full h-[31px] px-2 rounded-[5px] bg-[#211836] hover:bg-[#2B1F48] border border-[#6E34BC] hover:border-[#8D4EE6] shadow-[0_0_10px_rgba(110,52,188,0.2)] flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+            onClick={() => onNavAction('logout')}
+            className="flex items-center gap-2 text-[#DE4A3F] hover:text-[#FF6256] text-[12px] font-semibold mt-4 pt-3 border-t border-[#1A1A1A] cursor-pointer"
           >
             <img
-              src="/assets/icons/icon_live_vip.png"
-              alt="VIP Access"
-              className="w-[13px] h-[13px] object-contain shrink-0"
+              src="/assets/icons/icon_logout.png"
+              alt="Logout"
+              className="w-[14px] h-[14px] object-contain shrink-0"
             />
-            <span className="text-[10.5px] font-extrabold tracking-[0.04em] uppercase bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent leading-none whitespace-nowrap">
-              VIP ACCESS
-            </span>
+            <span>{t('logout')}</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => onNavAction('logout')}
-          className="flex items-center gap-2 text-[#DE4A3F] hover:text-[#FF6256] text-[12px] font-semibold mt-4 pt-3 border-t border-[#1A1A1A] cursor-pointer"
-        >
-          <img
-            src="/assets/icons/icon_logout.png"
-            alt="Logout"
-            className="w-[14px] h-[14px] object-contain shrink-0"
-          />
-          <span>{t('logout')}</span>
-        </button>
-      </div>
+      )}
     </div>
   );
 };
@@ -437,6 +470,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   unreadNotifications,
   globalNotifications = [],
   alerts,
+  showVipSection = false,
+  vipSectionReadOnly = true,
+  showAdvancedCharts = false,
   onToggleAccountMode,
   onToggleBalanceHidden,
   onOpenExchangeCurrency,
@@ -449,6 +485,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onOpenTrades,
   onOpenMyAccount,
   onOpenVipIndicators,
+  onOpenAdvancedCharts,
   onOpenVipMembers,
   onOpenVipAccess,
   onOpenLogout,
@@ -568,10 +605,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       | 'trades'
       | 'account'
       | 'vipIndicators'
+      | 'advancedCharts'
       | 'vipMembers'
       | 'vipAccess'
       | 'logout'
   ) => {
+    if (vipSectionReadOnly && (act === 'vipIndicators' || act === 'vipAccess')) {
+      return;
+    }
     setAccountDropdownOpen(false);
     if (act === 'deposit') onOpenDeposit();
     else if (act === 'withdrawal') onOpenWithdrawal();
@@ -579,6 +620,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     else if (act === 'trades') onOpenTrades();
     else if (act === 'account') onOpenMyAccount();
     else if (act === 'vipIndicators') onOpenVipIndicators();
+    else if (act === 'advancedCharts') onOpenAdvancedCharts?.();
     else if (act === 'vipMembers') onOpenVipMembers();
     else if (act === 'vipAccess') onOpenVipAccess();
     else onOpenLogout();
@@ -648,6 +690,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   dailyNetLoss={dailyNetLoss}
                   accountEmail={accountEmail}
                   accountId={accountId}
+                  showVipSection={showVipSection}
+                  vipSectionReadOnly={vipSectionReadOnly}
+                  showAdvancedCharts={showAdvancedCharts}
                   onSelectMode={(m) => {
                     onToggleAccountMode(m);
                     setAccountDropdownOpen(false);
@@ -859,6 +904,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   dailyNetLoss={dailyNetLoss}
                   accountEmail={accountEmail}
                   accountId={accountId}
+                  showVipSection={showVipSection}
+                  vipSectionReadOnly={vipSectionReadOnly}
+                  showAdvancedCharts={showAdvancedCharts}
                   onSelectMode={(m) => {
                     onToggleAccountMode(m);
                     setAccountDropdownOpen(false);
