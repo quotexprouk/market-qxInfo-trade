@@ -62,7 +62,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile navigation"
-      className={`grid md:hidden grid-cols-5 items-center w-full max-w-full overflow-hidden bg-[#1C1F2D] border-t border-[#2A3044] shrink-0 select-none ${className}`}
+      className={`grid md:hidden grid-cols-5 items-center w-full max-w-full overflow-hidden bg-[#1C1F2D] shrink-0 select-none ${className}`}
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       {/* 1. Trade — Exact reference chart icon */}

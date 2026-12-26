@@ -151,7 +151,7 @@ export const DrawingsSlidePanel: React.FC<DrawingsSlidePanelProps> = ({
                       type="button"
                       onClick={() => onUpdateDrawing(selectedDrawing.id, { color: hex })}
                       aria-label={`Select color ${hex}`}
-                      className="h-[28px] rounded-[4px] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 border border-black/15"
+                      className="h-[28px] rounded-[4px] flex items-center justify-center cursor-pointer transition-colors border border-black/15"
                       style={{ backgroundColor: hex }}
                     >
                       {active && <Check className="w-4 h-4 text-white stroke-[3]" />}
@@ -586,7 +586,7 @@ export const IndicatorsSlidePanel: React.FC<IndicatorsSlidePanelProps> = ({
                       type="button"
                       onClick={() => onUpdateIndicator(selectedIndicator.id, { color: hex })}
                       aria-label={`Select indicator color ${hex}`}
-                      className="h-[28px] rounded-[4px] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 border border-black/15"
+                      className="h-[28px] rounded-[4px] flex items-center justify-center cursor-pointer transition-colors border border-black/15"
                       style={{ backgroundColor: hex }}
                     >
                       {active && <Check className="w-4 h-4 text-white stroke-[3]" />}

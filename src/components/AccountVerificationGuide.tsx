@@ -296,14 +296,14 @@ export const VerifyAccountIntroModal: React.FC<VerifyAccountIntroModalProps> = (
           <button
             type="button"
             onClick={() => triggerExit('start')}
-            className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] hover:shadow-[0_6px_18px_rgba(15,175,89,0.28)] active:scale-[0.985] transition-all text-white text-[14px] font-bold cursor-pointer"
+            className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] hover:shadow-[0_6px_18px_rgba(15,175,89,0.28)] transition-all text-white text-[14px] font-bold cursor-pointer"
           >
             Start verification
           </button>
           <button
             type="button"
             onClick={() => triggerExit('later')}
-            className="w-full h-[44px] rounded-[6px] bg-[#586077] hover:bg-[#666F88] active:scale-[0.985] transition-all text-white text-[14px] font-bold cursor-pointer"
+            className="w-full h-[44px] rounded-[6px] bg-[#586077] hover:bg-[#666F88] transition-all text-white text-[14px] font-bold cursor-pointer"
           >
             Later
           </button>
@@ -397,7 +397,7 @@ export const VerificationStepPopover: React.FC<VerificationStepPopoverProps> = (
           disabled={prevDisabled}
           onClick={() => !prevDisabled && onPrev()}
           aria-label="Previous step"
-          className={`w-[30px] h-[30px] rounded-[4px] bg-[#5E6A85] flex items-center justify-center transition-all active:scale-[0.94] shrink-0 ${
+          className={`w-[30px] h-[30px] rounded-[4px] bg-[#5E6A85] flex items-center justify-center transition-all shrink-0 ${
             prevDisabled
               ? 'opacity-45 cursor-not-allowed text-[#C6CEE0]'
               : 'hover:bg-[#6E7B98] text-white cursor-pointer'
@@ -427,7 +427,7 @@ export const VerificationStepPopover: React.FC<VerificationStepPopoverProps> = (
           disabled={nextDisabled}
           onClick={() => !nextDisabled && onNext()}
           aria-label={step === 3 ? 'Finish tutorial' : 'Next step'}
-          className={`w-[30px] h-[30px] rounded-[4px] bg-[#5E6A85] flex items-center justify-center transition-all active:scale-[0.94] shrink-0 ${
+          className={`w-[30px] h-[30px] rounded-[4px] bg-[#5E6A85] flex items-center justify-center transition-all shrink-0 ${
             nextDisabled
               ? 'opacity-45 cursor-not-allowed text-[#C6CEE0]'
               : 'hover:bg-[#6E7B98] text-white cursor-pointer'
@@ -995,10 +995,10 @@ const UploadDropzoneCard: React.FC<UploadDropzoneCardProps> = ({
           : dragActive
           ? 'bg-[#1D2B42] border-dashed border-[#2685F6] shadow-[0_0_0_1px_rgba(38,133,246,0.3)] cursor-pointer'
           : hasError
-          ? 'bg-[#1D202A] border-dashed border-[#DF5D45] hover:border-[#EE6F58] cursor-pointer active:scale-[0.992]'
+          ? 'bg-[#1D202A] border-dashed border-[#DF5D45] hover:border-[#EE6F58] cursor-pointer'
           : isUploaded
-          ? 'bg-[#1C202B] border-solid border-[#4E576D] hover:border-[#6A758E] cursor-pointer active:scale-[0.992]'
-          : 'bg-[#1E222D] border-dashed border-[#5D667B] hover:border-[#2C88F7] hover:bg-[#23293A] cursor-pointer active:scale-[0.992]'
+          ? 'bg-[#1C202B] border-solid border-[#4E576D] hover:border-[#6A758E] cursor-pointer'
+          : 'bg-[#1E222D] border-dashed border-[#5D667B] hover:border-[#2C88F7] hover:bg-[#23293A] cursor-pointer'
       }`}
     >
       <div
@@ -1067,7 +1067,7 @@ const UploadDropzoneCard: React.FC<UploadDropzoneCardProps> = ({
           }}
           aria-label={removeFileLabel}
           title={removeFileLabel}
-          className="w-[32px] h-[32px] rounded-[6px] flex items-center justify-center text-[#DCE3F2] hover:text-white hover:bg-white/10 active:scale-[0.92] transition-all shrink-0 cursor-pointer"
+          className="w-[32px] h-[32px] rounded-[6px] flex items-center justify-center text-[#DCE3F2] hover:text-white hover:bg-white/10 transition-all shrink-0 cursor-pointer"
         >
           <Trash2 className="w-[17px] h-[17px] stroke-[1.9]" />
         </button>
@@ -2060,7 +2060,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                           else navigateToPhase('document', 'backward');
                         }}
                         aria-label={copy.backBtn}
-                        className="iv-back-btn-in w-[40px] h-[40px] rounded-full bg-[#1E222E] border border-[#4E576D] hover:bg-[#323A4E] active:scale-[0.94] text-white flex items-center justify-center transition-colors touch-manipulation cursor-pointer shrink-0"
+                        className="iv-back-btn-in w-[40px] h-[40px] rounded-full bg-[#1E222E] border border-[#4E576D] hover:bg-[#323A4E] text-white flex items-center justify-center transition-colors touch-manipulation cursor-pointer shrink-0"
                       >
                         <ChevronLeft className="w-[18px] h-[18px] stroke-[2.2]" />
                       </button>
@@ -2225,7 +2225,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   onClick={handleContinueDocument}
                   className={`mt-[12px] w-full h-[46px] rounded-[6px] text-[15px] font-medium transition-all duration-150 touch-manipulation ${
                     selectedDocType
-                      ? 'bg-[#0C74E4] hover:bg-[#1982F0] active:scale-[0.985] text-white shadow-[0_2px_10px_rgba(12,116,228,0.24)] cursor-pointer'
+                      ? 'bg-[#0C74E4] hover:bg-[#1982F0] text-white shadow-[0_2px_10px_rgba(12,116,228,0.24)] cursor-pointer'
                       : 'bg-[#0C5CA8]/55 text-white/65 cursor-not-allowed'
                   } ${shouldStagger ? 'iv-stagger-up [animation-delay:465ms]' : ''}`}
                 >
@@ -2284,7 +2284,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                         type="button"
                         onClick={() => navigateToPhase('document', 'backward')}
                         aria-label="Change document type"
-                        className="w-[30px] h-[30px] rounded-[6px] flex items-center justify-center text-white hover:bg-white/12 active:scale-[0.92] transition-all touch-manipulation cursor-pointer shrink-0"
+                        className="w-[30px] h-[30px] rounded-[6px] flex items-center justify-center text-white hover:bg-white/12 transition-all touch-manipulation cursor-pointer shrink-0"
                       >
                         <Pencil className="w-[15px] h-[15px] stroke-[2.2]" />
                       </button>
@@ -2490,7 +2490,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   className={`mt-[10px] w-full h-[46px] rounded-[6px] text-white text-[15px] font-medium transition-all duration-150 touch-manipulation flex items-center justify-center gap-2 ${
                     processingSlot !== null || isSubmittingContinue
                       ? 'bg-[#0B73E0]/75 cursor-wait'
-                      : 'bg-[#0B73E0] hover:bg-[#1982F0] active:scale-[0.985] shadow-[0_2px_10px_rgba(11,115,224,0.22)] cursor-pointer'
+                      : 'bg-[#0B73E0] hover:bg-[#1982F0] shadow-[0_2px_10px_rgba(11,115,224,0.22)] cursor-pointer'
                   }`}
                 >
                   {isSubmittingContinue ? (
@@ -2572,7 +2572,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   className={`mt-[26px] w-full h-[46px] rounded-[6px] text-white text-[15px] font-medium transition-all duration-150 touch-manipulation flex items-center justify-center ${
                     isStartingResubmit
                       ? 'bg-[#0B73E0]/80 cursor-wait'
-                      : 'bg-[#0B73E0] hover:bg-[#1982F0] active:scale-[0.985] shadow-[0_2px_10px_rgba(11,115,224,0.22)] cursor-pointer'
+                      : 'bg-[#0B73E0] hover:bg-[#1982F0] shadow-[0_2px_10px_rgba(11,115,224,0.22)] cursor-pointer'
                   }`}
                 >
                   {isStartingResubmit ? (
@@ -2615,7 +2615,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                 <button
                   type="button"
                   onClick={handleRequestClose}
-                  className="mt-[24px] w-full h-[46px] rounded-[6px] bg-[#0B73E0] hover:bg-[#1982F0] active:scale-[0.985] text-white text-[15px] font-medium transition-all cursor-pointer"
+                  className="mt-[24px] w-full h-[46px] rounded-[6px] bg-[#0B73E0] hover:bg-[#1982F0] text-white text-[15px] font-medium transition-all cursor-pointer"
                 >
                   {copy.continueBtn}
                 </button>
@@ -2671,7 +2671,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                 <button
                   type="button"
                   onClick={() => navigateToPhase('upload', 'backward')}
-                  className="mt-6 w-full h-[44px] rounded-[6px] bg-[#3E475F] hover:bg-[#4B5571] active:scale-[0.985] text-white text-[14px] font-medium transition-all duration-150 touch-manipulation cursor-pointer"
+                  className="mt-6 w-full h-[44px] rounded-[6px] bg-[#3E475F] hover:bg-[#4B5571] text-white text-[14px] font-medium transition-all duration-150 touch-manipulation cursor-pointer"
                 >
                   {copy.backBtn}
                 </button>
@@ -2773,7 +2773,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
             <button
               type="button"
               onClick={() => setGuidelinesOpen(false)}
-              className="mt-[18px] w-full h-[44px] rounded-[6px] bg-[#0B73E0] hover:bg-[#1982F0] active:scale-[0.985] text-white text-[14.5px] font-medium transition-all cursor-pointer shrink-0"
+              className="mt-[18px] w-full h-[44px] rounded-[6px] bg-[#0B73E0] hover:bg-[#1982F0] text-white text-[14.5px] font-medium transition-all cursor-pointer shrink-0"
             >
               {copy.guidelinesClose}
             </button>

@@ -541,7 +541,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
               {activePair.symbol}
             </span>
           </div>
-          <span className="text-[13px] font-bold text-[#8E96B0] tabular-nums shrink-0 leading-none">
+          <span className="text-[13.8px] font-bold text-[#8E96B0] tabular-nums shrink-0 leading-none">
             {activePair.payout}%
           </span>
         </div>
@@ -857,10 +857,10 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
         </div>
 
         {/* Payout Summary Row (matching Screenshot 120532 & 120542) */}
-        <div className="mb-[13px] flex items-end justify-between text-[12px]">
-          <span className="text-[#8E96B0] font-normal leading-none">{t('payout')}</span>
-          <span className="flex-1 border-b border-dotted border-[#464E66] mx-2 mb-[2px]" />
-          <span className="text-white font-bold tabular-nums text-[12px] leading-none">
+        <div className="mb-[13px] flex items-baseline justify-between gap-[4px] text-[12px] font-['Roboto',Arial,Helvetica,sans-serif]">
+          <span className="text-[rgba(255,255,255,0.5)] font-normal leading-[16px] shrink-0">{t('payout')}</span>
+          <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
+          <span className="text-white font-extrabold tabular-nums text-[12px] leading-[16px] whitespace-nowrap shrink-0">
             {payoutAmount} {currencySymbol}
           </span>
         </div>
@@ -882,7 +882,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             onMouseLeave={() => onHoverTradeDirection?.(null)}
             onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'buy')}
             onClick={(e) => handlePlaceOrderButtonClick(e, 'buy')}
-            className="h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            className="h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('buy')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -899,7 +899,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             onMouseLeave={() => onHoverTradeDirection?.(null)}
             onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'sell')}
             onClick={(e) => handlePlaceOrderButtonClick(e, 'sell')}
-            className="h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            className="h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('sell')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">

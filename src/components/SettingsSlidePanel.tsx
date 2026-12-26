@@ -335,8 +335,8 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({ onClose 
                     onClick={() => updateSettings({ upCandleColor: hex })}
                     aria-label={`Select up trend color ${hex}`}
                     style={{ backgroundColor: hex }}
-                    className={`w-[24px] h-[24px] rounded-[4px] flex items-center justify-center cursor-pointer transition-transform ${
-                      selected ? 'scale-105 ring-2 ring-white/50' : 'hover:scale-105'
+                    className={`w-[24px] h-[24px] rounded-[4px] flex items-center justify-center cursor-pointer transition-shadow ${
+                      selected ? 'ring-2 ring-white/50' : ''
                     }`}
                   >
                     {selected && (
@@ -375,8 +375,8 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({ onClose 
                     onClick={() => updateSettings({ downCandleColor: hex })}
                     aria-label={`Select down trend color ${hex}`}
                     style={{ backgroundColor: hex }}
-                    className={`w-[24px] h-[24px] rounded-[4px] flex items-center justify-center cursor-pointer transition-transform ${
-                      selected ? 'scale-105 ring-2 ring-white/50' : 'hover:scale-105'
+                    className={`w-[24px] h-[24px] rounded-[4px] flex items-center justify-center cursor-pointer transition-shadow ${
+                      selected ? 'ring-2 ring-white/50' : ''
                     }`}
                   >
                     {selected && <Check className="w-3.5 h-3.5 stroke-[3] text-white" />}

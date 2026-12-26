@@ -74,130 +74,132 @@ export const SelectPairPanel: React.FC<SelectPairPanelProps> = ({
 
   if (mobileModal) {
     return (
-      <div className="mob-slide-up select-pair-panel bg-[#1B1D24] flex flex-col w-full h-full select-none font-['Roboto',Arial,Helvetica,sans-serif] overflow-hidden">
-        {/* Mobile Header */}
+      <div className="mob-slide-up select-pair-panel bg-[#191919] flex flex-col w-full h-full select-none font-['Roboto',Arial,Helvetica,sans-serif] overflow-hidden">
+        {/* Mobile Header (exact compact padding matching 375px reference) */}
         <div
-          className="px-4 pb-3 flex items-center justify-between shrink-0"
-          style={{ paddingTop: 'max(18px, env(safe-area-inset-top, 18px))' }}
+          className="px-[10px] pb-[12px] flex items-center justify-between shrink-0"
+          style={{ paddingTop: 'max(14px, env(safe-area-inset-top, 14px))' }}
         >
-          <h2 className="text-[22px] font-bold text-white leading-tight tracking-[-0.01em]">
+          <h2 className="text-[19px] font-bold text-white leading-[22px] tracking-[-0.01em]">
             Select trade pair
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close select trade pair"
-            className="mob-press text-[#8C93A6] hover:text-white transition-colors cursor-pointer p-1 -mr-1"
+            className="text-[#8C8C8C] hover:text-white transition-colors cursor-pointer p-1 -mr-1"
           >
-            <X className="w-[22px] h-[22px] stroke-[2.2]" />
+            <X className="w-[18px] h-[18px] stroke-[2.2]" />
           </button>
         </div>
 
-        {/* Category Tabs */}
-        <div className="px-4 pb-3.5 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-          {CATEGORIES.map((cat) => {
-            const active = !favoritesOnly && category === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => {
-                  setFavoritesOnly(false);
-                  setCategory(cat.key);
-                }}
-                className={`mob-press h-[30px] px-3 rounded-[6px] text-[12px] font-bold tracking-[0.02em] whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
-                  active
-                    ? 'bg-[#0095FF] text-white'
-                    : 'text-white/95 hover:bg-[#2A2D37]'
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Category Tabs + Favorites/Search wrapper (DZkKc: 355.27 x 102.73) */}
+        <div className="px-[10px] shrink-0">
+          {/* Category Tabs */}
+          <div className="pb-[12px] flex items-center gap-[6px] overflow-x-auto no-scrollbar">
+            {CATEGORIES.map((cat) => {
+              const active = !favoritesOnly && category === cat.key;
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => {
+                    setFavoritesOnly(false);
+                    setCategory(cat.key);
+                  }}
+                  className={`h-[26px] px-[10px] rounded-[4px] text-[10.5px] font-extrabold tracking-[0.02em] whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
+                    active
+                      ? 'bg-[#026FD3] text-white'
+                      : 'text-white/90 hover:bg-[#2A2A2A]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Favorites Filter + Search Input */}
-        <div className="px-4 pb-4 flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setFavoritesOnly((v) => !v)}
-            title="Filter favorites"
-            className={`mob-press min-w-[54px] h-[40px] px-2.5 rounded-[6px] border flex items-center justify-center gap-2 text-[13px] font-semibold tabular-nums transition-colors cursor-pointer shrink-0 ${
-              favoritesOnly
-                ? 'border-[#0095FF] bg-[#0095FF]/15 text-white'
-                : 'border-[#3B3E4A] bg-transparent text-[#8F95A6]'
-            }`}
-          >
-            <Star
-              className={`w-[14px] h-[14px] ${
-                favoritesOnly || favoriteIds.length > 0
-                  ? 'fill-[#F5A623] text-[#F5A623]'
-                  : 'fill-[#6D7385] text-[#6D7385]'
+          {/* Favorites Filter + Search Input (_svZ7: pb 12px, mb 12px, border-b rgba(255,255,255,0.15)) */}
+          <div className="pb-[12px] mb-[12px] border-b border-[rgba(255,255,255,0.15)] flex items-center gap-[10px]">
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((v) => !v)}
+              title="Filter favorites"
+              className={`min-w-[52px] h-[38px] px-[10px] rounded-[4px] border flex items-center justify-center gap-[6px] text-[12px] font-bold tabular-nums transition-colors cursor-pointer shrink-0 ${
+                favoritesOnly
+                  ? 'border-[#026FD3] bg-[#026FD3]/15 text-white'
+                  : 'border-[#3B3B3B] bg-transparent text-[#8C8C8C]'
               }`}
-            />
-            <span>{favoriteIds.length}</span>
-          </button>
+            >
+              <Star
+                className={`w-[13px] h-[13px] ${
+                  favoritesOnly || favoriteIds.length > 0
+                    ? 'fill-[#F5A623] text-[#F5A623]'
+                    : 'fill-[#6D7385] text-[#6D7385]'
+                }`}
+              />
+              <span>{favoriteIds.length}</span>
+            </button>
 
-          <div className="flex-1 h-[40px] rounded-[6px] bg-[#333640] flex items-center px-3 gap-2.5 border border-transparent focus-within:border-[#0095FF] min-w-0">
-            <Search className="w-[17px] h-[17px] text-white/90 shrink-0 stroke-[2.1]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search"
-              className="w-full min-w-0 bg-transparent text-[14.5px] text-white placeholder-[#8D93A5] focus:outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="text-[#8D93A5] hover:text-white cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <div className="flex-1 h-[38px] rounded-[4px] bg-[#3B3B3B] flex items-center px-[11px] gap-[8px] border border-transparent focus-within:border-[#026FD3] min-w-0">
+              <Search className="w-[15px] h-[15px] text-white/90 shrink-0 stroke-[2.1]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search"
+                className="w-full min-w-0 bg-transparent text-[13.5px] text-white placeholder-[#8C8C8C] focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="text-[#8C8C8C] hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
         {tutorialHint && !hintDismissed && (
-          <div className="mx-4 mb-3 px-3 py-2.5 rounded-[6px] bg-[#2D3652] border border-[#425178] flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[12.5px] font-medium text-[#EBF0FA] leading-snug">
+          <div className="mx-[10px] mb-[10px] px-3 py-2 rounded-[5px] bg-[#2D3652] border border-[#425178] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[12px] font-medium text-[#EBF0FA] leading-snug">
               {tutorialHint}
             </span>
             <button
               type="button"
               onClick={() => setHintDismissed(true)}
               aria-label="Dismiss hint"
-              className="w-[20px] h-[20px] rounded-full bg-[#1C2130] hover:bg-[#131722] text-[#C8CFE2] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              className="w-[18px] h-[18px] rounded-full bg-[#1C2130] hover:bg-[#131722] text-[#C8CFE2] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
-              <X className="w-[11px] h-[11px] stroke-[2.6]" />
+              <X className="w-[10px] h-[10px] stroke-[2.6]" />
             </button>
           </div>
         )}
 
-        {/* Divider + Sort By Row */}
-        <div className="mx-4 border-t border-[#2E313C] shrink-0" />
-        <div className="px-4 py-3 flex items-center gap-1.5 shrink-0">
-          <span className="text-[13px] text-[#B4BACB]">Sort by:</span>
-          <button
-            type="button"
-            onClick={cycleMobileSort}
-            className="mob-press inline-flex items-center gap-1 text-[13px] font-medium text-white border-b border-dashed border-[#6E7487] pb-[1px] cursor-pointer"
-          >
-            <span>{mobileSortLabel}</span>
-            <span className="text-[9px] leading-none opacity-85">▼</span>
-          </button>
-        </div>
-
-        {/* Scrollable Pairs List */}
+        {/* Scrollable Pairs List (F9_DF > IZUya: p-0 inside mx-[10px], Sort row at top) */}
         <div
-          className="flex-1 overflow-y-auto px-4 dark-scroll"
-          style={{ paddingBottom: 'max(20px, env(safe-area-inset-bottom, 20px))' }}
+          className="flex-1 min-h-0 overflow-y-auto px-[10px] dark-scroll"
+          style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom, 18px))' }}
         >
+          {/* Sort by row inside top of scrollable list matching Screenshot 1 */}
+          <div className="px-[4px] pt-[2px] pb-[8px] flex items-center gap-[5px]">
+            <span className="text-[12px] text-[#8C8C8C]">Sort by:</span>
+            <button
+              type="button"
+              onClick={cycleMobileSort}
+              className="inline-flex items-center gap-[4px] text-[12px] font-medium text-white border-b border-dashed border-[#6E7487] pb-[1px] cursor-pointer"
+            >
+              <span>{mobileSortLabel}</span>
+              <span className="text-[8.5px] leading-none opacity-85">▼</span>
+            </button>
+          </div>
+
           {visiblePairs.length === 0 ? (
-            <div className="py-12 text-center text-[13.5px] text-[#8E93A2]">
+            <div className="py-12 text-center text-[13px] text-[#8C8C8C]">
               {favoritesOnly
                 ? 'No favorite pairs yet. Tap the star icon on any pair.'
                 : 'No matching pairs found.'}
@@ -218,84 +220,83 @@ export const SelectPairPanel: React.FC<SelectPairPanelProps> = ({
                 <div
                   key={pair.id}
                   onClick={() => onSelectPair(pair)}
-                  className="flex items-center justify-between gap-2 py-2.5 cursor-pointer active:bg-[#252832] -mx-2 px-2 rounded-[6px] transition-colors"
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[12px] min-h-[56px] py-[10px] px-[4px] border-b border-[rgba(255,255,255,0.06)] last:border-b-0 cursor-pointer active:bg-[#262626] transition-colors"
                 >
-                  {/* Left: Star + Flags/Name/Profit */}
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFavorite(pair.id);
-                      }}
-                      aria-label={`Favorite ${pair.symbol}`}
-                      className="p-0.5 text-[#FFA800] cursor-pointer shrink-0"
-                    >
-                      <Star
-                        className={`w-[19px] h-[19px] stroke-[2] ${
-                          isFav
-                            ? 'fill-[#FFA800] text-[#FFA800]'
-                            : 'text-[#FFA800]'
+                  {/* Col 1: Star */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite(pair.id);
+                    }}
+                    aria-label={`Favorite ${pair.symbol}`}
+                    className="p-0.5 text-[#FFA800] cursor-pointer shrink-0 flex items-center justify-center"
+                  >
+                    <Star
+                      className={`w-[16px] h-[16px] stroke-[2] ${
+                        isFav
+                          ? 'fill-[#FFA800] text-[#FFA800]'
+                          : 'text-[#FFA800]'
+                      }`}
+                    />
+                  </button>
+
+                  {/* Col 2: Flag + Name (14px/18px) + Profit line (mt-6px, h-12px) */}
+                  <div className="flex flex-col min-w-0">
+                    <div className="flex items-center gap-[8px] min-w-0">
+                      <img
+                        src={pair.icon}
+                        alt={pair.symbol}
+                        className={`w-[24px] h-[16px] object-contain shrink-0 ${
+                          isOpen ? 'opacity-50' : ''
                         }`}
                       />
-                    </button>
-
-                    <div className="flex flex-col min-w-0 flex-1 gap-[3px]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <img
-                          src={pair.icon}
-                          alt={pair.symbol}
-                          className={`w-[26px] h-[18px] object-contain shrink-0 ${
-                            isOpen ? 'opacity-50' : ''
-                          }`}
-                        />
-                        <span
-                          className={`text-[15.5px] font-bold truncate leading-tight ${
-                            isOpen ? 'text-[#7C808E]' : 'text-white'
-                          }`}
-                        >
-                          {pair.symbol}
+                      <span
+                        className={`text-[14px] font-bold leading-[18px] truncate ${
+                          isOpen ? 'text-[#7C808E]' : 'text-white'
+                        }`}
+                      >
+                        {pair.symbol}
+                      </span>
+                    </div>
+                    <div className="mt-[6px] h-[12px] flex items-center gap-[10px] text-[10.5px] leading-[12px] text-[#8E93A2] tabular-nums whitespace-nowrap">
+                      <span>
+                        Profit 1+ min{' '}
+                        <span className="font-bold text-[#FF8A00]">
+                          {pair.payout}%
                         </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 text-[12px] text-[#8E93A2] leading-tight tabular-nums whitespace-nowrap">
-                        <span>
-                          Profit 1+ min{' '}
-                          <span className="font-bold text-[#F59E0B]">
-                            {pair.payout}%
-                          </span>
+                      </span>
+                      <span>
+                        5+ min{' '}
+                        <span className="font-bold text-[#FF8A00]">
+                          {pair.payout5m}%
                         </span>
-                        <span>
-                          5+ min{' '}
-                          <span className="font-bold text-[#F59E0B]">
-                            {pair.payout5m}%
-                          </span>
-                        </span>
-                      </div>
+                      </span>
                     </div>
                   </div>
 
-                  {/* Right: Checkmark (if open) + 24h change */}
-                  <div className="flex items-center gap-3 shrink-0">
+                  {/* Col 3: Checkmark (if open) + 24h change */}
+                  <div className="flex items-center gap-[8px] shrink-0">
                     {isOpen && (
-                      <span className="w-[22px] h-[22px] rounded-full bg-[#363A48] flex items-center justify-center shrink-0">
-                        <Check className="w-[12px] h-[12px] text-[#E7E8EA] stroke-[2.8]" />
+                      <span className="w-[18px] h-[18px] rounded-full bg-[#363A48] flex items-center justify-center shrink-0">
+                        <Check className="w-[10px] h-[10px] text-[#E7E8EA] stroke-[2.8]" />
                       </span>
                     )}
 
-                    <div className="flex items-center gap-1.5 min-w-[74px] justify-end tabular-nums">
+                    <div className="flex items-center gap-[5px] min-w-[66px] justify-end tabular-nums">
                       <span
-                        className={`w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0 ${
+                        className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 ${
                           isUp ? 'bg-[#0FAF59]' : 'bg-[#E54D3E]'
                         }`}
                       >
                         {isUp ? (
-                          <ArrowUp className="w-[11px] h-[11px] text-white stroke-[3]" />
+                          <ArrowUp className="w-[10px] h-[10px] text-white stroke-[3]" />
                         ) : (
-                          <ArrowDown className="w-[11px] h-[11px] text-white stroke-[3]" />
+                          <ArrowDown className="w-[10px] h-[10px] text-white stroke-[3]" />
                         )}
                       </span>
                       <span
-                        className={`text-[14.5px] font-semibold ${
+                        className={`text-[13px] font-bold leading-none ${
                           isUp ? 'text-[#0FAF59]' : 'text-[#E54D3E]'
                         }`}
                       >

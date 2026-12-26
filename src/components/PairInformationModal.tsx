@@ -197,7 +197,7 @@ export const PairInformationModal: React.FC<PairInformationModalProps> = ({
         type="button"
         onClick={onClose}
         aria-label="Close pair information"
-        className="absolute -top-[13px] -left-[13px] w-[28px] h-[28px] rounded-full bg-white hover:bg-[#EDF1F7] text-[#1D2232] shadow-[0_6px_18px_rgba(0,0,0,0.5)] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 z-30"
+        className="absolute -top-[13px] -left-[13px] w-[28px] h-[28px] rounded-full bg-white hover:bg-[#EDF1F7] text-[#1D2232] shadow-[0_6px_18px_rgba(0,0,0,0.5)] flex items-center justify-center cursor-pointer transition-colors z-30"
       >
         <X className="w-[14px] h-[14px] stroke-[2.7]" />
       </button>
@@ -260,7 +260,7 @@ export const PairInformationModal: React.FC<PairInformationModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="h-[40px] px-5 rounded-[5px] bg-[#026FD3] hover:bg-[#0D7FE8] active:scale-[0.99] text-white text-[13px] font-bold inline-flex items-center gap-3 cursor-pointer transition-all shrink-0 shadow-[0_4px_14px_rgba(2,111,211,0.3)]"
+          className="h-[40px] px-5 rounded-[5px] bg-[#026FD3] hover:bg-[#0D7FE8] text-white text-[13px] font-bold inline-flex items-center gap-3 cursor-pointer transition-all shrink-0 shadow-[0_4px_14px_rgba(2,111,211,0.3)]"
         >
           <span>Trade Now</span>
           <span className="w-[16px] h-[16px] rounded-full bg-white/85 flex items-center justify-center shrink-0">

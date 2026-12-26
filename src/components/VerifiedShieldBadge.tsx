@@ -77,14 +77,14 @@ export const VerifiedShieldBadge: React.FC<VerifiedShieldBadgeProps> = ({
       ? 'w-[14px] h-[16px]'
       : size === 'lg'
       ? 'w-[18px] h-[20px]'
-      : 'w-[15px] h-[17px] md:w-[14px] md:h-[16px]';
+      : 'w-[14px] h-[16px]';
 
   const textClass =
     size === 'sm'
       ? 'text-[11.5px] leading-none'
       : size === 'lg'
       ? 'text-[15.5px] leading-none'
-      : 'text-[14px] md:text-[12.5px] leading-none';
+      : "font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[12.5px] leading-none";
 
   const gapClass = size === 'sm' ? 'gap-[5px]' : size === 'lg' ? 'gap-[7px]' : 'gap-[6px]';
 

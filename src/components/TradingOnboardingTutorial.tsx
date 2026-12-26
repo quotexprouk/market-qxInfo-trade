@@ -607,7 +607,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
         {/* Top Floating Tutorial Mode Pill */}
         <div className="flex justify-center pt-3 px-4">
           <div className="qx-tut-toast px-4 py-1.5 rounded-full bg-[#1E2332]/95 border border-[#0095FF]/55 shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center gap-2 text-[12px] font-semibold text-white">
-            <span className="w-2 h-2 rounded-full bg-[#0FAF59] animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-[#0FAF59]" />
             <span>Tutorial mode: trades are fast-forwarded for demo.</span>
           </div>
         </div>
@@ -911,7 +911,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onStartTutorial)}
-              className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-[14px] font-bold text-white cursor-pointer shadow-[0_6px_18px_rgba(15,175,89,0.3)]"
+              className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-[14px] font-bold text-white cursor-pointer shadow-[0_6px_18px_rgba(15,175,89,0.3)]"
             >
               Start Tutorial · 2 min
             </button>
@@ -948,7 +948,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onExploreNext)}
-              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] active:scale-[0.985] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.3)]"
+              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.3)]"
             >
               <span>Next</span>
               <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -975,7 +975,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onOpenAssetSelector)}
-              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] active:scale-[0.985] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
+              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
             >
               <span>Select Asset</span>
               <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -1005,7 +1005,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onStartFirstTradeGuidance)}
-              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] active:scale-[0.985] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
+              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
             >
               <span>Open Your First Trade</span>
               <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -1049,7 +1049,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onSimulationSuccessNext)}
-              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] active:scale-[0.985] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
+              className="w-full h-[42px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] transition-all text-[13.5px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(2,111,211,0.35)]"
             >
               <span>What&apos;s Next? — Explore More Tools</span>
               <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -1079,7 +1079,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
             <button
               type="button"
               onClick={() => safeAction(onReadyStartTrading)}
-              className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-[14px] font-bold text-white cursor-pointer shadow-[0_6px_18px_rgba(15,175,89,0.3)]"
+              className="w-full h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-[14px] font-bold text-white cursor-pointer shadow-[0_6px_18px_rgba(15,175,89,0.3)]"
             >
               Start Trading
             </button>
@@ -1110,7 +1110,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
                 <button
                   type="button"
                   onClick={() => safeAction(onSelectRealAccount)}
-                  className="w-full h-[38px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-[12.5px] font-bold text-white cursor-pointer mb-2.5"
+                  className="w-full h-[38px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-[12.5px] font-bold text-white cursor-pointer mb-2.5"
                 >
                   {liveBalance > 0
                     ? 'Trade on Real account'
@@ -1151,7 +1151,7 @@ export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps>
                 <button
                   type="button"
                   onClick={() => safeAction(onSelectDemoAccount)}
-                  className="w-full h-[38px] rounded-[5px] bg-[#555D77] hover:bg-[#646D8A] active:scale-[0.985] transition-all text-[12.5px] font-bold text-white cursor-pointer mb-2.5"
+                  className="w-full h-[38px] rounded-[5px] bg-[#555D77] hover:bg-[#646D8A] transition-all text-[12.5px] font-bold text-white cursor-pointer mb-2.5"
                 >
                   Trading on a demo
                 </button>

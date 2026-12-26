@@ -283,7 +283,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             <span className="max-w-[81px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
               {activePair.symbol}
             </span>
-            <span className="text-[12px] font-bold leading-[16px] text-[#FF8A00] tabular-nums whitespace-nowrap shrink-0">
+            <span className="text-[12.8px] font-bold leading-[16px] text-[#FF8A00] tabular-nums whitespace-nowrap shrink-0">
               {activePair.payout}%
             </span>
             <ChevronDown className="w-[14px] h-[14px] text-white stroke-[2.2] shrink-0" />
@@ -467,7 +467,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       timeInputRef.current?.select();
                     });
                   }}
-                  className="w-full h-[34px] mt-[8px] rounded-[5px] bg-[#434959] hover:bg-[#4F5669] active:scale-[0.99] text-[12px] font-semibold text-white flex items-center justify-center transition-all cursor-pointer"
+                  className="w-full h-[34px] mt-[8px] rounded-[5px] bg-[#434959] hover:bg-[#4F5669] text-[12px] font-semibold text-white flex items-center justify-center transition-all cursor-pointer"
                 >
                   Set manually
                 </button>
@@ -582,19 +582,19 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         </div>
 
         {/* Row 3: Payout (and Investment row directly underneath when in % mode) */}
-        <div className="mt-[10px] flex flex-col gap-1 min-w-0">
-          <div className="flex items-end justify-between text-[11.5px] min-[340px]:text-[12px] leading-[18px] min-w-0 gap-1">
-            <span className="text-[#95959D] font-normal shrink-0">{t('payout')}</span>
-            <span className="flex-1 min-w-[8px] border-b border-dotted border-[#464A58] mx-1.5 min-[340px]:mx-2 mb-[4px]" />
-            <span className="text-white font-normal font-['Roboto',Arial,Helvetica,sans-serif] tracking-[0.01em] tabular-nums text-[12px] min-[340px]:text-[12.5px] whitespace-nowrap shrink-0">
+        <div className="mt-[10px] flex flex-col gap-1 min-w-0 font-['Roboto',Arial,Helvetica,sans-serif]">
+          <div className="flex items-baseline justify-between text-[12px] leading-[16px] min-w-0 gap-[4px]">
+            <span className="text-[rgba(255,255,255,0.5)] font-normal shrink-0">{t('payout')}</span>
+            <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
+            <span className="text-white font-extrabold tabular-nums text-[12px] min-[340px]:text-[12.5px] leading-[16px] whitespace-nowrap shrink-0">
               {payoutAmount} {currencySymbol}
             </span>
           </div>
           {investPercentMode && (
-            <div className="flex items-end justify-between text-[11.5px] min-[340px]:text-[12px] leading-[18px] min-w-0 gap-1">
-              <span className="text-[#95959D] font-normal shrink-0">{t('investment')}</span>
-              <span className="flex-1 min-w-[8px] border-b border-dotted border-[#464A58] mx-1.5 min-[340px]:mx-2 mb-[4px]" />
-              <span className="text-[#E6EAF2] font-normal font-['Roboto',Arial,Helvetica,sans-serif] tracking-[0.01em] tabular-nums text-[11.5px] min-[340px]:text-[12px] whitespace-nowrap shrink-0">
+            <div className="flex items-baseline justify-between text-[12px] leading-[16px] min-w-0 gap-[4px]">
+              <span className="text-[rgba(255,255,255,0.5)] font-normal shrink-0">{t('investment')}</span>
+              <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
+              <span className="text-[#E6EAF2] font-normal tabular-nums text-[11.5px] min-[340px]:text-[12px] leading-[16px] whitespace-nowrap shrink-0">
                 {effectiveStakeDisplay} {currencySymbol}
               </span>
             </div>

@@ -89,7 +89,69 @@ const getLiveTierInfo = (liveBalance: number, accountCurrency: CurrencyCode): Li
   };
 };
 
+function usePanelTransition(open: boolean, durationMs: number) {
+  const [rendered, setRendered] = useState(open);
+  const [visible, setVisible] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const raf1Ref = useRef<number | null>(null);
+  const raf2Ref = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (raf1Ref.current !== null) {
+      window.cancelAnimationFrame(raf1Ref.current);
+      raf1Ref.current = null;
+    }
+    if (raf2Ref.current !== null) {
+      window.cancelAnimationFrame(raf2Ref.current);
+      raf2Ref.current = null;
+    }
+
+    if (open) {
+      if (!rendered) {
+        setRendered(true);
+        raf1Ref.current = window.requestAnimationFrame(() => {
+          raf1Ref.current = null;
+          raf2Ref.current = window.requestAnimationFrame(() => {
+            raf2Ref.current = null;
+            setVisible(true);
+          });
+        });
+      } else {
+        setVisible(true);
+      }
+    } else if (rendered) {
+      setVisible(false);
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        setRendered(false);
+      }, durationMs);
+    }
+
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (raf1Ref.current !== null) {
+        window.cancelAnimationFrame(raf1Ref.current);
+        raf1Ref.current = null;
+      }
+      if (raf2Ref.current !== null) {
+        window.cancelAnimationFrame(raf2Ref.current);
+        raf2Ref.current = null;
+      }
+    };
+  }, [open, rendered, durationMs]);
+
+  return { rendered, visible };
+}
+
 interface AccountSwitcherPanelProps {
+  isOpen: boolean;
   accountMode: AccountMode;
   liveBalance: number;
   demoBalance: number;
@@ -125,6 +187,7 @@ interface AccountSwitcherPanelProps {
 }
 
 const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
+  isOpen,
   accountMode,
   liveBalance,
   demoBalance,
@@ -177,7 +240,9 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
 
   return (
     <div
-      className={`mob-panel-slide-in md:modal-pop-120fps fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 ${
+      data-open={isOpen ? 'true' : 'false'}
+      aria-hidden={!isOpen}
+      className={`qx-account-panel fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 ${
         showVipSection
           ? 'right-2 md:w-[376px] max-w-[calc(100vw-16px)]'
           : 'right-auto w-[min(256px,calc(100vw-16px))] md:w-[248px]'
@@ -422,10 +487,10 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
               type="button"
               onClick={vipSectionReadOnly ? undefined : () => onNavAction('vipAccess')}
               aria-disabled={vipSectionReadOnly || undefined}
-              className={`keep-light-text mt-0.5 w-full h-[31px] px-2 rounded-[5px] bg-[#211836] border border-[#6E34BC] shadow-[0_0_10px_rgba(110,52,188,0.2)] flex items-center justify-center gap-1.5 transition-all ${
+              className={`keep-light-text mt-0.5 w-full h-[31px] px-2 rounded-[5px] bg-[#211836] border border-[#6E34BC] shadow-[0_0_10px_rgba(110,52,188,0.2)] flex items-center justify-center gap-1.5 transition-colors ${
                 vipSectionReadOnly
                   ? 'cursor-default select-none'
-                  : 'hover:bg-[#2B1F48] hover:border-[#8D4EE6] cursor-pointer active:scale-[0.98]'
+                  : 'hover:bg-[#2B1F48] hover:border-[#8D4EE6] cursor-pointer'
               }`}
             >
               <img
@@ -497,6 +562,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const { t } = useSettings();
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const accountPanel = usePanelTransition(accountDropdownOpen, 275);
+  const desktopNotifPanel = usePanelTransition(notificationsOpen, 210);
+  const mobileNotifPanel = usePanelTransition(notificationsOpen, 265);
   const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem('qx_read_global_notifs_v1');
@@ -639,11 +707,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         <div className="flex items-center flex-nowrap gap-[6px] min-w-0 flex-1 overflow-hidden">
           <div className="relative min-w-0 max-w-full flex-shrink flex items-center" ref={mobileDropdownRef}>
             <button
+              type="button"
+              aria-haspopup="true"
+              aria-expanded={accountDropdownOpen}
+              data-open={accountDropdownOpen ? 'true' : 'false'}
               onClick={() => {
                 setNotificationsOpen(false);
                 setAccountDropdownOpen((v) => !v);
               }}
-              className="mob-press h-[25.2px] px-[8px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] flex items-center flex-nowrap gap-[6px] cursor-pointer min-w-0 max-w-full transition-colors leading-none"
+              className="mob-press qx-account-trigger h-[25.2px] px-[8px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] flex items-center flex-nowrap gap-[6px] cursor-pointer min-w-0 max-w-full leading-none"
             >
               {!balanceHidden && (
                 <img
@@ -670,16 +742,21 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               >
                 {headerDisplayBalance}
               </span>
-              <ChevronDown className="w-3 h-3 text-[#9BA3BC] shrink-0" />
+              <ChevronDown
+                data-open={accountDropdownOpen ? 'true' : 'false'}
+                className="qx-account-chevron w-3 h-3 text-[#9BA3BC] shrink-0"
+              />
             </button>
-            {accountDropdownOpen && (
+            {accountPanel.rendered && (
               <>
                 <div
-                  className="md:hidden fixed inset-0 top-[calc(39.2px+env(safe-area-inset-top,0px))] bg-black/45 backdrop-fade-120fps z-40"
+                  data-open={accountPanel.visible ? 'true' : 'false'}
+                  className="md:hidden fixed inset-0 top-[calc(39.2px+env(safe-area-inset-top,0px))] bg-black/45 qx-account-backdrop z-40"
                   onClick={() => setAccountDropdownOpen(false)}
                   aria-hidden="true"
                 />
                 <AccountSwitcherPanel
+                  isOpen={accountPanel.visible}
                   accountMode={accountMode}
                   liveBalance={liveBalance}
                   demoBalance={demoBalance}
@@ -737,12 +814,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               )}
             </button>
 
-            {notificationsOpen &&
+            {mobileNotifPanel.rendered &&
               typeof document !== 'undefined' &&
               createPortal(
                 <div
                   ref={mobileNotifPortalRef}
-                  className="md:hidden fixed inset-0 z-[90] bg-[#1D1F2D] mob-more-slide-fade"
+                  data-open={mobileNotifPanel.visible ? 'true' : 'false'}
+                  className="md:hidden fixed inset-0 z-[90] bg-[#1D1F2D] qx-notif-mobile-sheet"
                 >
                   <NotificationsPopover
                     fullScreen
@@ -828,8 +906,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 )}
               </button>
 
-              {notificationsOpen && (
-                <div className="absolute right-0 top-[46px] z-50">
+              {desktopNotifPanel.rendered && (
+                <div
+                  data-open={desktopNotifPanel.visible ? 'true' : 'false'}
+                  className="qx-notif-dropdown absolute right-0 top-[46px] z-50"
+                >
                   <NotificationsPopover
                     alerts={alerts}
                     globalNotifications={globalNotifications}
@@ -850,11 +931,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             {/* Account Switcher (~150 x 38, bg #2B3040, padding 4px 12px) */}
             <div className="relative" ref={desktopDropdownRef}>
               <button
+                type="button"
+                aria-haspopup="true"
+                aria-expanded={accountDropdownOpen}
+                data-open={accountDropdownOpen ? 'true' : 'false'}
                 onClick={() => {
                   setNotificationsOpen(false);
                   setAccountDropdownOpen((v) => !v);
                 }}
-                className="h-[38px] min-w-[126px] lg:min-w-[150px] py-[4px] px-2.5 lg:px-[12px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] transition-colors flex items-center justify-between gap-2 lg:gap-[10px] cursor-pointer shrink-0"
+                className="qx-account-trigger h-[38px] min-w-[126px] lg:min-w-[150px] py-[4px] px-2.5 lg:px-[12px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] flex items-center justify-between gap-2 lg:gap-[10px] cursor-pointer shrink-0"
               >
                 <div className="flex items-center gap-[9px] min-w-0">
                   {!balanceHidden && (
@@ -889,11 +974,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                     </span>
                   </div>
                 </div>
-                <ChevronDown className="w-[13px] h-[13px] text-[#9BA3BC] shrink-0" />
+                <ChevronDown
+                  data-open={accountDropdownOpen ? 'true' : 'false'}
+                  className="qx-account-chevron w-[13px] h-[13px] text-[#9BA3BC] shrink-0"
+                />
               </button>
 
-              {accountDropdownOpen && (
+              {accountPanel.rendered && (
                 <AccountSwitcherPanel
+                  isOpen={accountPanel.visible}
                   accountMode={accountMode}
                   liveBalance={liveBalance}
                   demoBalance={demoBalance}
@@ -931,7 +1020,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <div className="flex items-center gap-1.5 lg:gap-[8px] h-[38px] shrink-0">
               <button
                 onClick={onOpenDeposit}
-                className="h-[38px] px-2.5 lg:px-[14px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.98] transition-all text-white text-[13px] lg:text-[14px] font-bold leading-[18px] flex items-center gap-[6px] cursor-pointer whitespace-nowrap shrink-0"
+                className="h-[38px] px-2.5 lg:px-[14px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] transition-colors text-white text-[13px] lg:text-[14px] font-bold leading-[18px] flex items-center gap-[6px] cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-[14px] h-[14px] stroke-[2.6] shrink-0" />
                 <span className="leading-[18px]">{t('deposit')}</span>
@@ -939,7 +1028,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
               <button
                 onClick={onOpenWithdrawal}
-                className="h-[38px] px-2.5 lg:px-[14px] rounded-[4px] bg-[#3A4155] hover:bg-[#464F68] active:scale-[0.98] transition-all text-white text-[13px] lg:text-[14px] font-bold leading-[18px] flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0"
+                className="h-[38px] px-2.5 lg:px-[14px] rounded-[4px] bg-[#3A4155] hover:bg-[#464F68] transition-colors text-white text-[13px] lg:text-[14px] font-bold leading-[18px] flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span className="leading-[18px]">{t('withdrawal')}</span>
               </button>

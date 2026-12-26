@@ -151,10 +151,10 @@ export const WithdrawalOtpNotificationBanner: React.FC<
         {visible && code && (
           <motion.div
             key={`otp-notif-${code}`}
-            initial={{ y: -150, opacity: 0, scale: 0.95 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: -150, opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.85 }}
+            initial={{ y: -20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -16, opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-[450px] pointer-events-auto"
           >
             <div
@@ -205,7 +205,7 @@ export const WithdrawalOtpNotificationBanner: React.FC<
                   <button
                     type="button"
                     onClick={handleCopyClick}
-                    className={`h-[38px] px-[18px] rounded-full text-[14.5px] sm:text-[15px] font-medium tracking-[0.01em] inline-flex items-center gap-[8px] cursor-pointer transition-all active:scale-[0.97] ${
+                    className={`h-[38px] px-[18px] rounded-full text-[14.5px] sm:text-[15px] font-medium tracking-[0.01em] inline-flex items-center gap-[8px] cursor-pointer transition-all ${
                       copied
                         ? 'bg-[#0E5E3A] border border-[#1EC977]/45 text-[#C6F9DF]'
                         : 'bg-[#0B4A6E] hover:bg-[#0D5B87] text-[#BDE3FA]'
@@ -446,7 +446,7 @@ export const WithdrawalOtpEmailDetailsPage: React.FC<WithdrawalOtpEmailDetailsPa
                       <button
                         type="button"
                         onClick={handleCopyCard}
-                        className={`h-[38px] px-[22px] rounded-full text-[13.5px] sm:text-[14px] font-medium inline-flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer ${
+                        className={`h-[38px] px-[22px] rounded-full text-[13.5px] sm:text-[14px] font-medium inline-flex items-center gap-2 transition-all cursor-pointer ${
                           copiedCard
                             ? 'bg-[#0E6E43] text-white'
                             : 'bg-[#005B8E] hover:bg-[#004A75] text-white'
@@ -466,7 +466,7 @@ export const WithdrawalOtpEmailDetailsPage: React.FC<WithdrawalOtpEmailDetailsPa
                         <button
                           type="button"
                           onClick={onClose}
-                          className="h-[38px] px-[18px] rounded-full bg-white hover:bg-[#E8EEF6] border border-[#C6D2E1] text-[#005B8E] text-[13.5px] font-medium inline-flex items-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer"
+                          className="h-[38px] px-[18px] rounded-full bg-white hover:bg-[#E8EEF6] border border-[#C6D2E1] text-[#005B8E] text-[13.5px] font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
                         >
                           <ArrowLeft className="w-[15px] h-[15px]" />
                           <span>Back to Verify</span>
@@ -843,7 +843,7 @@ export const WithdrawalOtpModal: React.FC<WithdrawalOtpModalProps> = ({
               <div className="grid grid-cols-2 gap-[8px] px-[6px] pb-[6px]">
                 <button
                   type="submit"
-                  className="h-[42px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13BF63] active:scale-[0.99] text-white text-[14.5px] font-bold inline-flex items-center justify-center gap-[8px] transition-all cursor-pointer"
+                  className="h-[42px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13BF63] text-white text-[14.5px] font-bold inline-flex items-center justify-center gap-[8px] transition-all cursor-pointer"
                 >
                   <Check className="w-[15px] h-[15px] stroke-[3]" />
                   <span>Confirm</span>
@@ -851,7 +851,7 @@ export const WithdrawalOtpModal: React.FC<WithdrawalOtpModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-[42px] rounded-[4px] bg-[#414553] hover:bg-[#4E5363] active:scale-[0.99] text-white text-[14.5px] font-bold inline-flex items-center justify-center transition-all cursor-pointer"
+                  className="h-[42px] rounded-[4px] bg-[#414553] hover:bg-[#4E5363] text-white text-[14.5px] font-bold inline-flex items-center justify-center transition-all cursor-pointer"
                 >
                   Cancel
                 </button>

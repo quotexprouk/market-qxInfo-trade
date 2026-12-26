@@ -263,7 +263,7 @@ export const VipLicenseGateModal: React.FC<VipLicenseGateModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+              className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Verify License</span>
@@ -515,7 +515,7 @@ export const VipIndicatorsGateModal: React.FC<VipIndicatorsGateModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] active:scale-[0.99] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <Clock className="w-4 h-4" />
                 <span>Start Demo Practice</span>
@@ -606,7 +606,7 @@ export const VipIndicatorsGateModal: React.FC<VipIndicatorsGateModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Send 6-Digit Code</span>
@@ -676,7 +676,7 @@ export const VipIndicatorsGateModal: React.FC<VipIndicatorsGateModalProps> = ({
 
             <button
               type="submit"
-              className="w-full h-[42px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all"
+              className="w-full h-[42px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13.5px] font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
               <Check className="w-4 h-4 stroke-[2.8]" />
               <span>Verify &amp; Unlock Lifetime Access</span>
@@ -1164,7 +1164,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
             </button>
 
             {/* BOX 2: User Leaderboard */}
@@ -1186,7 +1186,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
             </button>
 
             {/* BOX 3: Leaderboard Reset */}
@@ -1208,7 +1208,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF887A] group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF887A] transition-all shrink-0" />
             </button>
 
             {/* BOX 4: Leaderboard Refresh */}
@@ -1230,7 +1230,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
             </button>
           </div>
 
@@ -1429,7 +1429,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                           <button
                             type="button"
                             onClick={() => openUserLeaderboardEditor(user)}
-                            className="h-[36px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] active:scale-[0.98] text-white text-[12px] font-extrabold cursor-pointer transition-all shrink-0"
+                            className="h-[36px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[12px] font-extrabold cursor-pointer transition-all shrink-0"
                           >
                             Edit
                           </button>
@@ -1688,7 +1688,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                   <button
                     type="submit"
                     disabled={lbSaving}
-                    className="h-[40px] px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[12.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                    className="h-[40px] px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[12.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50"
                   >
                     <Check className="w-4 h-4 stroke-[2.8]" />
                     <span>{lbSaving ? 'SAVING...' : 'SAVE LEADERBOARD'}</span>
@@ -2697,7 +2697,7 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
             <button
               type="button"
               onClick={() => handleSave(false)}
-              className="h-[40px] px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
+              className="h-[40px] px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
             >
               <Check className="w-4 h-4 stroke-[2.8]" />
               <span>{isBn ? 'সেভ করুন' : 'SAVE'}</span>
@@ -2705,7 +2705,7 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
             <button
               type="button"
               onClick={() => handleSave(true)}
-              className="h-[40px] px-5 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] active:scale-[0.99] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
+              className="h-[40px] px-5 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
             >
               <span>{isBn ? 'সেভ ও চার্ট ওপেন করুন' : 'Save & Open Chart'}</span>
             </button>

@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "QUOTEX PRO",
+  "short_name": "QUOTEX PRO",
+  "description": "QUOTEX PRO — Web Trading Platform with interactive real-time candlestick charting and multi-asset execution.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#1C1F2D",
+  "background_color": "#1C1F2D",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

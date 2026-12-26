@@ -711,7 +711,7 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 2: GET FEE */}
@@ -738,7 +738,7 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#5CC2FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#5CC2FF] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 3: PAID USER */}
@@ -767,7 +767,7 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 4: UNPAID USER */}
@@ -794,7 +794,7 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
                   </button>
                 </div>
 

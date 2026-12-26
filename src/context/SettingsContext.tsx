@@ -83,7 +83,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   hideTradeResults: false,
   skipSignalConfirmation: false,
   upCandleColor: '#0FAF59',
-  downCandleColor: '#DB4635',
+  downCandleColor: '#FF6251',
   chartBackgroundImage: null,
   chartBackgroundName: null,
   chartBackgroundOpacity: 35,
@@ -92,6 +92,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
 const STORAGE_KEY = 'qx_platform_settings_v2';
 const LEGACY_STORAGE_KEY = 'qx_platform_settings_v1';
 const SHORT_ORDER_MIGRATION_KEY = 'qx_short_order_default_on_v1';
+const CANDLE_COLORS_MIGRATION_KEY = 'qx_candle_colors_default_v1';
 const BG_IDB_NAME = 'qx_platform_media_v1';
 const BG_IDB_STORE = 'assets';
 const BG_IDB_KEY = 'chartBackgroundImage';
@@ -825,21 +826,43 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!didMigrateShortOrder) {
         localStorage.setItem(SHORT_ORDER_MIGRATION_KEY, '1');
       }
+      const didMigrateCandleColors = localStorage.getItem(CANDLE_COLORS_MIGRATION_KEY) === '1';
+      if (!didMigrateCandleColors) {
+        localStorage.setItem(CANDLE_COLORS_MIGRATION_KEY, '1');
+      }
       const savedV2 = localStorage.getItem(STORAGE_KEY);
       if (savedV2) {
         const parsedV2 = JSON.parse(savedV2) as Partial<PlatformSettings>;
+        const shouldResetOldBear =
+          !didMigrateCandleColors &&
+          (!parsedV2.downCandleColor || parsedV2.downCandleColor.toUpperCase() === '#DB4635');
         return {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...parsedV2,
+          upCandleColor: didMigrateCandleColors
+            ? (parsedV2.upCandleColor || DEFAULT_PLATFORM_SETTINGS.upCandleColor)
+            : DEFAULT_PLATFORM_SETTINGS.upCandleColor,
+          downCandleColor: shouldResetOldBear
+            ? DEFAULT_PLATFORM_SETTINGS.downCandleColor
+            : (parsedV2.downCandleColor || DEFAULT_PLATFORM_SETTINGS.downCandleColor),
           shortOrderLabel: didMigrateShortOrder ? (parsedV2.shortOrderLabel ?? true) : true,
         };
       }
       const savedV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (savedV1) {
         const parsedV1 = JSON.parse(savedV1) as Partial<PlatformSettings>;
+        const shouldResetOldBear =
+          !didMigrateCandleColors &&
+          (!parsedV1.downCandleColor || parsedV1.downCandleColor.toUpperCase() === '#DB4635');
         return {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...parsedV1,
+          upCandleColor: didMigrateCandleColors
+            ? (parsedV1.upCandleColor || DEFAULT_PLATFORM_SETTINGS.upCandleColor)
+            : DEFAULT_PLATFORM_SETTINGS.upCandleColor,
+          downCandleColor: shouldResetOldBear
+            ? DEFAULT_PLATFORM_SETTINGS.downCandleColor
+            : (parsedV1.downCandleColor || DEFAULT_PLATFORM_SETTINGS.downCandleColor),
           timezoneOffsetMin: DEFAULT_PLATFORM_SETTINGS.timezoneOffsetMin,
           shortOrderLabel: didMigrateShortOrder ? (parsedV1.shortOrderLabel ?? true) : true,
         };

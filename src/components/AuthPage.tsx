@@ -292,10 +292,10 @@ const LoginCodeBanner: React.FC<LoginCodeBannerProps> = ({
         {visible && code && (
           <motion.div
             key={code}
-            initial={{ opacity: 0, y: -72, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -56, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             role="status"
             aria-live="polite"
             className="w-full max-w-[540px] pointer-events-auto"
@@ -1968,7 +1968,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="submit"
                   disabled={loginSubmitting}
-                  className="w-full h-[48px] rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] disabled:opacity-60 active:scale-[0.99] transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full h-[48px] rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] disabled:opacity-60 transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <span>{loginSubmitting ? 'Checking...' : 'Sign in'}</span>
                   <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -1989,7 +1989,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     onClick={() => void handleGoogleAuthClick('login')}
                     aria-label="Sign in via Google"
                     title="Continue with Google"
-                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] active:scale-[0.97] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
+                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
                   >
                     {googleSubmitting ? (
                       <RefreshCw className="w-5 h-5 text-white animate-spin" />
@@ -2043,7 +2043,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="button"
                   onClick={() => verifyOtpCode(otpDigits)}
-                  className="w-full h-[48px] rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] active:scale-[0.99] transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full h-[48px] rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <span>Verify &amp; Login</span>
                   <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -2381,7 +2381,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="submit"
                   disabled={regSubmitting}
-                  className="w-full h-[48px] mt-1 rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] disabled:opacity-60 active:scale-[0.99] transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full h-[48px] mt-1 rounded-[5px] bg-[#289BFF] hover:bg-[#3CA5FF] disabled:opacity-60 transition-all text-white text-[14px] font-bold shadow-[0_8px_22px_rgba(40,155,255,0.3)] flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <span>{regSubmitting ? 'Creating Account...' : 'Registration'}</span>
                   <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -2402,7 +2402,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     onClick={() => void handleGoogleAuthClick('register')}
                     aria-label="Sign in via Google"
                     title="Continue with Google"
-                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] active:scale-[0.97] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
+                    className="w-[82px] h-[50px] rounded-[14px] border border-[#686F84] bg-transparent hover:border-transparent hover:bg-[#474C5D] disabled:opacity-60 transition-colors duration-150 flex items-center justify-center cursor-pointer"
                   >
                     {googleSubmitting ? (
                       <RefreshCw className="w-5 h-5 text-white animate-spin" />

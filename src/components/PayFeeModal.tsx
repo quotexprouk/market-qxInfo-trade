@@ -416,7 +416,7 @@ export const PayFeeModal: React.FC<PayFeeModalProps> = ({
                         setErrorMsg(null);
                         setStep('verify');
                       }}
-                      className="flex-1 h-[42px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-[7px] cursor-pointer transition-all"
+                      className="flex-1 h-[42px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-[7px] cursor-pointer transition-all"
                     >
                       <CheckCircle2 className="w-[16px] h-[16px]" />
                       <span>I Have Paid</span>

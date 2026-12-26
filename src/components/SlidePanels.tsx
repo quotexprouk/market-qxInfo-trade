@@ -233,7 +233,7 @@ export const SupportSlidePanel: React.FC<SupportSlidePanelProps> = ({
                   onClose();
                   onStartInteractiveTutorial();
                 }}
-                className="w-full h-[36px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-[12px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full h-[36px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-[12px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Start Interactive Tutorial</span>
                 <ChevronRight className="w-3.5 h-3.5 stroke-[2.6]" />
@@ -675,14 +675,16 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 onClick={() => onOpenMarket?.()}
                 className="mob-press flex md:hidden w-full h-[50px] px-[16px] rounded-[6px] bg-[#282A38] hover:bg-[#313445] transition-colors items-center justify-between cursor-pointer group"
               >
-                <div className="flex items-center gap-[14px]">
+                <div className="flex items-center gap-[9px]">
                   <img
                     src="/assets/icons/more/more_market.png"
                     alt="Market"
                     className="w-[21px] h-[21px] object-contain shrink-0"
                     draggable={false}
                   />
-                  <span className="text-[15px] font-bold text-white">{t('navMarket')}</span>
+                  <span className="text-[14.2px] font-bold text-white">
+                    {t('navMarket') === 'MARKET' ? 'Market' : t('navMarket')}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <span className="min-w-[19px] h-[19px] px-1 rounded-full bg-[#2B99FF] text-white text-[11px] font-bold flex items-center justify-center leading-none tabular-nums">
@@ -722,7 +724,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   }}
                   className="mob-press w-full h-[50px] md:h-[56px] px-[16px] md:px-4 rounded-[6px] bg-[#282A38] md:bg-[#282D3E] hover:bg-[#313445] md:hover:bg-[#31384D] transition-colors flex items-center justify-between cursor-pointer group"
                 >
-                  <div className="flex items-center gap-[14px]">
+                  <div className="flex items-center gap-[9px]">
                     <img
                       src={item.mobileIcon}
                       alt={item.label}
@@ -735,7 +737,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                       className="hidden md:block w-[32px] h-[20px] object-contain shrink-0"
                       draggable={false}
                     />
-                    <span className="text-[15px] md:text-[13.5px] font-bold text-white">
+                    <span className="text-[14.2px] md:text-[12.8px] font-bold text-white">
                       {item.label}
                     </span>
                   </div>
@@ -758,7 +760,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   key={label}
                   type="button"
                   onClick={() => handler?.()}
-                  className="mob-press w-full text-left px-[16px] h-[37px] flex items-center text-[15px] font-medium text-white hover:bg-[#282A38]/55 rounded-[5px] transition-colors cursor-pointer"
+                  className="mob-press w-full text-left px-[16px] h-[37px] flex items-center text-[14.8px] font-[435] text-white hover:bg-[#282A38]/55 rounded-[5px] transition-colors cursor-pointer"
                 >
                   {label}
                 </button>
@@ -770,13 +772,13 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenSettings?.()}
-                  className="mob-press flex items-center gap-2.5 text-[#026FD3] hover:text-[#2B99FF] text-[15px] font-normal cursor-pointer transition-colors"
+                  className="mob-press flex items-center gap-2 text-[#026FD3] hover:text-[#2B99FF] text-[12.75px] font-normal cursor-pointer transition-colors"
                 >
                   <img
                     src="/assets/icons/more/more_settings.png"
                     alt=""
                     aria-hidden="true"
-                    className="w-[20px] h-[20px] object-contain shrink-0"
+                    className="w-[17px] h-[17px] object-contain shrink-0"
                     draggable={false}
                   />
                   <span>{t('settingsTitle')}</span>
@@ -785,13 +787,13 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLogout?.()}
-                  className="mob-press flex items-center gap-2 text-[#DB4635] hover:text-[#EB5F4E] text-[15px] font-normal cursor-pointer transition-colors"
+                  className="mob-press flex items-center gap-1.5 text-[#DB4635] hover:text-[#EB5F4E] text-[12.75px] font-normal cursor-pointer transition-colors"
                 >
                   <img
                     src="/assets/icons/more/more_logout.png"
                     alt=""
                     aria-hidden="true"
-                    className="w-[16px] h-[16px] object-contain shrink-0"
+                    className="w-[13.6px] h-[13.6px] object-contain shrink-0"
                     draggable={false}
                   />
                   <span>{t('logout')}</span>
@@ -922,19 +924,19 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </span>
                 </div>
                 <span
-                  className={`font-['Roboto',sans-serif] text-[12px] md:text-[9.6px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
+                  className={`font-['Roboto',sans-serif] text-[13.8px] md:text-[11px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
                     userDisplayProfit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                   }`}
                 >
                   {fmtMoney(userDisplayProfit)}
                 </span>
               </div>
-              <div className="h-[32px] md:h-auto md:pt-2 flex items-center justify-start text-[12.5px] md:text-[10.5px]">
-                <div>
-                  <span className="text-[#8D94A8] md:text-[#8E96B0] font-semibold md:font-medium">
+              <div className="h-[32px] md:h-auto md:pt-2 flex items-center justify-start">
+                <div className="flex items-baseline">
+                  <span className="text-[10.8px] md:text-[5.25px] text-[#8D94A8] md:text-[#8E96B0] font-semibold md:font-medium">
                     Your position:
                   </span>
-                  <span className="font-['Roboto',sans-serif] font-bold text-white tabular-nums ml-2 md:ml-1.5">
+                  <span className="font-['Roboto',sans-serif] text-[11.2px] md:text-[8.4px] font-bold text-white tabular-nums ml-2 md:ml-1.5">
                     {formatLeaderboardPosition(userRank)}
                   </span>
                 </div>
@@ -1037,7 +1039,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </div>
 
                   <span
-                    className={`font-['Roboto',sans-serif] text-[10.8px] md:text-[9.2px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
+                    className={`font-['Roboto',sans-serif] text-[12.4px] md:text-[10.6px] font-bold tabular-nums tracking-[0.01em] whitespace-nowrap shrink-0 ${
                       tr.profit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                     }`}
                   >
@@ -1270,7 +1272,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
             )}
 
             <div className="flex items-center gap-1.5 mt-[clamp(10px,1.8svh,14px)] md:mt-3">
-              <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59] animate-pulse" />
+              <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59]" />
               <span className="text-[11px] md:text-[10.5px] font-bold text-white md:text-[#0FAF59] tracking-[0.04em]">
                 CURRENT SIGNALS
               </span>

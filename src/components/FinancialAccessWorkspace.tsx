@@ -865,7 +865,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                     </button>
 
                     {/* BOX 2: ADMIN WITHDRAWAL */}
@@ -887,7 +887,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                     </button>
 
                     {/* BOX 3: MANAGE HISTORY */}
@@ -909,7 +909,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                     </button>
 
                     {/* BOX 4: SET BALANCE */}
@@ -931,7 +931,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                     </button>
                   </div>
 
@@ -1174,7 +1174,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="h-[44px] px-6 rounded-[7px] bg-[#0082EE] hover:bg-[#1595FF] active:scale-[0.99] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
+                    className="h-[44px] px-6 rounded-[7px] bg-[#0082EE] hover:bg-[#1595FF] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
                   >
                     <ArrowDownToLine className="w-4 h-4" />
                     <span>Confirm Admin Deposit</span>
@@ -1441,7 +1441,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="h-[44px] px-6 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
+                    className="h-[44px] px-6 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
                   >
                     <ArrowUpFromLine className="w-4 h-4" />
                     <span>Confirm Admin Withdrawal</span>
@@ -1872,7 +1872,7 @@ export const FinancialAccessOverlay: React.FC<FinancialAccessOverlayProps> = ({
 
                         <button
                           type="submit"
-                          className="h-[46px] px-7 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13.5px] font-extrabold tracking-[0.03em] inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
+                          className="h-[46px] px-7 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13.5px] font-extrabold tracking-[0.03em] inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
                         >
                           <Check className="w-4 h-4 stroke-[2.6]" />
                           <span>SAVE</span>

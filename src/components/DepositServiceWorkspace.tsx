@@ -1298,7 +1298,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 2: ALL PENDING DEPOSIT */}
@@ -1320,7 +1320,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 3: ALL FAILED DEPOSIT */}
@@ -1342,7 +1342,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 4: SUCCESS DEPOSIT */}
@@ -1364,7 +1364,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 5: ALL RECENT HISTORY */}
@@ -1386,7 +1386,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                   </button>
 
                   {/* BOX 6: USER HISTORY EDIT */}
@@ -1408,7 +1408,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                   </button>
                 </div>
 

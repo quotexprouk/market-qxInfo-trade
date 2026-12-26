@@ -36,6 +36,20 @@ import {
 } from './VerifiedShieldBadge';
 import type { CloudIdentityVerification } from '../firebase';
 import { FloatingOverlaySelect } from './FloatingOverlayDropdown';
+import {
+  WithdrawalOtpEmailDetailsPage,
+  WithdrawalOtpModal,
+  WithdrawalOtpNotificationBanner,
+} from './WithdrawalOtpVerification';
+
+function formatSecurityOtpTimestamp(timestampMs: number = Date.now()): string {
+  const now = new Date(timestampMs);
+  let h = now.getHours();
+  const m = String(now.getMinutes()).padStart(2, '0');
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${m} ${suffix}`;
+}
 
 const COUNTRY_OPTIONS = [
   { value: '', label: 'Select country' },
@@ -138,7 +152,7 @@ export const SubNavHeader: React.FC<SubNavHeaderProps> = ({
           }}
           aria-haspopup="menu"
           aria-expanded={mobileMenuOpen}
-          className="w-full h-[50px] px-4 rounded-[6px] bg-[#3E4357] hover:bg-[#464C62] active:bg-[#4C536B] text-white text-[15px] font-bold flex items-center justify-between transition-colors cursor-pointer"
+          className="w-full h-[48px] px-[14px] rounded-[6px] bg-[#353A4D] hover:bg-[#3D4359] active:bg-[#444A62] text-white font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] font-bold flex items-center justify-between transition-colors cursor-pointer"
         >
           <span>{activeTabObj.label}</span>
           <ChevronDown
@@ -267,6 +281,7 @@ interface AccountPageProps {
   isCloudSignedIn?: boolean;
   onRequestGoogleSignIn?: () => void;
   onSubmitVerification?: (payload: IdentityVerificationSubmitPayload) => Promise<void>;
+  onPlayNotificationSound?: () => void;
 }
 
 export const AccountPage: React.FC<AccountPageProps> = ({
@@ -288,6 +303,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   isCloudSignedIn = false,
   onRequestGoogleSignIn,
   onSubmitVerification,
+  onPlayNotificationSound,
 }) => {
   const { settings, updateSettings } = useSettings();
   const [draft, setDraft] = useState<AccountProfileState>(profile);
@@ -442,8 +458,108 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     onCompleteOnboarding();
   };
 
+  // 6-digit / 30-second OTP verification required before turning OFF "To withdraw funds"
+  const [withdrawOtpCode, setWithdrawOtpCode] = useState<string | null>(null);
+  const [withdrawOtpTimeLabel, setWithdrawOtpTimeLabel] = useState<string>('');
+  const [withdrawOtpCreatedAtMs, setWithdrawOtpCreatedAtMs] = useState<number | null>(null);
+  const [withdrawOtpModalOpen, setWithdrawOtpModalOpen] = useState<boolean>(false);
+  const [withdrawOtpNotifVisible, setWithdrawOtpNotifVisible] = useState<boolean>(false);
+  const [withdrawOtpEmailDetailsOpen, setWithdrawOtpEmailDetailsOpen] = useState<boolean>(false);
+  const [isPreparingWithdrawOtp, setIsPreparingWithdrawOtp] = useState<boolean>(false);
+  const withdrawOtpTimerRef = useRef<number | null>(null);
+  const withdrawOtpAutoOpenTimerRef = useRef<number | null>(null);
+  const withdrawOtpExpiryTimerRef = useRef<number | null>(null);
+
+  const clearWithdrawOtpTimers = () => {
+    if (withdrawOtpTimerRef.current !== null) {
+      window.clearTimeout(withdrawOtpTimerRef.current);
+      withdrawOtpTimerRef.current = null;
+    }
+    if (withdrawOtpAutoOpenTimerRef.current !== null) {
+      window.clearTimeout(withdrawOtpAutoOpenTimerRef.current);
+      withdrawOtpAutoOpenTimerRef.current = null;
+    }
+    if (withdrawOtpExpiryTimerRef.current !== null) {
+      window.clearTimeout(withdrawOtpExpiryTimerRef.current);
+      withdrawOtpExpiryTimerRef.current = null;
+    }
+  };
+
+  const resetWithdrawOtpState = () => {
+    clearWithdrawOtpTimers();
+    setIsPreparingWithdrawOtp(false);
+    setWithdrawOtpModalOpen(false);
+    setWithdrawOtpNotifVisible(false);
+    setWithdrawOtpEmailDetailsOpen(false);
+    setWithdrawOtpCode(null);
+    setWithdrawOtpCreatedAtMs(null);
+  };
+
+  const launchWithdrawOtpChallenge = (delayMs: number) => {
+    clearWithdrawOtpTimers();
+    setWithdrawOtpNotifVisible(false);
+    setWithdrawOtpEmailDetailsOpen(false);
+
+    const emitCode = () => {
+      const nowMs = Date.now();
+      const freshCode = String(100000 + Math.floor(Math.random() * 900000));
+      setIsPreparingWithdrawOtp(false);
+      setWithdrawOtpCode(freshCode);
+      setWithdrawOtpCreatedAtMs(nowMs);
+      setWithdrawOtpTimeLabel(formatSecurityOtpTimestamp(nowMs));
+      setWithdrawOtpEmailDetailsOpen(false);
+      setWithdrawOtpModalOpen(true);
+      setWithdrawOtpNotifVisible(true);
+      onPlayNotificationSound?.();
+
+      withdrawOtpAutoOpenTimerRef.current = window.setTimeout(() => {
+        withdrawOtpAutoOpenTimerRef.current = null;
+        setWithdrawOtpNotifVisible(false);
+        setWithdrawOtpEmailDetailsOpen(true);
+      }, 1000);
+
+      // Expire the verification code strictly after 30 seconds
+      withdrawOtpExpiryTimerRef.current = window.setTimeout(() => {
+        withdrawOtpExpiryTimerRef.current = null;
+        resetWithdrawOtpState();
+      }, 30000);
+    };
+
+    if (delayMs > 0) {
+      setWithdrawOtpModalOpen(false);
+      setIsPreparingWithdrawOtp(true);
+      withdrawOtpTimerRef.current = window.setTimeout(() => {
+        withdrawOtpTimerRef.current = null;
+        emitCode();
+      }, delayMs);
+    } else {
+      emitCode();
+    }
+  };
+
+  const handleToggleTwoFactorWithdraw = () => {
+    if (isPreparingWithdrawOtp) return;
+    if (draft.twoFactorWithdraw) {
+      // Turning OFF requires 6-digit 30-second verification code
+      launchWithdrawOtpChallenge(950);
+    } else {
+      // Turning ON takes effect immediately
+      const next = { ...draft, twoFactorWithdraw: true };
+      setDraft(next);
+      onSaveProfile(next);
+    }
+  };
+
+  const handleConfirmDisableTwoFactorWithdraw = () => {
+    resetWithdrawOtpState();
+    const next = { ...draft, twoFactorWithdraw: false };
+    setDraft(next);
+    onSaveProfile(next);
+  };
+
   useEffect(() => {
     return () => {
+      clearWithdrawOtpTimers();
       if (onboardingTimerRef.current) {
         window.clearTimeout(onboardingTimerRef.current);
         onboardingTimerRef.current = null;
@@ -594,7 +710,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         onboardingRevealed ? 'mo-page-reveal' : ''
       }`}
     >
-      <div className="m-[6px] md:m-[10px] px-[14px] md:px-[18px] pt-[12px] md:pt-[18px] pb-[24px] bg-[#212634] rounded-[4px] min-h-[calc(100%-12px)] md:min-h-[calc(100%-20px)]">
+      <div className="m-[10px] p-[10px] md:p-[18px] md:pb-[24px] bg-[#212634] rounded-[8px] shadow-[2px_2px_6px_0px_rgba(53,58,77,0.03)] min-h-[calc(100%-20px)]">
         {/* Sub-nav header at very top above Personal data on both mobile & desktop */}
         <SubNavHeader
           activeTab="account"
@@ -606,19 +722,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         />
 
         {/* 4-Column Account Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1.05fr_1.05fr_1fr_0.95fr] gap-5 md:gap-6 pt-[clamp(14px,2.2svh,22px)] md:pt-5 relative">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1.05fr_1.05fr_1fr_0.95fr] gap-[20px] md:gap-6 pt-[20px] md:pt-5 relative">
           {/* Column 1: Personal data */}
           <form
             onSubmit={handleSave}
-            className="pb-6 border-b border-dashed border-[#343B52] md:pb-0 md:border-b-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-0 md:gap-3.5"
+            className="pb-[20px] border-b border-dashed border-[#343B52] md:pb-0 md:border-b-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-0 md:gap-3.5"
           >
-            <h3 className="text-[18px] leading-[22px] md:text-[14px] font-bold text-white mb-[clamp(12px,1.9svh,18px)] md:mb-0">
+            <h3 className="font-['Roboto',Arial,Helvetica,sans-serif] text-[18px] leading-[22px] md:text-[14px] font-bold text-white mb-[20px] md:mb-0">
               Personal data:
             </h3>
 
             {/* Avatar + Delete/Add + Email + ID + Verified (exact DevTools box model) */}
             <div
-              className={`flex items-center mb-[clamp(14px,2.1svh,22px)] md:mb-0 md:gap-3.5 relative ${
+              className={`flex items-center mb-[20px] md:mb-0 md:gap-3.5 relative ${
                 tutorialStep === 1
                   ? 'z-[95] bg-[#212634] rounded-[8px] p-3 -m-3 mb-0 ring-1 ring-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
                   : ''
@@ -641,17 +757,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   className="block cursor-pointer focus:outline-none group"
                 >
                   {draft.avatarUrl ? (
-                    <img
-                      src={draft.avatarUrl}
-                      alt="Profile Avatar"
-                      className="w-[74px] h-[74px] md:w-[62px] md:h-[62px] rounded-full object-cover border border-[#323A52] group-hover:border-[#0095FF] transition-colors"
-                    />
+                    <span className="flex w-[74px] h-[74px] md:w-[62px] md:h-[62px] rounded-full bg-[#026FD3]/15 overflow-hidden group-hover:ring-1 group-hover:ring-[#0095FF] transition-all">
+                      <img
+                        src={draft.avatarUrl}
+                        alt="Profile Avatar"
+                        className="w-full h-full rounded-full object-cover"
+                      />
+                    </span>
                   ) : (
-                    <img
-                      src="/assets/icons/acc_avatar.png"
-                      alt="Profile Avatar"
-                      className="w-[74px] h-[74px] md:w-[62px] md:h-[62px] rounded-full object-contain group-hover:opacity-85 transition-opacity"
-                    />
+                    <span className="flex w-[74px] h-[74px] md:w-[62px] md:h-[62px] rounded-full bg-[#026FD3]/15 overflow-hidden group-hover:opacity-85 transition-opacity">
+                      <img
+                        src="/assets/icons/acc_avatar.png"
+                        alt="Profile Avatar"
+                        className="w-full h-full rounded-full object-cover"
+                      />
+                    </span>
                   )}
                 </button>
                 {draft.avatarUrl ? (
@@ -663,7 +783,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     }}
                     title="Delete profile picture"
                     aria-label="Delete profile picture"
-                    className="absolute -top-0.5 -right-0.5 w-[26px] h-[26px] md:w-[22px] md:h-[22px] rounded-[6px] bg-[#3B4052] hover:bg-[#EC5543] border border-[#4E556B] hover:border-[#EC5543] flex items-center justify-center text-[#A9B1C7] hover:text-white cursor-pointer transition-colors"
+                    className="absolute top-0 right-0 md:-top-0.5 md:-right-0.5 w-[26px] h-[26px] md:w-[22px] md:h-[22px] rounded-[6px] bg-[#353A4D] md:bg-[#3B4052] hover:bg-[#EC5543] border-0 md:border md:border-[#4E556B] hover:border-[#EC5543] flex items-center justify-center text-[#9EA7BD] md:text-[#A9B1C7] hover:text-white cursor-pointer transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5 md:w-3 md:h-3" />
                   </button>
@@ -676,14 +796,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     }}
                     title="Add profile picture"
                     aria-label="Add profile picture"
-                    className="absolute -top-0.5 -right-0.5 w-[26px] h-[26px] md:w-[22px] md:h-[22px] rounded-[6px] bg-[#3B4052] hover:bg-[#0095FF] border border-[#4E556B] hover:border-[#0095FF] flex items-center justify-center text-[#A9B1C7] hover:text-white cursor-pointer transition-colors"
+                    className="absolute top-0 right-0 md:-top-0.5 md:-right-0.5 w-[26px] h-[26px] md:w-[22px] md:h-[22px] rounded-[6px] bg-[#353A4D] md:bg-[#3B4052] hover:bg-[#0095FF] border-0 md:border md:border-[#4E556B] hover:border-[#0095FF] flex items-center justify-center text-[#9EA7BD] md:text-[#A9B1C7] hover:text-white cursor-pointer transition-colors"
                   >
                     <Camera className="w-3.5 h-3.5 md:w-3 md:h-3" />
                   </button>
                 )}
               </div>
 
-              <div className="ml-[18px] md:ml-0 min-w-0 min-h-[63px] md:min-h-0 flex flex-col justify-start">
+              <div className="ml-[20px] md:ml-0 min-w-0 min-h-[63px] md:min-h-0 flex flex-col justify-start">
                 <div className="font-['Roboto',Arial,Helvetica,sans-serif] text-[14.5px] md:text-[12.5px] font-bold text-white truncate leading-[19px] h-[19px] md:h-auto md:leading-[1.25] m-0">
                   {accountEmail}
                 </div>
@@ -779,7 +899,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
             {/* Spotlight wrapper for Step 2: Personal data form fields + Save */}
             <div
-              className={`flex flex-col gap-[clamp(11px,1.9svh,15px)] md:gap-3.5 relative transition-all duration-200 ${
+              className={`flex flex-col gap-[20px] md:gap-3.5 relative transition-all duration-200 ${
                 tutorialStep === 2
                   ? 'z-[95] bg-[#212634] rounded-[8px] p-3 -m-3 mt-0 ring-1 ring-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
                   : ''
@@ -809,21 +929,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               )}
 
               {/* Nickname (editable) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Nickname
                 </span>
                 <input
                   type="text"
                   value={draft.nickname}
                   onChange={(e) => setDraft({ ...draft, nickname: e.target.value })}
-                  className="w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white focus:outline-none focus:border-[#0095FF]"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none focus:border-[#0095FF]"
                 />
               </div>
 
               {/* First Name (no lock icon, keyboard blocked) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   First Name
                 </span>
                 <input
@@ -834,13 +954,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   tabIndex={-1}
                   aria-readonly="true"
                   onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
                 />
               </div>
 
               {/* Last Name (no lock icon, keyboard blocked) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Last Name
                 </span>
                 <input
@@ -851,13 +971,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   tabIndex={-1}
                   aria-readonly="true"
                   onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
                 />
               </div>
 
               {/* Date of birth (editable typing before verification, locked & displayed after verification) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Date of birth
                 </span>
                 {isDobLocked ? (
@@ -870,7 +990,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     tabIndex={-1}
                     aria-readonly="true"
                     onFocus={(e) => e.currentTarget.blur()}
-                    className="w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white tabular-nums focus:outline-none cursor-default select-none pointer-events-none opacity-100 [-webkit-text-fill-color:#ffffff]"
+                    className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white tabular-nums focus:outline-none cursor-default select-none pointer-events-none opacity-100 [-webkit-text-fill-color:#ffffff]"
                   />
                 ) : (
                   <input
@@ -889,10 +1009,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     inputMode="numeric"
                     maxLength={10}
                     autoComplete="bday"
-                    className={`w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border bg-transparent text-[15px] md:text-[13px] font-normal text-white placeholder:text-[#5B637A] tabular-nums focus:outline-none ${
+                    className={`w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-[#5B637A] tabular-nums focus:outline-none ${
                       dobError
                         ? 'border-[#EC5543] focus:border-[#EC5543]'
-                        : 'border-[#464D63] focus:border-[#0095FF]'
+                        : 'border-[#3F465F] md:border-[#464D63] focus:border-[#0095FF]'
                     }`}
                   />
                 )}
@@ -904,11 +1024,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </div>
 
               {/* Email + Verified tag (keyboard blocked) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Email
                 </span>
-                <span className="absolute right-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[11.5px] md:text-[10px] font-semibold text-[#0FAF59] leading-none z-10 pointer-events-none">
+                <span className="absolute right-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10px] font-semibold text-[#0FAF59] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Verified
                 </span>
                 <input
@@ -919,7 +1039,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   tabIndex={-1}
                   aria-readonly="true"
                   onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[clamp(46px,7.2svh,52px)] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
                 />
               </div>
 
@@ -931,15 +1051,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 placeholder=""
                 readOnly
                 chevronClassName="text-[#7D859B]"
-                labelClassName="left-3 text-[12px] md:text-[10.5px] text-[#7D859B]"
-                triggerClassName="h-[48px] md:h-[40px] px-3.5 md:px-3 pr-10 rounded-[5px] text-[15px] md:text-[13px] font-normal"
+                labelClassName="left-[12px] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] leading-[12px] md:leading-none text-[#7D859B]"
+                triggerClassName="h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 pr-10 rounded-[4px] md:rounded-[5px] border-[#3F465F] md:border-[#464D63] font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal"
                 onChange={() => {}}
                 maxHeight={260}
               />
 
               {/* Address (no lock icon, keyboard blocked) */}
-              <div className="relative pt-[8px] md:pt-1.5">
-                <span className="absolute left-3 top-0 px-1.5 md:px-1 bg-[#212634] text-[12px] md:text-[10.5px] text-[#7D859B] leading-none z-10 pointer-events-none">
+              <div className="relative pt-[6px] md:pt-1.5">
+                <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Address
                 </span>
                 <input
@@ -950,17 +1070,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   tabIndex={-1}
                   aria-readonly="true"
                   onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[48px] md:h-[40px] px-3.5 md:px-3 rounded-[5px] border border-[#464D63] bg-transparent text-[15px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isSaving}
-                className={`mt-1 h-[48px] md:h-[40px] w-full rounded-[5px] bg-[#0088F0] transition-all text-white text-[15px] md:text-[13px] font-bold flex items-center justify-center gap-2 ${
+                className={`mt-0 h-[48px] md:h-[40px] w-full rounded-[4px] md:rounded-[5px] bg-[#0088F0] transition-all text-white font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] md:text-[13px] font-bold flex items-center justify-center gap-2 ${
                   isSaving
                     ? 'opacity-85 cursor-wait'
-                    : 'hover:bg-[#1997FA] active:scale-[0.99] cursor-pointer'
+                    : 'hover:bg-[#1997FA] cursor-pointer'
                 }`}
               >
                 {isSaving ? (
@@ -978,8 +1098,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </form>
 
           {/* Column 2: Documents verification */}
-          <div className="pt-4 md:pt-0 border-t border-dashed border-[#343B52] md:border-t-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-3.5">
-            <h3 className="text-[19px] md:text-[14px] font-bold text-white">Documents verification:</h3>
+          <div className="pt-[20px] md:pt-0 border-t border-dashed border-[#343B52] md:border-t-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-3.5">
+            <h3 className="font-['Roboto',Arial,Helvetica,sans-serif] text-[18px] leading-[22px] md:text-[14px] font-bold text-white">Documents verification:</h3>
 
             <div
               className={`relative ${
@@ -1134,7 +1254,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                           markOnboardingDoneOnce();
                           setIdentityModalOpen(true);
                         }}
-                        className="w-full h-[40px] rounded-[5px] bg-[#0088F0] hover:bg-[#1997FA] active:scale-[0.985] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                        className="w-full h-[40px] rounded-[5px] bg-[#0088F0] hover:bg-[#1997FA] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>Upload Documents</span>
@@ -1153,8 +1273,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
 
           {/* Column 3: Security matching IMG_0323 */}
-          <div className="pt-6 md:pt-0 border-t border-dashed border-[#343B52] md:border-t-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-5 md:gap-4">
-            <h3 className="text-[19px] md:text-[14px] font-bold text-white">Security:</h3>
+          <div className="pt-[20px] md:pt-0 border-t border-dashed border-[#343B52] md:border-t-0 xl:border-r xl:border-dashed xl:border-[#2E3448] xl:pr-6 flex flex-col gap-[20px] md:gap-4">
+            <h3 className="font-['Roboto',Arial,Helvetica,sans-serif] text-[18px] leading-[22px] md:text-[14px] font-bold text-white">Security:</h3>
 
             <div className="flex items-start gap-3 md:gap-2.5">
               <span className="w-[22px] h-[22px] md:w-[18px] md:h-[18px] rounded-full bg-[#0FAF59] text-white flex items-center justify-center mt-0.5 shrink-0">
@@ -1204,12 +1324,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   type="button"
                   role="switch"
                   aria-checked={draft.twoFactorWithdraw}
-                  onClick={() => {
-                    const next = { ...draft, twoFactorWithdraw: !draft.twoFactorWithdraw };
-                    setDraft(next);
-                    onSaveProfile(next);
-                  }}
-                  className={`w-[46px] h-[26px] md:w-[40px] md:h-[22px] rounded-full border-[1.5px] border-[#0277E8] transition-colors relative cursor-pointer shrink-0 ${
+                  disabled={isPreparingWithdrawOtp}
+                  onClick={handleToggleTwoFactorWithdraw}
+                  className={`w-[46px] h-[26px] md:w-[40px] md:h-[22px] rounded-full border-[1.5px] border-[#0277E8] transition-colors relative cursor-pointer disabled:opacity-75 disabled:cursor-wait shrink-0 ${
                     draft.twoFactorWithdraw ? 'bg-[#0277E8]' : 'bg-[#212634]'
                   }`}
                 >
@@ -1224,6 +1341,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <span className="text-[15.5px] md:text-[12.5px] font-bold md:font-semibold text-white">
                   To withdraw funds
                 </span>
+                {isPreparingWithdrawOtp && (
+                  <Loader2 className="w-3.5 h-3.5 text-[#0277E8] animate-spin shrink-0" />
+                )}
               </label>
             </div>
 
@@ -1280,13 +1400,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
 
           {/* Column 4: Language, Timezone & Delete My account */}
-          <div className="flex flex-col gap-5 md:gap-4 pt-1">
+          <div className="flex flex-col gap-[20px] md:gap-4 pt-1">
             <FloatingOverlaySelect
               label="Language"
               value={draft.language}
               options={ACCOUNT_LANGUAGE_OPTIONS}
               leadingIcon={<Globe className="w-[18px] h-[18px] md:w-4 md:h-4 text-[#9BA3BC]" />}
-              triggerClassName="h-[52px] md:h-[42px] pl-10 md:pl-9 pr-10 rounded-[6px] md:rounded-[5px] text-[15px] md:text-[13px] font-semibold"
+              labelClassName="left-[12px] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] leading-[12px] md:leading-none text-[#7D859B]"
+              triggerClassName="h-[48px] md:h-[42px] pl-10 md:pl-9 pr-10 rounded-[4px] md:rounded-[5px] border-[#3F465F] md:border-[#32384D] font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-semibold"
               onChange={(nextLang) => {
                 const next = { ...draft, language: nextLang };
                 setDraft(next);
@@ -1299,7 +1420,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               label="Timezone"
               value={settings.timezoneOffsetMin}
               options={ACCOUNT_TIMEZONE_SELECT_OPTIONS}
-              triggerClassName="h-[52px] md:h-[42px] px-4 md:px-3 pr-10 rounded-[6px] md:rounded-[5px] text-[15px] md:text-[13px] font-semibold"
+              labelClassName="left-[12px] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] leading-[12px] md:leading-none text-[#7D859B]"
+              triggerClassName="h-[48px] md:h-[42px] p-[14px] md:px-3 md:py-0 pr-10 rounded-[4px] md:rounded-[5px] border-[#3F465F] md:border-[#32384D] font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-semibold"
               onChange={(nextOffset) => {
                 const found = TIMEZONE_OPTIONS.find((tz) => tz.offsetMin === nextOffset);
                 updateSettings({ timezoneOffsetMin: nextOffset });
@@ -1361,6 +1483,56 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         onClose={() => {
           setIdentityModalOpen(false);
           markOnboardingDoneOnce();
+        }}
+      />
+
+      {/* Exact same 6-digit 30-second OTP verification flow to turn OFF "To withdraw funds" */}
+      <WithdrawalOtpNotificationBanner
+        visible={withdrawOtpNotifVisible}
+        code={withdrawOtpCode}
+        timeLabel={withdrawOtpTimeLabel}
+        createdAtMs={withdrawOtpCreatedAtMs ?? undefined}
+        onCopyFromBanner={() => {
+          if (withdrawOtpAutoOpenTimerRef.current !== null) {
+            window.clearTimeout(withdrawOtpAutoOpenTimerRef.current);
+            withdrawOtpAutoOpenTimerRef.current = null;
+          }
+        }}
+        onOpenDetails={() => {
+          if (withdrawOtpAutoOpenTimerRef.current !== null) {
+            window.clearTimeout(withdrawOtpAutoOpenTimerRef.current);
+            withdrawOtpAutoOpenTimerRef.current = null;
+          }
+          setWithdrawOtpNotifVisible(false);
+          setWithdrawOtpEmailDetailsOpen(true);
+        }}
+        onDismissAfterCopy={() => setWithdrawOtpNotifVisible(false)}
+      />
+
+      <WithdrawalOtpModal
+        open={withdrawOtpModalOpen && Boolean(withdrawOtpCode)}
+        email={accountEmail}
+        amount={0}
+        currencySymbol={currencySymbol}
+        methodName="Two-step verification"
+        expectedCode={withdrawOtpCode ?? ''}
+        onVerifySuccess={handleConfirmDisableTwoFactorWithdraw}
+        onResendCode={() => launchWithdrawOtpChallenge(0)}
+        onClose={resetWithdrawOtpState}
+      />
+
+      <WithdrawalOtpEmailDetailsPage
+        open={withdrawOtpEmailDetailsOpen && Boolean(withdrawOtpCode)}
+        code={withdrawOtpCode}
+        recipientEmail={accountEmail}
+        createdAtMs={withdrawOtpCreatedAtMs ?? Date.now()}
+        autoCloseSeconds={30}
+        onClose={() => {
+          if (withdrawOtpAutoOpenTimerRef.current !== null) {
+            window.clearTimeout(withdrawOtpAutoOpenTimerRef.current);
+            withdrawOtpAutoOpenTimerRef.current = null;
+          }
+          setWithdrawOtpEmailDetailsOpen(false);
         }}
       />
     </div>
@@ -2026,7 +2198,7 @@ export const MarketPage: React.FC<MarketPageProps> = ({
                       setPromoInput('');
                       setPromoModalCard(card);
                     }}
-                    className="w-full md:w-auto h-[clamp(40px,6.2svh,46px)] md:h-[34px] px-4 rounded-[5px] md:rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.98] transition-all text-white text-[14px] md:text-[12px] font-bold cursor-pointer"
+                    className="w-full md:w-auto h-[clamp(40px,6.2svh,46px)] md:h-[34px] px-4 rounded-[5px] md:rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-white text-[14px] md:text-[12px] font-bold cursor-pointer"
                   >
                     Enter promo code
                   </button>

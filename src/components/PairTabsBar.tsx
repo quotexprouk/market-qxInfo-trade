@@ -122,7 +122,7 @@ export const PairTabsBar: React.FC<PairTabsBarProps> = ({
             )
           }
           aria-label={isAddOpen ? 'Close trade pair selector' : 'Select trade pair'}
-          className="w-[36px] h-[38px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] active:scale-[0.97] transition-all flex items-center justify-center text-white cursor-pointer shadow-sm"
+          className="w-[36px] h-[38px] rounded-[6px] bg-[#026FD3] hover:bg-[#1380E6] transition-all flex items-center justify-center text-white cursor-pointer shadow-sm"
         >
           {isAddOpen ? (
             <X className="w-[17px] h-[17px] stroke-[2.6]" />
@@ -292,8 +292,8 @@ export const PairTabsBar: React.FC<PairTabsBarProps> = ({
                   title={`Remove ${pair.symbol}`}
                   className={`absolute -top-[7px] -right-[7px] w-[19px] h-[19px] rounded-full border-[1.5px] text-white flex items-center justify-center transition-all duration-150 ease-out cursor-pointer z-10 shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
                     isActive
-                      ? 'bg-[#000000] border-[#313749] hover:bg-[#1E2230] hover:border-[#4A5168] opacity-100 scale-100'
-                      : 'bg-[#4F566D] border-[#393F52] hover:bg-[#5E6680] hover:border-[#707894] opacity-0 scale-90 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto'
+                      ? 'bg-[#000000] border-[#313749] hover:bg-[#1E2230] hover:border-[#4A5168] opacity-100'
+                      : 'bg-[#4F566D] border-[#393F52] hover:bg-[#5E6680] hover:border-[#707894] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                   }`}
                 >
                   <X className="w-[9.5px] h-[9.5px] stroke-[2.8]" />
@@ -311,10 +311,10 @@ export const PairTabsBar: React.FC<PairTabsBarProps> = ({
                   title={isPinned ? `Unpin ${pair.symbol}` : `Pin ${pair.symbol}`}
                   className={`absolute top-[15px] -right-[7px] w-[19px] h-[19px] rounded-full border-[1.5px] text-white flex items-center justify-center transition-all duration-150 ease-out cursor-pointer z-10 shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
                     isPinned
-                      ? 'bg-[#026FD3] border-[#3DB1FF] hover:bg-[#0D7FE8] opacity-100 scale-100 pointer-events-auto'
+                      ? 'bg-[#026FD3] border-[#3DB1FF] hover:bg-[#0D7FE8] opacity-100 pointer-events-auto'
                       : isActive
-                      ? 'bg-[#000000] border-[#313749] hover:bg-[#026FD3] hover:border-[#026FD3] opacity-0 scale-90 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto'
-                      : 'bg-[#4F566D] border-[#393F52] hover:bg-[#026FD3] hover:border-[#026FD3] opacity-0 scale-90 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto'
+                      ? 'bg-[#000000] border-[#313749] hover:bg-[#026FD3] hover:border-[#026FD3] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+                      : 'bg-[#4F566D] border-[#393F52] hover:bg-[#026FD3] hover:border-[#026FD3] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                   }`}
                 >
                   <svg

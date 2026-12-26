@@ -639,7 +639,7 @@ export const CompletePaymentPage: React.FC<CompletePaymentPageProps> = ({
             type="button"
             aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
             onClick={() => setIsLightTheme((v) => !v)}
-            className="w-[38px] h-[36px] rounded-[6px] flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 active:scale-95"
+            className="w-[38px] h-[36px] rounded-[6px] flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
             style={{
               backgroundColor: palette.controlBg,
               color: palette.controlText,
@@ -925,7 +925,7 @@ export const CompletePaymentPage: React.FC<CompletePaymentPageProps> = ({
           <button
             type="button"
             onClick={() => setShowSupportChat(true)}
-            className="mt-6 w-full h-[48px] rounded-full bg-[#0088FF] hover:bg-[#1996FF] active:scale-[0.99] text-white font-bold text-[14.5px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_10px_28px_rgba(0,136,255,0.28)] relative"
+            className="mt-6 w-full h-[48px] rounded-full bg-[#0088FF] hover:bg-[#1996FF] text-white font-bold text-[14.5px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_10px_28px_rgba(0,136,255,0.28)] relative"
           >
             <Headphones className="w-[18px] h-[18px]" />
             <span>Contact Support</span>
@@ -1787,7 +1787,7 @@ export const CompletePaymentPage: React.FC<CompletePaymentPageProps> = ({
                   {verifyState === 'checking' ? (
                     <Loader2 className="w-3.5 h-3.5 text-[#10B981] animate-spin shrink-0" />
                   ) : verifyState === 'pending' ? (
-                    <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0" />
+                    <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
                   ) : (
                     <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
                   )}
@@ -1830,7 +1830,7 @@ export const CompletePaymentPage: React.FC<CompletePaymentPageProps> = ({
             <button
               type="button"
               onClick={() => setShowBrowserModal(true)}
-              className="w-full h-[50px] mt-1 rounded-full bg-[#F0B90B] hover:bg-[#F7C628] active:scale-[0.99] text-[#0B0E11] font-bold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_10px_28px_rgba(240,185,11,0.18)]"
+              className="w-full h-[50px] mt-1 rounded-full bg-[#F0B90B] hover:bg-[#F7C628] text-[#0B0E11] font-bold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_10px_28px_rgba(240,185,11,0.18)]"
             >
               {isBinancePay ? (
                 <BinanceDiamondSvg className="w-[18px] h-[18px]" fill="#0B0E11" />

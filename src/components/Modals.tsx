@@ -488,7 +488,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   href="https://www.instagram.com/quotex_io/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] active:scale-[0.99] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
+                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
                 >
                   <img
                     src="/assets/icons/social_instagram.png"
@@ -502,7 +502,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   href="https://www.facebook.com/quotexio/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] active:scale-[0.99] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
+                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
                 >
                   <img
                     src="/assets/icons/social_facebook.png"
@@ -516,7 +516,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   href="https://t.me/quotex_official"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] active:scale-[0.99] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
+                  className="h-[42px] px-5 rounded-[5px] bg-[#4A5062] hover:bg-[#565E73] transition-all flex items-center gap-3.5 text-white text-[13.5px] font-bold cursor-pointer shadow-sm"
                 >
                   <span className="w-[19px] h-[19px] rounded-[4px] bg-white p-[1.5px] flex items-center justify-center shrink-0">
                     <img
@@ -886,7 +886,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   onExchangeCurrency(targetCurrency);
                   closeAndReset();
                 }}
-                className="h-[40px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-white text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-[40px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-white text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Check className="w-4 h-4 stroke-[2.8]" />
                 <span>Yes, proceed</span>
@@ -894,7 +894,7 @@ export const Modals: React.FC<ModalsProps> = ({
               <button
                 type="button"
                 onClick={closeAndReset}
-                className="h-[40px] rounded-[5px] bg-[#3E4352] hover:bg-[#4B5163] active:scale-[0.985] transition-all text-white text-[13px] font-bold flex items-center justify-center cursor-pointer"
+                className="h-[40px] rounded-[5px] bg-[#3E4352] hover:bg-[#4B5163] transition-all text-white text-[13px] font-bold flex items-center justify-center cursor-pointer"
               >
                 No, go back
               </button>
@@ -1053,7 +1053,7 @@ export const Modals: React.FC<ModalsProps> = ({
                     setDoneMessage(null);
                     onOpenDeposit?.();
                   }}
-                  className="px-6 h-[42px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.985] transition-all text-white text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                  className="px-6 h-[42px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] transition-all text-white text-[13.5px] font-bold whitespace-nowrap cursor-pointer shrink-0"
                 >
                   Top up with {fromCfg.symbol}100
                 </button>
@@ -1159,7 +1159,7 @@ export const Modals: React.FC<ModalsProps> = ({
               <button
                 type="button"
                 onClick={closeAndReset}
-                className="w-full h-[38px] rounded-[5px] bg-[#3A4155] hover:bg-[#464F68] active:scale-[0.985] transition-all text-white text-[13px] font-bold cursor-pointer"
+                className="w-full h-[38px] rounded-[5px] bg-[#3A4155] hover:bg-[#464F68] transition-all text-white text-[13px] font-bold cursor-pointer"
               >
                 Close
               </button>

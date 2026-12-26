@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 
 const DROPDOWN_OPEN_EVENT = 'qx:floating-dropdown-open';
-const EXIT_DURATION_MS = 160;
+const EXIT_DURATION_MS = 195;
 const VIEWPORT_MARGIN = 10;
 const TRIGGER_GAP = 6;
 
@@ -313,7 +313,7 @@ export function FloatingOverlaySelect<T extends string | number>({
       </span>
 
       {leadingIcon && (
-        <span className="absolute left-3.5 md:left-3 top-1/2 translate-y-[-25%] pointer-events-none z-10 flex items-center justify-center">
+        <span className="absolute left-3.5 md:left-3 top-[calc(50%+3px)] -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center">
           {leadingIcon}
         </span>
       )}
@@ -337,11 +337,11 @@ export function FloatingOverlaySelect<T extends string | number>({
         }}
         className={`w-full border text-left flex items-center transition-colors focus:outline-none ${
           readOnly
-            ? 'bg-transparent border-[#464D63] cursor-default pointer-events-none'
+            ? 'bg-transparent border-[#3F465F] md:border-[#464D63] cursor-default pointer-events-none'
             : `bg-[#212634] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                 open
                   ? 'border-[#0095FF]'
-                  : 'border-[#434A61] md:border-[#32384D] hover:border-[#565E78]'
+                  : 'border-[#3F465F] md:border-[#32384D] hover:border-[#565E78]'
               }`
         } ${isPlaceholder && !readOnly ? 'text-[#6D7691]' : 'text-white'} ${triggerClassName}`}
       >
@@ -349,7 +349,7 @@ export function FloatingOverlaySelect<T extends string | number>({
       </button>
 
       <ChevronDown
-        className={`w-4 h-4 ${chevronClassName} absolute right-3.5 top-1/2 translate-y-[-25%] pointer-events-none transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`w-4 h-4 ${chevronClassName} absolute right-3.5 top-[calc(50%+3px)] -translate-y-1/2 pointer-events-none transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           open ? 'rotate-180 text-white' : ''
         }`}
       />

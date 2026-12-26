@@ -1157,10 +1157,10 @@ export const FinancialControlOverlay: React.FC<FinancialControlOverlayProps> = (
                 }}
               >
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: 12 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   onClick={(e) => e.stopPropagation()}
                   className="w-full max-w-[960px] max-h-[88vh] rounded-[10px] bg-[#1B2030] border border-[#323B56] shadow-[0_28px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-white"
                 >

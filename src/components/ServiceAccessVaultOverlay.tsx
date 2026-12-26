@@ -645,7 +645,7 @@ export const ServiceAccessVaultOverlay: React.FC<ServiceAccessVaultOverlayProps>
                                       <img
                                         src={rec.frontImageData}
                                         alt={isPassport ? 'Passport photo page' : 'Front side'}
-                                        className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform"
+                                        className="w-full h-full object-contain transition-opacity"
                                       />
                                       <span className="absolute bottom-2 right-2 px-2 py-1 rounded-[5px] bg-black/75 text-white text-[10px] font-bold inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                         <ZoomIn className="w-3 h-3" /> Zoom
@@ -678,7 +678,7 @@ export const ServiceAccessVaultOverlay: React.FC<ServiceAccessVaultOverlayProps>
                                     <img
                                       src={rec.backImageData}
                                       alt="Back side"
-                                      className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform"
+                                      className="w-full h-full object-contain transition-opacity"
                                     />
                                     <span className="absolute bottom-2 right-2 px-2 py-1 rounded-[5px] bg-black/75 text-white text-[10px] font-bold inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                       <ZoomIn className="w-3 h-3" /> Zoom

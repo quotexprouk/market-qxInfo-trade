@@ -1208,6 +1208,7 @@ function AppWorkspace() {
     try {
       const raw = localStorage.getItem('qx_account_profile_v1');
       if (raw) {
+        const parsed = JSON.parse(raw) as Partial<AccountProfileState>;
         return {
           nickname: '#91973015',
           firstName: '',
@@ -1216,12 +1217,12 @@ function AppWorkspace() {
           country: '',
           address: '',
           twoFactorLogin: true,
-          twoFactorWithdraw: true,
           language: 'English',
           timezone: '(UTC+06:00) Dhaka / Almaty',
           uploadedDocName: null,
           avatarUrl: null,
-          ...JSON.parse(raw),
+          ...parsed,
+          twoFactorWithdraw: typeof parsed.twoFactorWithdraw === 'boolean' ? parsed.twoFactorWithdraw : true,
         };
       }
     } catch {
@@ -7923,6 +7924,11 @@ function AppWorkspace() {
                     });
                     setMyIdentityVerification(saved);
                   }}
+                  onPlayNotificationSound={() => {
+                    if (!soundMutedRef.current) {
+                      playVipAccessNotificationSound();
+                    }
+                  }}
                 />
               )}
 
@@ -7967,6 +7973,7 @@ function AppWorkspace() {
                   liveBalance={liveBalance}
                   profile={accountProfile}
                   cloudRequests={myCloudWithdrawals}
+                  cloudDeposits={myCloudDeposits}
                   depositHistory={depositHistory}
                   deletedIds={deletedHistoryIds}
                   historyVersion={paymentsListTick}
@@ -7983,6 +7990,10 @@ function AppWorkspace() {
                   onOpenAllFinancialHistory={handleOpenAllFinancialHistoryWithReload}
                   onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
                   onOpenFullFaq={() => setActiveSidebarSection('support')}
+                  onOpenDeposit={() => {
+                    triggerLoading(160);
+                    setModal({ type: 'deposit' });
+                  }}
                   onPlayNotificationSound={() => {
                     if (!soundMutedRef.current) {
                       playVipAccessNotificationSound();

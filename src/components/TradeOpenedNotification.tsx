@@ -54,7 +54,7 @@ export const TradeOpenedNotification: React.FC<TradeOpenedNotificationProps> = (
         type="button"
         onClick={() => onDismiss(notification.id)}
         aria-label="Close trade opened notification"
-        className={`rounded-full bg-[#2B3345] hover:bg-[#1E2533] active:scale-95 flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+        className={`rounded-full bg-[#2B3345] hover:bg-[#1E2533] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
           isMobile
             ? 'w-[16px] h-[16px] min-[410px]:w-[18px] min-[410px]:h-[18px]'
             : 'w-[18px] h-[18px]'

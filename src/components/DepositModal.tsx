@@ -341,7 +341,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         className={`w-full transition-all text-left flex items-center justify-between gap-2 cursor-pointer select-none shadow-[0_1px_2px_rgba(0,0,0,0.08)] ${
           isChannelDisabled
             ? 'bg-[#EEF1F6] hover:bg-[#E7EBF2] opacity-85'
-            : 'bg-white hover:bg-[#F7F9FC] active:scale-[0.992]'
+            : 'bg-white hover:bg-[#F7F9FC]'
         } ${
           isMobileView
             ? 'h-[clamp(48px,6.8svh,56px)] min-h-[48px] px-3 py-1.5 rounded-[7px]'
@@ -468,7 +468,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         <button
           type="button"
           onClick={() => setShowBonusTerms(false)}
-          className="keep-light-text h-[42px] px-4 rounded-[6px] bg-[#0088FF] hover:bg-[#1496FF] active:scale-[0.99] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all"
+          className="keep-light-text h-[42px] px-4 rounded-[6px] bg-[#0088FF] hover:bg-[#1496FF] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all"
         >
           <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
           <span>Back to Deposit</span>
@@ -956,7 +956,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               }, 1500);
             }}
             aria-busy={isProceeding}
-            className={`keep-light-text w-full h-[46px] mt-1 rounded-[6px] bg-[#0088FF] hover:bg-[#1496FF] disabled:cursor-not-allowed active:scale-[0.99] transition-all text-white font-bold text-[15px] shadow-[0_8px_22px_rgba(0,136,255,0.28)] cursor-pointer flex items-center justify-center gap-2.5 ${
+            className={`keep-light-text w-full h-[46px] mt-1 rounded-[6px] bg-[#0088FF] hover:bg-[#1496FF] disabled:cursor-not-allowed transition-all text-white font-bold text-[15px] shadow-[0_8px_22px_rgba(0,136,255,0.28)] cursor-pointer flex items-center justify-center gap-2.5 ${
               isOrderBlocked ? 'disabled:opacity-45' : 'disabled:opacity-95'
             }`}
           >

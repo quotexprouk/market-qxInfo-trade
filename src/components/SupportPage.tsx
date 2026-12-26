@@ -975,7 +975,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   setActiveTab('create-request');
                   setSuccessBanner(null);
                 }}
-                className="h-[46px] px-7 rounded-[6px] bg-[#363B4D] hover:bg-[#41475D] active:scale-[0.99] text-white text-[15px] font-bold transition-all cursor-pointer"
+                className="h-[46px] px-7 rounded-[6px] bg-[#363B4D] hover:bg-[#41475D] text-white text-[15px] font-bold transition-all cursor-pointer"
               >
                 Create request
               </button>

@@ -414,11 +414,11 @@
 @keyframes qxPageEnter120 {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.996);
+    transform: translate3d(0, 6px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -436,11 +436,11 @@
 @keyframes qxModalPop120 {
   0% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.98);
+    transform: translate3d(0, 6px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -455,22 +455,22 @@
 
 .page-enter-120fps {
   will-change: transform, opacity;
-  animation: qxPageEnter120 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qxPageEnter120 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .slide-panel-120fps {
   will-change: transform, opacity;
-  animation: qxSlideInLeft120 165ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qxSlideInLeft120 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .modal-pop-120fps {
   will-change: transform, opacity;
-  animation: qxModalPop120 165ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qxModalPop120 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .backdrop-fade-120fps {
   will-change: opacity;
-  animation: qxBackdropFade120 140ms ease-out both;
+  animation: qxBackdropFade120 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes qxEarlySellEnter {
@@ -486,7 +486,7 @@
 
 .early-sell-enter {
   will-change: opacity, transform;
-  animation: qxEarlySellEnter 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qxEarlySellEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Custom scrollbar for SelectPairPanel matching Quotex screenshots */
@@ -597,22 +597,22 @@
 @keyframes ivModalEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.97);
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes ivModalExit {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.975);
+    transform: translate3d(0, 6px, 0);
   }
 }
 
@@ -673,16 +673,16 @@
 }
 
 .iv-backdrop-in {
-  animation: ivBackdropIn 260ms ease-out forwards;
+  animation: ivBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .iv-backdrop-out {
-  animation: ivBackdropOut 210ms ease-in forwards;
+  animation: ivBackdropOut 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .iv-modal-enter {
   animation: ivModalEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .iv-modal-exit {
-  animation: ivModalExit 200ms ease-in forwards;
+  animation: ivModalExit 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .iv-spinner-arc {
   animation: ivSpinnerRotate 0.85s linear infinite;
@@ -771,23 +771,20 @@
 @keyframes ivBackBtnIn {
   0% {
     opacity: 0;
-    transform: scale(0.84) translate3d(-4px, 0, 0);
+    transform: translate3d(-4px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes ivRadioPop {
   0% {
-    transform: scale(0.45);
-  }
-  65% {
-    transform: scale(1.16);
+    opacity: 0;
   }
   100% {
-    transform: scale(1);
+    opacity: 1;
   }
 }
 
@@ -850,33 +847,33 @@
 @keyframes moModalIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.955);
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes moModalOut {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.965);
+    transform: translate3d(0, 6px, 0);
   }
 }
 
 @keyframes moPopoverIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.96);
+    transform: translate3d(0, 6px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -925,11 +922,11 @@
 @keyframes moDocReveal {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.985);
+    transform: translate3d(0, 6px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1034,31 +1031,23 @@
 @keyframes ivSuccessPop {
   0% {
     opacity: 0;
-    transform: scale(0.5);
-  }
-  65% {
-    opacity: 1;
-    transform: scale(1.1);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
 @keyframes ivSuccessRing {
   0% {
-    transform: scale(0.75);
-    opacity: 0.75;
+    opacity: 0.55;
   }
   100% {
-    transform: scale(1.48);
     opacity: 0;
   }
 }
 
 .iv-success-pop {
-  animation: ivSuccessPop 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: ivSuccessPop 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .iv-success-ring {
@@ -1069,15 +1058,9 @@
 @keyframes ivShieldReveal {
   0% {
     opacity: 0;
-    transform: scale(0.72);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.06);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
@@ -1136,22 +1119,22 @@
 @keyframes qxTutModalIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.95);
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes qxTutTooltipIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.97);
+    transform: translate3d(0, 4px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1159,31 +1142,22 @@
   0%, 100% {
     transform: translate3d(0, 0, 0);
   }
-  50% {
-    transform: translate3d(0, -6px, 0);
-  }
 }
 
 @keyframes qxTutPulseRing {
-  0% {
-    box-shadow: 0 0 0 0 rgba(0, 149, 255, 0.55);
-  }
-  70% {
-    box-shadow: 0 0 0 10px rgba(0, 149, 255, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(0, 149, 255, 0);
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(0, 149, 255, 0.45);
   }
 }
 
 @keyframes qxTutToastIn {
   0% {
     opacity: 0;
-    transform: translate3d(-16px, 12px, 0) scale(0.96);
+    transform: translate3d(-10px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1275,18 +1249,18 @@
 @keyframes mobPanelSlideIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, -10px, 0) scale(0.985);
+    transform: translate3d(0, -14px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes mobNotifSlideDown {
   0% {
     opacity: 0;
-    transform: translate3d(0, -16px, 0);
+    transform: translate3d(0, -12px, 0);
   }
   100% {
     opacity: 1;
@@ -1297,20 +1271,17 @@
 @keyframes mobFadePop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.96);
+    transform: translate3d(0, 6px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes mobNavBadgePulse {
   0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
+    transform: none;
   }
 }
 
@@ -1321,22 +1292,22 @@
 
 .mob-drawer-up {
   will-change: transform, opacity;
-  animation: mobDrawerUp 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mobDrawerUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mob-panel-slide-in {
   will-change: transform, opacity;
-  animation: mobPanelSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mobPanelSlideIn 270ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mob-notif-slide {
   will-change: transform, opacity;
-  animation: mobNotifSlideDown 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mobNotifSlideDown 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mob-fade-pop {
   will-change: transform, opacity;
-  animation: mobFadePop 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mobFadePop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes mobMoreSlideFadeIn {
@@ -1394,24 +1365,152 @@
   animation: mobSubnavFadeDown 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Smooth Account Switcher & Notifications transitions (reversible mid-flight on rapid clicks) */
+.qx-account-trigger,
+.qx-account-trigger.mob-press {
+  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-account-trigger[data-open='true'],
+.qx-account-trigger.mob-press[data-open='true'] {
+  background-color: #191919 !important;
+}
+
+[data-theme='light'] .qx-account-trigger[data-open='true'],
+[data-theme='light'] .qx-account-trigger.mob-press[data-open='true'] {
+  background-color: #dbe6f7 !important;
+}
+
+.qx-account-chevron {
+  transform: rotate(0deg);
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-account-chevron[data-open='true'] {
+  transform: rotate(180deg);
+}
+
+.qx-account-panel {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 270ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-account-panel[data-open='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+/* Trading ticket Payout dotted leader line matching reference screenshot */
+.qx-payout-dots {
+  flex: 1 1 0%;
+  min-width: 8px;
+  height: 1px;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.16) 0px,
+    rgba(255, 255, 255, 0.16) 1.5px,
+    transparent 1.5px,
+    transparent 4px
+  );
+  background-repeat: repeat-x;
+  background-position: bottom;
+}
+
+[data-theme='light'] .qx-payout-dots {
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(25, 35, 58, 0.22) 0px,
+    rgba(25, 35, 58, 0.22) 1.5px,
+    transparent 1.5px,
+    transparent 4px
+  );
+}
+
+.qx-account-backdrop {
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+  transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-account-backdrop[data-open='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.qx-notif-dropdown {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-notif-dropdown[data-open='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+.qx-notif-mobile-sheet {
+  opacity: 0;
+  transform: translate3d(0, -12px, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 230ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qx-notif-mobile-sheet[data-open='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
 .mob-press {
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
 }
 
 .mob-press:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: none;
+  opacity: 0.88;
 }
 
 .mob-press-strong {
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-user-select: none;
+  user-select: none;
   touch-action: manipulation;
 }
 
 .mob-press-strong:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: none;
+  opacity: 0.86;
+}
+
+/* Global bounce-free button stability across all interactive controls */
+button:active,
+[role='button']:active {
+  transform: none;
 }
 
 .mob-safe-top {
@@ -1480,13 +1579,32 @@
   .fp-dd-open-down,
   .fp-dd-close-down,
   .fp-dd-open-up,
-  .fp-dd-close-up {
+  .fp-dd-close-up,
+  .iv-backdrop-in,
+  .iv-backdrop-out,
+  .iv-modal-enter,
+  .iv-modal-exit,
+  .iv-sheet-up,
+  .iv-sheet-down,
+  .mo-modal-in,
+  .mo-modal-out,
+  .mo-popover-in,
+  .qx-tut-modal,
+  .qx-tut-tooltip,
+  .qx-tut-toast {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
 
   .mob-press,
-  .mob-press-strong {
+  .mob-press-strong,
+  .qx-account-trigger,
+  .qx-account-chevron,
+  .qx-account-panel,
+  .qx-account-backdrop,
+  .qx-notif-dropdown,
+  .qx-notif-mobile-sheet,
+  .mob-subnav-overlay {
     transition-duration: 0.01ms !important;
   }
 }
@@ -1499,51 +1617,51 @@
 @keyframes fpDropdownOpenDown {
   0% {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scaleY(0.92);
+    transform: translate3d(0, -8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scaleY(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes fpDropdownCloseDown {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scaleY(1);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -5px, 0) scaleY(0.94);
+    transform: translate3d(0, -8px, 0);
   }
 }
 
 @keyframes fpDropdownOpenUp {
   0% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scaleY(0.92);
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scaleY(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes fpDropdownCloseUp {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scaleY(1);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 5px, 0) scaleY(0.94);
+    transform: translate3d(0, 8px, 0);
   }
 }
 
 @keyframes fpDropdownOptionIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, -3px, 0);
+    transform: translate3d(0, -2px, 0);
   }
   100% {
     opacity: 1;
@@ -1560,7 +1678,7 @@
 .fp-dd-close-down {
   transform-origin: top center;
   will-change: transform, opacity;
-  animation: fpDropdownCloseDown 155ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: fpDropdownCloseDown 195ms cubic-bezier(0.22, 1, 0.36, 1) both;
   pointer-events: none;
 }
 
@@ -1573,12 +1691,12 @@
 .fp-dd-close-up {
   transform-origin: bottom center;
   will-change: transform, opacity;
-  animation: fpDropdownCloseUp 155ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: fpDropdownCloseUp 195ms cubic-bezier(0.22, 1, 0.36, 1) both;
   pointer-events: none;
 }
 
 .fp-dd-option {
-  animation: fpDropdownOptionIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fpDropdownOptionIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fp-dd-scroll {
@@ -1592,4 +1710,53 @@
   .fp-dd-option {
     animation: none !important;
   }
+  .qx-ptr-spinner-arc {
+    animation-duration: 1.6s !important;
+  }
+  .qx-ptr-fade-in {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================================
+   PULL-TO-REFRESH RELOAD SKELETON & SPINNER (matches reference video)
+   ============================================================================ */
+
+.qx-ptr-skeleton-bg {
+  background-color: #1c1f2d;
+  background-image: repeating-linear-gradient(
+    -60deg,
+    #1c1f2d 0px,
+    #1c1f2d 6px,
+    #252938 6px,
+    #252938 12px
+  );
+}
+
+@keyframes qxPtrSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.qx-ptr-spinner-arc {
+  transform-origin: 30px 30px;
+  will-change: transform;
+  animation: qxPtrSpin 0.8s linear infinite;
+}
+
+@keyframes qxPtrFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.qx-ptr-fade-in {
+  animation: qxPtrFadeIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

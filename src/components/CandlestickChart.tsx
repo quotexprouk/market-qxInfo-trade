@@ -2145,9 +2145,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             const topY = Math.min(yOpen, yClose);
             const bodyH = Math.max(1, Math.abs(yClose - yOpen));
             const leftX = cx - candleWidth / 2;
-            const useRefBull = isBull && color.toUpperCase() === '#0FAF59';
+            const useRefBull = false;
             const useRefBear = !isBull && color.toUpperCase() === '#DB4635';
-            const innerFill = useRefBull ? '#11A155' : useRefBear ? '#C84235' : color;
+            const innerFill = useRefBear ? '#C84235' : color;
 
             const addDepth = !cfg.performanceMode && !isLightTheme && candleWidth >= 4;
             if (addDepth) {

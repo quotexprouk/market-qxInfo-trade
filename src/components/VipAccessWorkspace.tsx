@@ -417,10 +417,10 @@ export const VipAccessNotificationBanner: React.FC<VipAccessNotificationBannerPr
         {visible && code && (
           <motion.div
             key={code}
-            initial={{ opacity: 0, y: -72, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -56, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             role="status"
             aria-live="polite"
             className="w-full max-w-[540px] pointer-events-auto"
@@ -887,7 +887,7 @@ export const VipAccessGateModal: React.FC<VipAccessGateModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verify & Continue</span>
@@ -976,7 +976,7 @@ export const VipAccessGateModal: React.FC<VipAccessGateModalProps> = ({
               )}
               <button
                 type="submit"
-                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="flex-1 h-[40px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verify 6-Digit Code</span>
@@ -1032,10 +1032,10 @@ export const UserReminderCenterOverlay: React.FC<UserReminderCenterOverlayProps>
         {isActive && reminder && (
           <motion.div
             key={reminder.id}
-            initial={{ opacity: 0, scale: 0.9, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: -10 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-modal="false"
             className="keep-light-text w-full max-w-[440px] pointer-events-auto rounded-[10px] bg-[#191E2D]/95 backdrop-blur-md border border-[#3B4462] shadow-[0_28px_72px_rgba(0,0,0,0.85)] overflow-hidden"
@@ -1117,9 +1117,9 @@ export const UserAccountLockOverlay: React.FC<UserAccountLockOverlayProps> = ({
       className="keep-light-text fixed inset-0 z-[125] bg-[#0D1019]/92 backdrop-blur-md flex items-center justify-center p-4 select-none"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         className="w-full max-w-[460px] rounded-[10px] bg-[#1B2030] border border-[#EC5543]/45 shadow-[0_28px_80px_rgba(0,0,0,0.9)] overflow-hidden"
       >
         <div className="px-6 pt-6 pb-4 bg-[#151926] border-b border-[#2B3248] flex flex-col items-center text-center">
@@ -1163,7 +1163,7 @@ export const UserAccountLockOverlay: React.FC<UserAccountLockOverlayProps> = ({
               href={VIP_TELEGRAM_SUPPORT_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-[44px] px-4 rounded-[7px] bg-[#0095FF] hover:bg-[#1AA1FF] active:scale-[0.99] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 transition-all shadow-[0_6px_20px_rgba(0,149,255,0.25)]"
+              className="w-full h-[44px] px-4 rounded-[7px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-2 transition-all shadow-[0_6px_20px_rgba(0,149,255,0.25)]"
             >
               <Send className="w-4 h-4" />
               <span>Contact Support on Telegram</span>
@@ -2876,7 +2876,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 3: TRADE TERMINAL */}
@@ -2898,7 +2898,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 4: ADMIN PERMISSION (Opens Dedicated Sub-Admin Tab/Page) */}
@@ -2926,7 +2926,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 5: NOTIFICATION (NEW — Broadcast Update to All Users) */}
@@ -2949,7 +2949,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 6: GENERATE LICENSE (Opens Dedicated License Generator Tab/Page) */}
@@ -2971,7 +2971,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                       </button>
                     </div>
 
@@ -3113,7 +3113,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                           </button>
 
                           {/* BOX 2: WITHDRAWAL SERVICE (Opens 6-box Withdrawal Service tab) */}
@@ -3135,7 +3135,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                           </button>
 
                           {/* BOX 3: FINANCIAL ACCESS (Opens 4-box Financial Access workspace) */}
@@ -3157,7 +3157,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                           </button>
 
                           {/* BOX 4: WITHDRAWAL FEE (Opens Withdrawal Fee 10% control workspace) */}
@@ -3187,7 +3187,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                           </button>
                         </div>
                       </div>
@@ -3368,7 +3368,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 2: All Verified User */}
@@ -3395,7 +3395,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 3: All Reject verification */}
@@ -3422,7 +3422,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
                       </button>
 
                       {/* BOX 4: Service Access (Standalone Verified Document Vault) */}
@@ -3449,7 +3449,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -3535,7 +3535,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3559,7 +3559,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#F0B90B] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#F0B90B] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3584,7 +3584,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3609,7 +3609,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3637,7 +3637,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -3737,7 +3737,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3764,7 +3764,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#58A6FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#58A6FF] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -3853,7 +3853,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                       </button>
 
                       <button
@@ -3883,7 +3883,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -3993,7 +3993,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#7AC7FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#7AC7FF] transition-all shrink-0" />
                           </button>
 
                           {/* 2. Add New User */}
@@ -4025,7 +4025,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                           </button>
 
                           {/* 3. Advance Charts (Admin Settings & Management) */}
@@ -4068,7 +4068,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                           </button>
 
                           {/* 4. Charts Setting (placeholder for next step) */}
@@ -4096,7 +4096,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] group-hover:translate-x-0.5 transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] transition-all shrink-0" />
                           </button>
                         </div>
                       </div>
@@ -4216,7 +4216,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             </div>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                       </button>
                     ))}
                   </div>
@@ -6052,7 +6052,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         setLastGeneratedKey(created.key);
                         setGenNote('');
                       }}
-                      className="h-[40px] px-5 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] active:scale-[0.99] text-white text-[12.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
+                      className="h-[40px] px-5 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[12.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
                       <span>{isBn ? 'লাইসেন্স জেনারেট করুন' : 'Generate License'}</span>
@@ -6526,7 +6526,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                               </div>
                             </div>
                             <ArrowRight
-                              className={`w-4 h-4 text-[#6B7490] ${box.arrowHover} group-hover:translate-x-0.5 transition-all shrink-0`}
+                              className={`w-4 h-4 text-[#6B7490] ${box.arrowHover} transition-all shrink-0`}
                             />
                           </button>
                         ))}
@@ -6921,10 +6921,10 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             onClick={() => setControlModal(null)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-[460px] rounded-[8px] bg-[#1F2433] border border-[#323A52] shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden text-white"
             >
