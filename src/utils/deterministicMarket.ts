@@ -369,85 +369,67 @@ function getIntraCandlePath(
   const oppDist = bullish ? distToLow : distToHigh;
   const dirSign = bullish ? 1 : -1;
 
-  if (oneWay) {
-    // Occasional clean one-direction impulse candle (~13%, never back-to-back)
-    const idx1 = Math.round(SUB_STEPS * (0.14 + rng() * 0.14));
-    const idx2 = Math.round(SUB_STEPS * (0.66 + rng() * 0.16));
-    anchors.push({ idx: Math.max(6, idx1), val: oppExtreme });
-    anchors.push({ idx: Math.min(SUB_STEPS - 10, Math.max(idx1 + 16, idx2)), val: withExtreme });
-    anchors.push({ idx: SUB_STEPS, val: target.close });
+  // Lively two-direction choreography for every candle right after opening:
+  // moves up, down, down, up, down, up, down smoothly while visiting both
+  // exact `low` and `high` extremes before settling identically at `close`.
+  const safeIdx = (prev: number, want: number, remain: number) =>
+    Math.max(prev + 8, Math.min(SUB_STEPS - remain * 8, want));
+
+  const startOpp = oneWay ? false : rng() < 0.54;
+  const p1 = Math.round(SUB_STEPS * (0.09 + rng() * 0.05));
+  const p2 = Math.round(SUB_STEPS * (0.20 + rng() * 0.06));
+  const p3 = Math.round(SUB_STEPS * (0.33 + rng() * 0.06));
+  const p4 = Math.round(SUB_STEPS * (0.47 + rng() * 0.06));
+  const p5 = Math.round(SUB_STEPS * (0.61 + rng() * 0.06));
+  const p6 = Math.round(SUB_STEPS * (0.74 + rng() * 0.06));
+  const p7 = Math.round(SUB_STEPS * (0.86 + rng() * 0.05));
+
+  const i1 = safeIdx(0, p1, 7);
+  const i2 = safeIdx(i1, p2, 6);
+  const i3 = safeIdx(i2, p3, 5);
+  const i4 = safeIdx(i3, p4, 4);
+  const i5 = safeIdx(i4, p5, 3);
+  const i6 = safeIdx(i5, p6, 2);
+  const i7 = safeIdx(i6, p7, 1);
+
+  const oppDipSmall = clampTarget(
+    oppDist > range * 0.06
+      ? target.open - dirSign * oppDist * (0.42 + rng() * 0.42)
+      : target.open - dirSign * range * (0.12 + rng() * 0.16)
+  );
+  const withPushEarly = clampTarget(target.open + dirSign * withDist * (0.30 + rng() * 0.34));
+  const withPushMid = clampTarget(target.open + dirSign * withDist * (0.58 + rng() * 0.30));
+  const pullbackMid = clampTarget(
+    Math.min(withExtreme, Math.max(oppExtreme, target.open - dirSign * Math.max(oppDist * (0.35 + rng() * 0.50), range * (0.12 + rng() * 0.18))))
+  );
+  const lateRetest = clampTarget(
+    withExtreme - dirSign * Math.max(Math.abs(withExtreme - target.close) * (0.30 + rng() * 0.40), range * (0.14 + rng() * 0.18))
+  );
+  const finalBounce = clampTarget(
+    lateRetest + dirSign * Math.abs(target.close - lateRetest) * (0.55 + rng() * 0.45)
+  );
+
+  if (startOpp) {
+    // Open -> opp swing -> with push -> opp extreme -> with push -> pullback -> with extreme -> late swing -> close
+    anchors.push({ idx: i1, val: oppDipSmall });
+    anchors.push({ idx: i2, val: withPushEarly });
+    anchors.push({ idx: i3, val: oppExtreme });
+    anchors.push({ idx: i4, val: withPushMid });
+    anchors.push({ idx: i5, val: pullbackMid });
+    anchors.push({ idx: i6, val: withExtreme });
+    anchors.push({ idx: i7, val: lateRetest });
   } else {
-    // Two-direction choreography (~87% of candles): actively swings UP & DOWN across
-    // open before resolving smoothly into the final close direction on the last leg.
-    const oppositeFirst = rng() < 0.56;
-    const hasLateRetest = rng() < 0.50;
-
-    const p1 = Math.round(SUB_STEPS * (0.14 + rng() * 0.07));
-    const p2 = Math.round(SUB_STEPS * (0.34 + rng() * 0.08));
-    const p3 = Math.round(SUB_STEPS * (0.54 + rng() * 0.08));
-    const p4 = Math.round(SUB_STEPS * (0.72 + rng() * 0.07));
-    const p5 = Math.round(SUB_STEPS * (0.83 + rng() * 0.05));
-
-    const safeIdx = (prev: number, want: number, remain: number) =>
-      Math.max(prev + 10, Math.min(SUB_STEPS - remain * 10, want));
-
-    if (oppositeFirst) {
-      // Opposite wick -> strong push across open -> pullback across open -> final extreme -> [retest] -> close
-      const i1 = safeIdx(0, p1, hasLateRetest ? 5 : 4);
-      const i2 = safeIdx(i1, p2, hasLateRetest ? 4 : 3);
-      const i3 = safeIdx(i2, p3, hasLateRetest ? 3 : 2);
-      const i4 = safeIdx(i3, p4, hasLateRetest ? 2 : 1);
-
-      const pushWith1 = clampTarget(target.open + dirSign * withDist * (0.48 + rng() * 0.34));
-      const pullbackDepth = oppDist * (0.32 + rng() * 0.58);
-      const retraceOpp = clampTarget(
-        oppDist > range * 0.08
-          ? target.open - dirSign * pullbackDepth
-          : target.open - dirSign * range * (0.10 + rng() * 0.14)
-      );
-
-      anchors.push({ idx: i1, val: oppExtreme });
-      anchors.push({ idx: i2, val: pushWith1 });
-      anchors.push({ idx: i3, val: retraceOpp });
-      anchors.push({ idx: i4, val: withExtreme });
-
-      if (hasLateRetest) {
-        const i5 = safeIdx(i4, p5, 1);
-        const retestSpan = Math.abs(withExtreme - target.close);
-        const retestExtra = Math.max(retestSpan * (0.25 + rng() * 0.35), range * (0.10 + rng() * 0.14));
-        anchors.push({ idx: i5, val: clampTarget(withExtreme - dirSign * retestExtra) });
-      }
-    } else {
-      // Early push with trend -> reversal all the way across open to opposite extreme ->
-      // push back across open -> pullback -> final drive into close
-      const i1 = safeIdx(0, p1, hasLateRetest ? 5 : 4);
-      const i2 = safeIdx(i1, p2, hasLateRetest ? 4 : 3);
-      const i3 = safeIdx(i2, p3, hasLateRetest ? 3 : 2);
-      const i4 = safeIdx(i3, p4, hasLateRetest ? 2 : 1);
-
-      const earlyPush = clampTarget(target.open + dirSign * withDist * (0.38 + rng() * 0.38));
-      const pullbackFromExtreme = Math.max(
-        Math.abs(withExtreme - target.open) * (0.28 + rng() * 0.35),
-        range * (0.16 + rng() * 0.16)
-      );
-      const midPullback = clampTarget(withExtreme - dirSign * pullbackFromExtreme);
-
-      anchors.push({ idx: i1, val: earlyPush });
-      anchors.push({ idx: i2, val: oppExtreme });
-      anchors.push({ idx: i3, val: withExtreme });
-      anchors.push({ idx: i4, val: midPullback });
-
-      if (hasLateRetest) {
-        const i5 = safeIdx(i4, p5, 1);
-        const bounceTarget = clampTarget(
-          midPullback + dirSign * Math.abs(target.close - midPullback) * (0.45 + rng() * 0.45)
-        );
-        anchors.push({ idx: i5, val: bounceTarget });
-      }
-    }
-
-    anchors.push({ idx: SUB_STEPS, val: target.close });
+    // Open -> with push -> opp dip -> opp extreme -> with mid -> pullback -> with extreme -> bounce -> close
+    anchors.push({ idx: i1, val: withPushEarly });
+    anchors.push({ idx: i2, val: oppDipSmall });
+    anchors.push({ idx: i3, val: pullbackMid });
+    anchors.push({ idx: i4, val: withPushMid });
+    anchors.push({ idx: i5, val: oppExtreme });
+    anchors.push({ idx: i6, val: withExtreme });
+    anchors.push({ idx: i7, val: finalBounce });
   }
+
+  anchors.push({ idx: SUB_STEPS, val: target.close });
 
   const fillBridge = (
     startIdx: number,
@@ -456,22 +438,22 @@ function getIntraCandlePath(
     endVal: number
   ) => {
     const span = Math.max(1, endIdx - startIdx);
-    // +10% natural reaction scale (0.135 -> 0.1485) paired with +5% smoother AR(1) persistence
-    const noiseScale = range * 0.1485;
+    // +13% livelier natural micro-reaction paired with responsive AR(1) reversals
+    const noiseScale = range * 0.168;
     let prevNoise = 0;
 
     path[startIdx] = startVal;
     for (let i = 1; i < span; i++) {
       const frac = i / span;
-      // Smooth cosine blend (+5% gentler reversal transitions)
+      // Smooth cosine blend for silky reversal transitions
       const smoothFrac = frac * frac * (3 - 2 * frac);
-      const easedFrac = frac * 0.58 + smoothFrac * 0.42;
+      const easedFrac = frac * 0.60 + smoothFrac * 0.40;
       const base = startVal + (endVal - startVal) * easedFrac;
       const env = Math.sin(frac * Math.PI);
       const impulseRoll = rng();
-      const burst = impulseRoll < 0.18 ? 0.28 : impulseRoll < 0.80 ? 0.94 : 1.63;
+      const burst = impulseRoll < 0.16 ? 0.34 : impulseRoll < 0.78 ? 1.02 : 1.72;
       const step = (rng() - 0.5) * noiseScale * burst;
-      prevNoise = prevNoise * 0.77 + step * 0.23;
+      prevNoise = prevNoise * 0.70 + step * 0.30;
       const raw = base + prevNoise * env;
       path[startIdx + i] = clampTarget(raw);
     }
@@ -490,8 +472,8 @@ function getIntraCandlePath(
   return path;
 }
 
-// Reference video playback speed multiplier (1.32825x + 3% faster = 1.3681x of reference)
-const REFERENCE_PLAYBACK_SPEED = 1.3681;
+// Reference video playback speed multiplier (+12% faster: 1.3681 -> 1.5323)
+const REFERENCE_PLAYBACK_SPEED = 1.5323;
 
 /**
  * Builds the exact discrete quote arrival schedule measured from the uploaded

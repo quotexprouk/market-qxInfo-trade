@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronDown, Minus, Plus, ArrowUp, ArrowDown, Loader2 } from 'lucide-react';
+import { ChevronDown, Minus, Plus, ArrowUp, ArrowDown } from 'lucide-react';
 import { AssetPair } from '../types/trading';
 import { SidebarSection } from './LeftSidebar';
 import { useSettings, formatTzHm } from '../context/SettingsContext';
@@ -79,28 +79,31 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [timeEditing, setTimeEditing] = useState(false);
   const [investEditing, setInvestEditing] = useState(false);
-  const [submittingDir, setSubmittingDir] = useState<'buy' | 'sell' | null>(null);
-  const submitTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (submitTimerRef.current !== null) {
-        window.clearTimeout(submitTimerRef.current);
-      }
-    };
-  }, []);
+  const lastPointerTradeAtRef = useRef<number>(0);
 
   const handleTradePress = (dir: 'buy' | 'sell') => {
-    if (dailyLimitBlocked || submittingDir) return;
-    setSubmittingDir(dir);
+    if (dailyLimitBlocked) return;
     onPlaceTrade(dir);
-    if (submitTimerRef.current !== null) {
-      window.clearTimeout(submitTimerRef.current);
+  };
+
+  const handleTradePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    dir: 'buy' | 'sell'
+  ) => {
+    if (dailyLimitBlocked) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    lastPointerTradeAtRef.current = performance.now();
+    handleTradePress(dir);
+  };
+
+  const handleTradeClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    dir: 'buy' | 'sell'
+  ) => {
+    if (e.detail !== 0 && performance.now() - lastPointerTradeAtRef.current < 450) {
+      return;
     }
-    submitTimerRef.current = window.setTimeout(() => {
-      setSubmittingDir(null);
-      submitTimerRef.current = null;
-    }, 320);
+    handleTradePress(dir);
   };
 
   const effectiveStake = investPercentMode
@@ -296,17 +299,17 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               aria-checked={pendingTrade}
               aria-label="Toggle pending trade"
               onClick={onTogglePending}
-              className={`mob-press w-[32px] h-[19px] min-[340px]:w-[34px] min-[340px]:h-[20px] rounded-full border-[1.5px] border-[#0085FC] transition-colors duration-200 relative cursor-pointer shrink-0 ${
+              className={`mob-press w-[32px] h-[19px] min-[340px]:w-[34px] min-[340px]:h-[20px] rounded-full border-[1.5px] border-[#2B99FF] transition-colors duration-200 relative cursor-pointer shrink-0 ${
                 pendingTrade
-                  ? 'bg-[#0085FC]/20'
-                  : 'bg-transparent hover:bg-[#0085FC]/10'
+                  ? 'bg-[#2B99FF]/20'
+                  : 'bg-transparent hover:bg-[#2B99FF]/10'
               }`}
             >
               <span
                 className={`absolute top-1/2 -translate-y-1/2 left-[2.5px] w-[12px] h-[12px] rounded-full transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   pendingTrade
                     ? 'translate-x-[13px] min-[340px]:translate-x-[14px] bg-[#2B99FF]'
-                    : 'translate-x-0 bg-[#0085FC]'
+                    : 'translate-x-0 bg-[#2B99FF]'
                 }`}
               />
             </button>
@@ -606,45 +609,31 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         >
           <button
             type="button"
-            disabled={dailyLimitBlocked || submittingDir !== null}
-            onClick={() => handleTradePress('buy')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed transition-all px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
-              dailyLimitBlocked
-                ? 'opacity-50'
-                : submittingDir === 'sell'
-                ? 'opacity-70'
-                : ''
+            disabled={dailyLimitBlocked}
+            onPointerDown={(e) => handleTradePointerDown(e, 'buy')}
+            onClick={(e) => handleTradeClick(e, 'buy')}
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
+              dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
             <span className="truncate">{t('buy')}</span>
             <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-[#57C78B] flex items-center justify-center shrink-0">
-              {submittingDir === 'buy' ? (
-                <Loader2 className="w-3 h-3 animate-spin stroke-[2.7] text-white" />
-              ) : (
-                <ArrowUp className="w-3 h-3 stroke-[2.7] text-white" />
-              )}
+              <ArrowUp className="w-3 h-3 stroke-[2.7] text-white" />
             </span>
           </button>
 
           <button
             type="button"
-            disabled={dailyLimitBlocked || submittingDir !== null}
-            onClick={() => handleTradePress('sell')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed transition-all px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
-              dailyLimitBlocked
-                ? 'opacity-50'
-                : submittingDir === 'buy'
-                ? 'opacity-70'
-                : ''
+            disabled={dailyLimitBlocked}
+            onPointerDown={(e) => handleTradePointerDown(e, 'sell')}
+            onClick={(e) => handleTradeClick(e, 'sell')}
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
+              dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
             <span className="truncate">{t('sell')}</span>
             <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-[#E67E72] flex items-center justify-center shrink-0">
-              {submittingDir === 'sell' ? (
-                <Loader2 className="w-3 h-3 animate-spin stroke-[2.7] text-white" />
-              ) : (
-                <ArrowDown className="w-3 h-3 stroke-[2.7] text-white" />
-              )}
+              <ArrowDown className="w-3 h-3 stroke-[2.7] text-white" />
             </span>
           </button>
         </div>

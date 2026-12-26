@@ -5,6 +5,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
+import { ASSET_PAIRS } from './src/data/pairs';
+import { TIMEFRAME_MS } from './src/data/chartTools';
+import type { TimeframeKey } from './src/types/trading';
+import {
+  DEFAULT_EARLY_CLOSE_WINDOW_SEC,
+  calculateEarlyCloseValue,
+  getAuthoritativeMarketPrice,
+  getEarlyCloseEligibility,
+  getEarlyCloseWindowMs,
+} from './src/utils/earlyClose';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -335,6 +345,16 @@ interface BinancePayApiResponse {
 const consumedTxIds = new Map<string, number>();
 // Simple per-UID rate limit map to respect Binance API limits
 const lastVerifyByUid = new Map<string, number>();
+// Tracks early-closed trade IDs on the server to prevent duplicate close / double payout
+const closedEarlyTrades = new Map<string, { closedAtMs: number; cashoutAmount: number; closePrice: number; profit: number }>();
+
+const EARLY_CLOSE_SECRET = (process.env.EARLY_CLOSE_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const EARLY_CLOSE_WINDOW_MS = getEarlyCloseWindowMs(
+  Number(process.env.EARLY_CLOSE_WINDOW_SEC) || DEFAULT_EARLY_CLOSE_WINDOW_SEC
+);
+const EARLY_CLOSE_WINDOW_SEC = Math.round(EARLY_CLOSE_WINDOW_MS / 1000);
+const ASSET_PAIR_BY_ID = new Map(ASSET_PAIRS.map((p) => [p.id, p]));
+const TRADE_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 
 const ALLOWED_CURRENCIES = new Set(['USDT', 'USDC', 'BUSD']);
 const ORDER_ID_RE = /^[a-zA-Z0-9_-]{4,32}$/;
@@ -349,6 +369,92 @@ function pruneInMemoryMaps() {
   for (const [uid, ts] of lastVerifyByUid.entries()) {
     if (now - ts > 60 * 1000) lastVerifyByUid.delete(uid);
   }
+  for (const [key, rec] of closedEarlyTrades.entries()) {
+    if (now - rec.closedAtMs > DAY_MS) closedEarlyTrades.delete(key);
+  }
+}
+
+interface ValidatedEarlyCloseInput {
+  tradeId: string;
+  pairId: string;
+  timeframe: TimeframeKey;
+  direction: 'buy' | 'sell';
+  amount: number;
+  payoutRate: number;
+  entryPrice: number;
+  openTime: number;
+  expiryTime: number;
+  accountMode: 'live' | 'demo';
+}
+
+function validateEarlyCloseBody(
+  raw: Record<string, unknown>
+): { ok: true; value: ValidatedEarlyCloseInput } | { ok: false; error: string } {
+  const tradeId = typeof raw.tradeId === 'string' ? raw.tradeId.trim() : '';
+  if (!TRADE_ID_RE.test(tradeId)) {
+    return { ok: false, error: 'Invalid trade ID.' };
+  }
+  const pairId = typeof raw.pairId === 'string' ? raw.pairId.trim() : '';
+  if (!ASSET_PAIR_BY_ID.has(pairId)) {
+    return { ok: false, error: 'Unknown trading asset.' };
+  }
+  const tfRaw = typeof raw.timeframe === 'string' ? raw.timeframe.trim() : '1m';
+  const timeframe: TimeframeKey =
+    tfRaw in TIMEFRAME_MS ? (tfRaw as TimeframeKey) : '1m';
+  const direction = raw.direction === 'buy' || raw.direction === 'sell' ? raw.direction : null;
+  if (!direction) {
+    return { ok: false, error: 'Invalid trade direction.' };
+  }
+  const amount = Number(raw.amount);
+  if (!Number.isFinite(amount) || amount < 0.01 || amount > 10000) {
+    return { ok: false, error: 'Invalid trade investment amount.' };
+  }
+  const payoutRate = Number(raw.payoutRate);
+  if (!Number.isFinite(payoutRate) || payoutRate < 1 || payoutRate > 200) {
+    return { ok: false, error: 'Invalid payout rate.' };
+  }
+  const entryPrice = Number(raw.entryPrice);
+  if (!Number.isFinite(entryPrice) || entryPrice <= 0) {
+    return { ok: false, error: 'Invalid trade entry price.' };
+  }
+  const openTime = Number(raw.openTime);
+  const expiryTime = Number(raw.expiryTime);
+  if (
+    !Number.isFinite(openTime) ||
+    !Number.isFinite(expiryTime) ||
+    openTime < 1_700_000_000_000 ||
+    expiryTime <= openTime + 1000 ||
+    expiryTime - openTime > DAY_MS
+  ) {
+    return { ok: false, error: 'Invalid trade timestamps.' };
+  }
+  const accountMode: 'live' | 'demo' = raw.accountMode === 'live' ? 'live' : 'demo';
+  return {
+    ok: true,
+    value: {
+      tradeId,
+      pairId,
+      timeframe,
+      direction,
+      amount: Number(amount.toFixed(2)),
+      payoutRate: Number(payoutRate.toFixed(2)),
+      entryPrice,
+      openTime: Math.round(openTime),
+      expiryTime: Math.round(expiryTime),
+      accountMode,
+    },
+  };
+}
+
+function signEarlyCloseQuote(payload: {
+  tradeId: string;
+  cashoutAmount: number;
+  closePrice: number;
+  quotedAtMs: number;
+}): string {
+  const data = `${payload.tradeId}|${payload.cashoutAmount.toFixed(2)}|${payload.closePrice}|${payload.quotedAtMs}`;
+  const sig = crypto.createHmac('sha256', EARLY_CLOSE_SECRET).update(data).digest('hex').slice(0, 24);
+  return `${payload.quotedAtMs}.${sig}`;
 }
 
 async function fetchBinancePayHistory(
@@ -448,6 +554,235 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     const policy = await getLivePaymentPolicy();
     res.json(policy);
+  });
+
+  // Authoritative Early Close eligibility window configuration
+  app.get('/api/early-close/config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      windowSec: EARLY_CLOSE_WINDOW_SEC,
+      windowMs: EARLY_CLOSE_WINDOW_MS,
+      serverUtcMs: Date.now(),
+    });
+  });
+
+  // Retrieve authoritative live early-close quote for an active trade
+  app.post('/api/trades/early-close/quote', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    pruneInMemoryMaps();
+
+    const parsed = validateEarlyCloseBody((req.body || {}) as Record<string, unknown>);
+    if (!parsed.ok) {
+      res.status(400).json({ ok: false, eligible: false, error: parsed.error });
+      return;
+    }
+
+    const input = parsed.value;
+    const pair = ASSET_PAIR_BY_ID.get(input.pairId)!;
+    const nowMs = Date.now();
+
+    // Check if this trade was already early-closed on the server
+    const existingClose =
+      closedEarlyTrades.get(`global:${input.tradeId}`) || null;
+    if (existingClose) {
+      res.status(409).json({
+        ok: false,
+        eligible: false,
+        alreadyClosed: true,
+        error: 'This trade has already been closed.',
+        serverUtcMs: nowMs,
+      });
+      return;
+    }
+
+    const eligibility = getEarlyCloseEligibility(
+      { status: 'open', openTime: input.openTime, expiryTime: input.expiryTime },
+      nowMs,
+      EARLY_CLOSE_WINDOW_MS
+    );
+
+    if (!eligibility.eligible) {
+      res.json({
+        ok: true,
+        eligible: false,
+        reason: eligibility.reason,
+        tradeId: input.tradeId,
+        remainingEligibilityMs: 0,
+        remainingEligibilitySec: 0,
+        windowMs: EARLY_CLOSE_WINDOW_MS,
+        serverUtcMs: nowMs,
+      });
+      return;
+    }
+
+    const authPrice = getAuthoritativeMarketPrice(pair, input.timeframe, nowMs);
+    const calc = calculateEarlyCloseValue({
+      direction: input.direction,
+      amount: input.amount,
+      payoutRate: input.payoutRate,
+      entryPrice: input.entryPrice,
+      currentPrice: authPrice,
+      openTime: input.openTime,
+      expiryTime: input.expiryTime,
+      nowMs,
+      volatility: pair.volatility,
+      priceStep: pair.priceStep,
+      decimals: pair.decimals,
+      windowMs: EARLY_CLOSE_WINDOW_MS,
+    });
+
+    if (calc.cashoutAmount <= 0) {
+      res.json({
+        ok: true,
+        eligible: false,
+        reason: 'value_depleted',
+        tradeId: input.tradeId,
+        cashoutAmount: 0,
+        remainingEligibilityMs: 0,
+        remainingEligibilitySec: 0,
+        windowMs: EARLY_CLOSE_WINDOW_MS,
+        serverUtcMs: nowMs,
+      });
+      return;
+    }
+
+    const quoteToken = signEarlyCloseQuote({
+      tradeId: input.tradeId,
+      cashoutAmount: calc.cashoutAmount,
+      closePrice: calc.currentPrice,
+      quotedAtMs: nowMs,
+    });
+
+    res.json({
+      ok: true,
+      eligible: true,
+      tradeId: input.tradeId,
+      cashoutAmount: calc.cashoutAmount,
+      profit: calc.profit,
+      currentPrice: calc.currentPrice,
+      remainingEligibilityMs: eligibility.remainingEligibilityMs,
+      remainingEligibilitySec: eligibility.remainingEligibilitySec,
+      windowMs: EARLY_CLOSE_WINDOW_MS,
+      serverUtcMs: nowMs,
+      quoteToken,
+    });
+  });
+
+  // Atomically validate and execute early close for a single active trade
+  app.post('/api/trades/early-close/execute', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    pruneInMemoryMaps();
+
+    const parsed = validateEarlyCloseBody((req.body || {}) as Record<string, unknown>);
+    if (!parsed.ok) {
+      res.status(400).json({ ok: false, error: parsed.error });
+      return;
+    }
+    const input = parsed.value;
+
+    // Require verified Firebase Auth ID token for Live account early closes
+    const authHeader = req.headers.authorization || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    let ownerKey = 'guest';
+    if (bearerToken) {
+      const verified = await verifyFirebaseIdToken(bearerToken);
+      if (!verified) {
+        res.status(401).json({
+          ok: false,
+          error: 'Session verification failed. Please sign in again.',
+        });
+        return;
+      }
+      ownerKey = verified.uid;
+    } else if (input.accountMode === 'live') {
+      res.status(401).json({
+        ok: false,
+        error: 'Please sign in to close live trades early.',
+      });
+      return;
+    }
+
+    const globalLockKey = `global:${input.tradeId}`;
+    const ownerLockKey = `${ownerKey}:${input.tradeId}`;
+    if (closedEarlyTrades.has(globalLockKey) || closedEarlyTrades.has(ownerLockKey)) {
+      res.status(409).json({
+        ok: false,
+        alreadyClosed: true,
+        error: 'This trade has already been closed.',
+      });
+      return;
+    }
+
+    const pair = ASSET_PAIR_BY_ID.get(input.pairId)!;
+    const nowMs = Date.now();
+    const eligibility = getEarlyCloseEligibility(
+      { status: 'open', openTime: input.openTime, expiryTime: input.expiryTime },
+      nowMs,
+      EARLY_CLOSE_WINDOW_MS
+    );
+
+    if (!eligibility.eligible) {
+      res.status(409).json({
+        ok: false,
+        expired: true,
+        reason: eligibility.reason,
+        error:
+          eligibility.reason === 'near_expiry'
+            ? 'Trade is too close to expiry for early sell.'
+            : `Early sell window (${EARLY_CLOSE_WINDOW_SEC}s) has expired.`,
+        serverUtcMs: nowMs,
+      });
+      return;
+    }
+
+    // Recompute settlement strictly on the server — never trust client payout values
+    const closePrice = getAuthoritativeMarketPrice(pair, input.timeframe, nowMs);
+    const calc = calculateEarlyCloseValue({
+      direction: input.direction,
+      amount: input.amount,
+      payoutRate: input.payoutRate,
+      entryPrice: input.entryPrice,
+      currentPrice: closePrice,
+      openTime: input.openTime,
+      expiryTime: input.expiryTime,
+      nowMs,
+      volatility: pair.volatility,
+      priceStep: pair.priceStep,
+      decimals: pair.decimals,
+      windowMs: EARLY_CLOSE_WINDOW_MS,
+    });
+
+    if (calc.cashoutAmount <= 0) {
+      res.status(409).json({
+        ok: false,
+        expired: true,
+        reason: 'value_depleted',
+        error: 'Early sell is no longer available for this trade.',
+        serverUtcMs: nowMs,
+      });
+      return;
+    }
+
+    const record = {
+      closedAtMs: nowMs,
+      cashoutAmount: calc.cashoutAmount,
+      closePrice: calc.currentPrice,
+      profit: calc.profit,
+    };
+    closedEarlyTrades.set(globalLockKey, record);
+    closedEarlyTrades.set(ownerLockKey, record);
+
+    res.json({
+      ok: true,
+      tradeId: input.tradeId,
+      status: 'early_closed',
+      closePrice: calc.currentPrice,
+      closedAtMs: nowMs,
+      cashoutAmount: calc.cashoutAmount,
+      profit: calc.profit,
+      windowMs: EARLY_CLOSE_WINDOW_MS,
+      serverUtcMs: nowMs,
+    });
   });
 
   // Public non-secret display config for the Complete Payment screen

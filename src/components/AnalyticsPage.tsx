@@ -190,7 +190,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     () =>
       liveTrades.filter(
         (t) =>
-          (t.status === 'won' || t.status === 'lost') &&
+          (t.status === 'won' || t.status === 'lost' || t.status === 'early_closed') &&
           t.openTime >= periodStartMs
       ),
     [liveTrades, periodStartMs]

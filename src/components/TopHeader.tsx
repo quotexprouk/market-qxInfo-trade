@@ -616,7 +616,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                     ? 'text-[#73798B]'
                     : accountMode === 'live'
                     ? 'text-[#0FAF59]'
-                    : 'text-[#F5A623]'
+                    : 'text-[#FF8A00]'
                 }`}
               >
                 {balanceHidden ? '*******' : accountMode === 'live' ? 'LIVE' : 'DEMO'}
@@ -826,7 +826,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                           ? 'text-[#73798B]'
                           : accountMode === 'live'
                           ? 'text-[#0FAF59]'
-                          : 'text-[#F5A623]'
+                          : 'text-[#FF8A00]'
                       }`}
                     >
                       {balanceHidden

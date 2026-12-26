@@ -89,10 +89,12 @@ export interface TradeOrder {
   entryPrice: number;
   openTime: number;
   expiryTime: number;
-  status: 'open' | 'pending' | 'won' | 'lost';
+  status: 'open' | 'pending' | 'won' | 'lost' | 'early_closed';
   triggerPrice?: number;
   closePrice?: number;
   profit?: number;
+  closedAtMs?: number;
+  earlyCloseAmount?: number;
   priceHistory?: number[];
   expiryMode?: 'time' | 'timer';
 }

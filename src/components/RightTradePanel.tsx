@@ -7,13 +7,20 @@ import {
   ArrowDown,
   ChevronDown,
 } from 'lucide-react';
-import { AssetPair, TradeOrder } from '../types/trading';
+import { AssetPair, TimeframeKey, TradeOrder } from '../types/trading';
 import {
   useSettings,
   formatTzHm,
   formatTzFullTimestamp,
   formatTzDateGroup,
 } from '../context/SettingsContext';
+import { SmoothCollapse } from './SmoothCollapse';
+import {
+  DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  calculateEarlyCloseValue,
+  getAuthoritativeMarketPrice,
+  getEarlyCloseEligibility,
+} from '../utils/earlyClose';
 
 interface RightTradePanelProps {
   activePair: AssetPair;
@@ -32,6 +39,8 @@ interface RightTradePanelProps {
   accountBalance: number;
   currencySymbol: string;
   dailyLimitBlocked?: boolean;
+  earlyCloseWindowMs?: number;
+  timeframe?: TimeframeKey;
   onToggleTimeMode: () => void;
   onSetDurationSec: (sec: number) => void;
   onChangeDuration: (deltaSec: number) => void;
@@ -41,6 +50,7 @@ interface RightTradePanelProps {
   onTogglePending: () => void;
   onPlaceTrade: (direction: 'buy' | 'sell') => void;
   onHoverTradeDirection?: (direction: 'buy' | 'sell' | null) => void;
+  onRequestEarlySell?: (trade: TradeOrder) => void;
 }
 
 // Exact 13 clock-time presets from screenshot: 1m, 2m, 3m, 4m | 5m, 10m, 15m, 30m | 45m, 1h, 2h, 3h | 4h
@@ -171,7 +181,7 @@ const TradeMiniLineChart: React.FC<{
     .join(' ');
   const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${h} L ${pts[0].x.toFixed(1)} ${h} Z`;
   const gradId = `tr-grad-${trade.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const dotColor = trade.direction === 'buy' ? '#0FAF59' : '#EC5543';
+  const dotColor = trade.direction === 'buy' ? '#0FAF59' : '#FF6251';
 
   return (
     <div className="mt-2 mb-2.5 w-full overflow-hidden">
@@ -224,7 +234,7 @@ const TradeMiniLineChart: React.FC<{
           cx={pts[pts.length - 1].x}
           cy={pts[pts.length - 1].y}
           r="2.4"
-          fill={isWinning ? '#0FAF59' : '#EC5543'}
+          fill={isWinning ? '#0FAF59' : '#FF6251'}
         />
       </svg>
     </div>
@@ -248,6 +258,8 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
   accountBalance,
   currencySymbol,
   dailyLimitBlocked,
+  earlyCloseWindowMs = DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  timeframe = '1m',
   onToggleTimeMode,
   onSetDurationSec,
   onChangeDuration,
@@ -257,6 +269,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
   onTogglePending,
   onPlaceTrade,
   onHoverTradeDirection,
+  onRequestEarlySell,
 }) => {
   const { settings, t } = useSettings();
   const tzOffsetMin = settings.timezoneOffsetMin;
@@ -428,19 +441,43 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
     }
   };
 
+  const lastPointerTradeAtRef = useRef<number>(0);
+
   const executeTradeDirect = (dir: 'buy' | 'sell') => {
-    setTimePickerOpen(false);
     onPlaceTrade(dir);
-    setActiveBottomTab(pendingTrade ? 'orders' : 'trades');
+    setTimePickerOpen((prev) => (prev ? false : prev));
+    const targetTab = pendingTrade ? 'orders' : 'trades';
+    setActiveBottomTab((prev) => (prev === targetTab ? prev : targetTab));
   };
 
   const handlePlaceOrderClick = (dir: 'buy' | 'sell') => {
-    setTimePickerOpen(false);
     if (!settings.oneClickTrade) {
+      setTimePickerOpen((prev) => (prev ? false : prev));
       setPendingConfirmDir(dir);
       return;
     }
     executeTradeDirect(dir);
+  };
+
+  const handlePlaceOrderPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    dir: 'buy' | 'sell'
+  ) => {
+    if (dailyLimitBlocked) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!settings.oneClickTrade) return;
+    lastPointerTradeAtRef.current = performance.now();
+    executeTradeDirect(dir);
+  };
+
+  const handlePlaceOrderButtonClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    dir: 'buy' | 'sell'
+  ) => {
+    if (e.detail !== 0 && performance.now() - lastPointerTradeAtRef.current < 450) {
+      return;
+    }
+    handlePlaceOrderClick(dir);
   };
 
   const effectiveStake = investPercentMode
@@ -517,7 +554,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
               alt=""
               className="w-[14px] h-[14px] object-contain shrink-0"
             />
-            <span className="text-[10px] font-bold tracking-[0.03em] text-[#0095FF] leading-none">
+            <span className="text-[10px] font-bold tracking-[0.03em] text-[#2B99FF] leading-none">
               {t('pendingTrade')}
             </span>
           </div>
@@ -529,14 +566,14 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             onClick={onTogglePending}
             className={`w-[34px] h-[18px] rounded-full border transition-all duration-150 relative cursor-pointer shrink-0 ${
               pendingTrade
-                ? 'bg-[#0095FF]/30 border-[#0095FF]'
-                : 'bg-[#1A1E2B] border-[#0095FF]/75 hover:border-[#0095FF]'
+                ? 'bg-[#2B99FF]/30 border-[#2B99FF]'
+                : 'bg-[#1A1E2B] border-[#2B99FF]/75 hover:border-[#2B99FF]'
             }`}
           >
             <span
               className={`absolute top-1/2 -translate-y-1/2 w-[12px] h-[12px] rounded-full transition-all duration-150 ${
                 pendingTrade
-                  ? 'left-[18px] bg-[#0095FF] shadow-[0_0_6px_rgba(0,149,255,0.6)]'
+                  ? 'left-[18px] bg-[#2B99FF] shadow-[0_0_6px_rgba(43,153,255,0.6)]'
                   : 'left-[2px] bg-[#455070]'
               }`}
             />
@@ -634,7 +671,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                 e.stopPropagation();
                 onToggleTimeMode();
               }}
-              className="px-[6px] bg-[#2B3040] text-[9.5px] font-bold tracking-[0.04em] text-[#0095FF] hover:text-[#3DB1FF] cursor-pointer leading-none"
+              className="px-[6px] bg-[#2B3040] text-[9.5px] font-bold tracking-[0.04em] text-[#2B99FF] hover:text-[#55AEFF] cursor-pointer leading-none"
             >
               {t('switchTime')}
             </button>
@@ -811,7 +848,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                 setInvestEditing(false);
                 onToggleInvestPercentMode();
               }}
-              className="px-[6px] bg-[#2B3040] text-[9.5px] font-bold tracking-[0.04em] text-[#0095FF] hover:text-[#3DB1FF] cursor-pointer leading-none"
+              className="px-[6px] bg-[#2B3040] text-[9.5px] font-bold tracking-[0.04em] text-[#2B99FF] hover:text-[#55AEFF] cursor-pointer leading-none"
             >
               {t('switchLabel')}
             </button>
@@ -843,8 +880,9 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
               if (!dailyLimitBlocked) onHoverTradeDirection?.('buy');
             }}
             onMouseLeave={() => onHoverTradeDirection?.(null)}
-            onClick={() => handlePlaceOrderClick('buy')}
-            className="h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] transition-all px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'buy')}
+            onClick={(e) => handlePlaceOrderButtonClick(e, 'buy')}
+            className="h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('buy')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -859,8 +897,9 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
               if (!dailyLimitBlocked) onHoverTradeDirection?.('sell');
             }}
             onMouseLeave={() => onHoverTradeDirection?.(null)}
-            onClick={() => handlePlaceOrderClick('sell')}
-            className="h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] transition-all px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'sell')}
+            onClick={(e) => handlePlaceOrderButtonClick(e, 'sell')}
+            className="h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('sell')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -985,29 +1024,66 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                         const pairObj = allPairs.find((p) => p.id === t.pairId) ?? activePair;
                         const refPrice = t.pairId === activePair.id ? currentPrice : t.entryPrice;
                         const isOpen = t.status === 'open';
+                        const isEarlyClosed = t.status === 'early_closed';
+                        const earlyEligibility = isOpen
+                          ? getEarlyCloseEligibility(t, utcNowMs, earlyCloseWindowMs)
+                          : null;
+                        const showEarlySellBtn =
+                          Boolean(onRequestEarlySell) &&
+                          isOpen &&
+                          Boolean(earlyEligibility?.eligible);
+                        const liveMarketPrice = showEarlySellBtn
+                          ? t.pairId === activePair.id
+                            ? currentPrice
+                            : getAuthoritativeMarketPrice(pairObj, timeframe, utcNowMs)
+                          : refPrice;
+                        const earlyEstimate = showEarlySellBtn
+                          ? calculateEarlyCloseValue({
+                              direction: t.direction,
+                              amount: t.amount,
+                              payoutRate: t.payoutRate,
+                              entryPrice: t.entryPrice,
+                              currentPrice: liveMarketPrice,
+                              openTime: t.openTime,
+                              expiryTime: t.expiryTime,
+                              nowMs: utcNowMs,
+                              volatility: pairObj.volatility,
+                              priceStep: pairObj.priceStep,
+                              decimals: pairObj.decimals,
+                              windowMs: earlyCloseWindowMs,
+                            })
+                          : null;
+
+                        const realizedProfit = t.profit ?? 0;
                         const isWinning =
                           t.status === 'won' ||
+                          (isEarlyClosed && realizedProfit > 0) ||
                           (isOpen &&
                             ((t.direction === 'buy' && refPrice > t.entryPrice) ||
                               (t.direction === 'sell' && refPrice < t.entryPrice)));
                         const isDraw =
-                          t.status === 'won' || t.status === 'lost'
-                            ? t.profit === 0
+                          t.status === 'won' || t.status === 'lost' || isEarlyClosed
+                            ? realizedProfit === 0
                             : refPrice === t.entryPrice;
 
+                        const earlyCashout = isEarlyClosed
+                          ? (t.earlyCloseAmount ??
+                              Math.max(0, Number((t.amount + realizedProfit).toFixed(2))))
+                          : 0;
                         const totalReturn = (t.amount * (1 + t.payoutRate / 100)).toFixed(2);
-                        const resultLabel =
-                          t.status === 'won'
-                            ? `+${totalReturn} ${currencySymbol}`
-                            : t.status === 'lost'
-                            ? t.profit === 0
-                              ? `${t.amount.toFixed(2)} ${currencySymbol}`
-                              : `0.00 ${currencySymbol}`
-                            : isWinning
-                            ? `+${totalReturn} ${currencySymbol}`
-                            : isDraw
+                        const resultLabel = isEarlyClosed
+                          ? `${earlyCashout.toFixed(2)} ${currencySymbol}`
+                          : t.status === 'won'
+                          ? `+${totalReturn} ${currencySymbol}`
+                          : t.status === 'lost'
+                          ? realizedProfit === 0
                             ? `${t.amount.toFixed(2)} ${currencySymbol}`
-                            : `0.00 ${currencySymbol}`;
+                            : `0.00 ${currencySymbol}`
+                          : isWinning
+                          ? `+${totalReturn} ${currencySymbol}`
+                          : isDraw
+                          ? `${t.amount.toFixed(2)} ${currencySymbol}`
+                          : `0.00 ${currencySymbol}`;
 
                         const durationSec = Math.max(
                           1,
@@ -1016,11 +1092,23 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                         const remMs = Math.max(0, t.expiryTime - utcNowMs);
                         const rightTimerText = isOpen
                           ? formatCountdown(remMs)
+                          : isEarlyClosed
+                          ? 'Early Closed'
                           : t.status === 'pending'
                           ? formatTzHm(t.expiryTime, tzOffsetMin)
                           : formatHmsDuration(durationSec);
 
                         const isExpanded = Boolean(expandedTradeIds[t.id]);
+                        const isLossTone =
+                          !isEarlyClosed &&
+                          (t.status === 'lost'
+                            ? realizedProfit !== 0
+                            : isOpen && !isWinning && !isDraw);
+                        const isWinTone =
+                          t.status === 'won' ||
+                          isEarlyClosed ||
+                          isDraw ||
+                          (isOpen && isWinning);
 
                         return (
                           <div key={t.id} className="px-[11.5px] py-[10px] hover:bg-[#31374A]/60 transition-colors">
@@ -1054,7 +1142,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                   </span>
                                 </div>
 
-                                <span className="ml-auto text-[12px] font-normal tabular-nums shrink-0 leading-[16px] text-white">
+                                <span className="ml-auto text-[12px] font-[350] font-['Roboto',Arial,Helvetica,sans-serif] tabular-nums shrink-0 leading-[16px] text-white">
                                   {rightTimerText}
                                 </span>
                               </div>
@@ -1064,7 +1152,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                 <div className="flex items-center gap-[6px]">
                                   <span
                                     className={`w-[14px] h-[14px] rounded-full flex items-center justify-center shrink-0 ${
-                                      t.direction === 'buy' ? 'bg-[#0FAF59]/20 text-[#0FAF59]' : 'bg-[#EC5543]/20 text-[#EC5543]'
+                                      t.direction === 'buy' ? 'bg-[#0FAF59]/20 text-[#0FAF59]' : 'bg-[#FF6251]/20 text-[#FF6251]'
                                     }`}
                                   >
                                     {t.direction === 'buy' ? (
@@ -1075,7 +1163,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                   </span>
                                   <span
                                     className={`text-[12px] font-medium tabular-nums leading-[14px] ${
-                                      t.direction === 'buy' ? 'text-[#0FAF59]' : 'text-[#EC5543]'
+                                      t.direction === 'buy' ? 'text-[#0FAF59]' : 'text-[#FF6251]'
                                     }`}
                                   >
                                     {t.amount} {currencySymbol}
@@ -1086,9 +1174,9 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                   className={`ml-auto text-[12px] font-medium tabular-nums leading-[14px] ${
                                     settings.hideTradeResults
                                       ? 'text-[#9EA6BE]'
-                                      : t.status === 'lost' || (!isWinning && !isDraw && isOpen)
-                                      ? 'text-[#EC5543]'
-                                      : isWinning
+                                      : isLossTone
+                                      ? 'text-[#FF6251]'
+                                      : isWinTone
                                       ? 'text-[#0FAF59]'
                                       : 'text-[#9EA6BE]'
                                   }`}
@@ -1098,8 +1186,26 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                               </div>
                             </button>
 
-                            {/* Expanded Line Chart + Full Trade Metadata (matching screenshot) */}
-                            {isExpanded && (
+                            {showEarlySellBtn && earlyEstimate && earlyEstimate.cashoutAmount > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRequestEarlySell?.(t);
+                                }}
+                                className="mt-[8px] w-full h-[30px] px-[10px] rounded-[4px] bg-[#026FD3] hover:bg-[#0D7DE3] active:bg-[#0261B8] text-white flex items-center justify-between transition-colors cursor-pointer"
+                              >
+                                <span className="text-[10.06px] font-bold tracking-[0.01em] uppercase leading-none">
+                                  SELL TRADE
+                                </span>
+                                <span className="text-[11.5px] font-semibold tabular-nums leading-none">
+                                  {earlyEstimate.cashoutAmount.toFixed(2)} {currencySymbol}
+                                </span>
+                              </button>
+                            )}
+
+                            {/* Expanded Line Chart + Full Trade Metadata (smooth bounce-free vertical slide) */}
+                            <SmoothCollapse isOpen={isExpanded} durationMs={280}>
                               <div className="pt-1">
                                 <TradeMiniLineChart
                                   trade={t}
@@ -1108,6 +1214,15 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                 />
 
                                 <div className="space-y-1.5 text-[10.5px] leading-snug tabular-nums">
+                                  {isEarlyClosed && (
+                                    <div>
+                                      <div className="text-[#7D859F] text-[10px]">Status:</div>
+                                      <div className="text-[#0FAF59] font-semibold">
+                                        Early Closed ({earlyCashout.toFixed(2)} {currencySymbol})
+                                      </div>
+                                    </div>
+                                  )}
+
                                   <div>
                                     <div className="text-[#7D859F] text-[10px]">ID:</div>
                                     <div className="text-[#E6EAF5] font-medium break-all leading-tight">
@@ -1148,7 +1263,10 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                   <div>
                                     <div className="text-[#7D859F] text-[10px]">Close Time:</div>
                                     <div className="text-[#E6EAF5] font-medium font-mono-num">
-                                      {formatTzFullTimestamp(t.expiryTime, tzOffsetMin)}
+                                      {formatTzFullTimestamp(
+                                        isEarlyClosed ? (t.closedAtMs ?? t.expiryTime) : t.expiryTime,
+                                        tzOffsetMin
+                                      )}
                                     </div>
                                   </div>
 
@@ -1160,7 +1278,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                                   </div>
                                 </div>
                               </div>
-                            )}
+                            </SmoothCollapse>
                           </div>
                         );
                       })}

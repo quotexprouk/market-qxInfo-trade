@@ -40,6 +40,23 @@ import {
   formatTzHm,
   getTzLabel,
 } from '../context/SettingsContext';
+import {
+  TradeMarkerAnimationState,
+  computeTradeMarkerLayouts,
+  easeOutBack,
+  easeOutCubic,
+} from '../utils/tradeMarkerLayout';
+import {
+  TradeOpenedNotificationItem,
+  TradeOpenedNotificationStack,
+} from './TradeOpenedNotification';
+import { EarlyCloseExecutionResult, EarlySellModal } from './EarlySellModal';
+import {
+  DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  EARLY_CLOSE_DECAY_PER_SEC,
+  EARLY_CLOSE_START_RATIO,
+  getEarlyCloseEligibility,
+} from '../utils/earlyClose';
 
 interface CandlestickChartProps {
   accountMode: AccountMode;
@@ -87,6 +104,8 @@ interface CandlestickChartProps {
   candleSignals?: CandleSignal[];
   hoveredTradeDirection?: 'buy' | 'sell' | null;
   tradeErrorToast?: { id: string; message: string } | null;
+  earlyCloseWindowMs?: number;
+  onEarlyCloseComplete?: (result: EarlyCloseExecutionResult) => void;
 }
 
 const MONTH_SHORT = [
@@ -224,6 +243,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   candleSignals = [],
   hoveredTradeDirection = null,
   tradeErrorToast = null,
+  earlyCloseWindowMs = DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  onEarlyCloseComplete,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -260,19 +281,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const wasHiddenRightRef = useRef(false);
   const [chipsCollapsed, setChipsCollapsed] = useState(false);
 
-  const [openedToasts, setOpenedToasts] = useState<
-    Array<{
-      id: string;
-      priceText: string;
-      symbol: string;
-      phase: 'entering' | 'exiting';
-    }>
-  >([]);
+  const [openedToasts, setOpenedToasts] = useState<TradeOpenedNotificationItem[]>([]);
   const [errorToast, setErrorToast] = useState<{
     id: string;
     message: string;
     phase: 'entering' | 'exiting';
   } | null>(null);
+  const markerAnimMapRef = useRef<Map<string, TradeMarkerAnimationState>>(new Map());
+  const markerAnimSeededForRef = useRef<string>('');
   const seenOpenIdsRef = useRef<Set<string> | null>(null);
   const openedToastTimersRef = useRef<Map<string, { fadeId: number; removeId: number }>>(
     new Map()
@@ -376,12 +392,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     }
 
     const orderedNew = [...newlyOpened].reverse();
-    const newToasts = orderedNew.map((tr) => {
+    const newToasts: TradeOpenedNotificationItem[] = orderedNew.map((tr) => {
       const trPair = allPairs.find((x) => x.id === tr.pairId) ?? pair;
       return {
         id: tr.id,
-        priceText: tr.entryPrice.toFixed(trPair.decimals),
-        symbol: tr.symbol,
+        executionPrice: tr.entryPrice.toFixed(trPair.decimals),
+        assetPair: tr.symbol,
         phase: 'entering' as const,
       };
     });
@@ -391,8 +407,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
     setOpenedToasts((prev) => {
       const combined = [...prev, ...newToasts];
-      if (combined.length > 8) {
-        const trimmed = combined.slice(0, combined.length - 8);
+      if (combined.length > 3) {
+        const trimmed = combined.slice(0, combined.length - 3);
         for (const old of trimmed) {
           const t = openedToastTimersRef.current.get(old.id);
           if (t) {
@@ -401,7 +417,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             openedToastTimersRef.current.delete(old.id);
           }
         }
-        return combined.slice(-8);
+        return combined.slice(-3);
       }
       return combined;
     });
@@ -576,6 +592,50 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const resultCloseHitboxesRef = useRef<
     Array<{ tradeId: string; x: number; y: number; w: number; h: number }>
   >([]);
+  const tradeMarkerHitboxesRef = useRef<
+    Array<{
+      trade: TradeOrder;
+      cx: number;
+      cy: number;
+      hitR: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }>
+  >([]);
+  const [selectedEarlySell, setSelectedEarlySell] = useState<{
+    tradeId: string;
+    x: number;
+    y: number;
+    containerWidth: number;
+    containerHeight: number;
+  } | null>(null);
+  const selectedEarlySellRef = useRef<{
+    tradeId: string;
+    x: number;
+    y: number;
+    lastSyncMs: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setSelectedEarlySell(null);
+    selectedEarlySellRef.current = null;
+  }, [pair.id, accountMode]);
+
+  useEffect(() => {
+    if (!selectedEarlySell) {
+      selectedEarlySellRef.current = null;
+      return;
+    }
+    const stillOpen = activeTrades.some(
+      (tr) => tr.id === selectedEarlySell.tradeId && tr.status === 'open'
+    );
+    if (!stillOpen) {
+      setSelectedEarlySell(null);
+      selectedEarlySellRef.current = null;
+    }
+  }, [activeTrades, selectedEarlySell]);
 
   const prevResultAccountModeRef = useRef<AccountMode>(accountMode);
 
@@ -867,6 +927,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     vipIndicatorConfig,
     candleSignals,
     hoveredTradeDirection,
+    earlyCloseWindowMs,
     settings,
     t,
   });
@@ -891,6 +952,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     vipIndicatorConfig,
     candleSignals,
     hoveredTradeDirection,
+    earlyCloseWindowMs,
     settings,
     t,
   };
@@ -987,22 +1049,29 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         visMaxP = live.high;
       }
 
-      // 3. Always preserve exact top & bottom breathing gaps (even at max zoom-in or during any pan/move)
+      // 3. Preserve comfortable breathing gaps at default/zoom-out while opening up vertical range
+      //    smoothly as the user zooms in so candles can grow tall up & down simultaneously with width.
+      const zoomFrac = Math.max(
+        0,
+        Math.min(1, (cam.targetPitch - minPitch) / Math.max(0.01, maxPitch - minPitch))
+      );
+      const yExpand = Math.max(0, Math.min(1, (zoomFrac - 0.12) / 0.88));
       const timeBandPx = oscH > 20 ? 0 : 26;
       const plotH = Math.max(100, mainH - timeBandPx);
-      const topPadPx =
+      const baseTopPadPx =
         safeW < 768
           ? Math.max(66, Math.min(96, Math.round(plotH * 0.16)))
           : Math.max(132, Math.min(182, Math.round(plotH * 0.23)));
-      const bottomPadPx =
+      const baseBottomPadPx =
         oscH > 20
           ? 28
           : safeW < 768
           ? Math.max(52, Math.min(72, Math.round(plotH * 0.11)))
           : Math.max(72, Math.min(104, Math.round(plotH * 0.135)));
-      const usableFrac = Math.max(0.38, (plotH - topPadPx - bottomPadPx) / plotH);
-      const topFrac = topPadPx / plotH;
-      const bottomFrac = bottomPadPx / plotH;
+      const minZoomTopPad = safeW < 768 ? 16 : 24;
+      const minZoomBottomPad = oscH > 20 ? 14 : safeW < 768 ? 14 : 18;
+      const topPadPx = baseTopPadPx + (minZoomTopPad - baseTopPadPx) * yExpand;
+      const bottomPadPx = baseBottomPadPx + (minZoomBottomPad - baseBottomPadPx) * yExpand;
 
       const visSpan = Math.max(p.priceStep * 2, visMaxP - visMinP);
       const isManualY = Boolean(options?.isScaleY || manualPriceAxisRef.current);
@@ -1014,7 +1083,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const effTopFrac = effTopPadPx / plotH;
       const effBottomFrac = effBottomPadPx / plotH;
 
-      const minAllowedRange = Math.max(p.priceStep * 6, visSpan / effUsableFrac);
+      const zoomStretchScale = isManualY ? 1 : 1 - yExpand * 0.28;
+      const minAllowedRange = Math.max(
+        p.priceStep * 4,
+        (visSpan / effUsableFrac) * zoomStretchScale
+      );
       const maxAllowedRange = isManualY
         ? Math.max(minAllowedRange * 1.5, visSpan / 0.08)
         : Math.max(minAllowedRange * 1.15, visSpan / 0.10);
@@ -1103,7 +1176,15 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     }
     if (found > 0 && minP < Infinity && maxP > -Infinity) {
       const visSpan = Math.max(p.priceStep * 2, maxP - minP);
-      cam.targetPriceRange = Math.max(p.priceStep * 6, visSpan * 1.56);
+      const maxPitch = getMaxChartPitch(safeW);
+      const minPitch = getMinChartPitch(safeW, all.length);
+      const zoomFrac = Math.max(
+        0,
+        Math.min(1, (cam.targetPitch - minPitch) / Math.max(0.01, maxPitch - minPitch))
+      );
+      const yExpand = Math.max(0, Math.min(1, (zoomFrac - 0.12) / 0.88));
+      const vFitMult = 1.66 - yExpand * 0.78;
+      cam.targetPriceRange = Math.max(p.priceStep * 4, visSpan * vFitMult);
       cam.targetCenterPrice = (minP + maxP) / 2;
     }
   }, []);
@@ -1223,9 +1304,15 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       // Temporarily clamp X before computing visible Y bounds
       clampCameraTargets(width, totalHeight);
 
-      // Keep natural full-wave vertical structure between top & bottom safe gaps as chart squeezes
-      // (unless the user explicitly adjusted the dedicated right-side price axis)
+      // Scale vertical height together with horizontal zoom so zooming in stretches candles
+      // taller both upward and downward while widening left and right simultaneously.
       if (!manualPriceAxisRef.current) {
+        const zoomFrac = Math.max(
+          0,
+          Math.min(1, (nextPitch - minPitch) / Math.max(0.01, maxPitch - minPitch))
+        );
+        const yExpand = Math.max(0, Math.min(1, (zoomFrac - 0.12) / 0.88));
+        const vFitMult = 1.66 - yExpand * 0.78;
         const pxPerMs = cam.targetPitch / iv;
         const leftEdgeTimeMs = cam.targetRightTimeMs - width / pxPerMs;
         let minP = Infinity;
@@ -1241,13 +1328,13 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         }
         if (found >= 2 && minP < Infinity && maxP > -Infinity) {
           const visSpan = Math.max(p.priceStep * 2, maxP - minP);
-          const fitSpan = Math.max(p.priceStep * 6, visSpan * 1.56);
+          const fitSpan = Math.max(p.priceStep * 4, visSpan * vFitMult);
           const fitCenter = (minP + maxP) / 2;
           cam.targetPriceRange = fitSpan;
-          cam.targetCenterPrice = cam.targetCenterPrice * 0.6 + fitCenter * 0.4;
+          cam.targetCenterPrice = cam.targetCenterPrice * 0.45 + fitCenter * 0.55;
         } else {
           const scaleRatio = oldPitch / cam.targetPitch;
-          const minSpan = p.priceStep * 6;
+          const minSpan = p.priceStep * 4;
           const maxSpan = p.priceStep * 200;
           cam.targetPriceRange = Math.max(minSpan, Math.min(maxSpan, cam.targetPriceRange * scaleRatio));
         }
@@ -1616,14 +1703,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         }
       }
 
-      // Vertical grid spacing matching reference (~100px / 2-min intervals on 390px mobile)
+      // Vertical grid spacing aligned cleanly to candle timestamps; smoothly scales on zoom in/out
       const minTimeGapPx = isNarrowMobile
-        ? Math.max(82, Math.min(108, width * 0.24))
-        : Math.max(60, Math.min(82, width * 0.068));
+        ? Math.max(78, Math.min(104, width * 0.23))
+        : Math.max(58, Math.min(82, width * 0.068));
       const minStepCandles = Math.ceil(minTimeGapPx / cam.pitch);
-      const niceCandleMultiples = isNarrowMobile
-        ? [2, 4, 8, 16, 32, 64]
-        : [1, 2, 4, 5, 10, 15, 30, 60];
+      const niceCandleMultiples = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
       let timeGridMultiple = niceCandleMultiples[niceCandleMultiples.length - 1];
       for (const m of niceCandleMultiples) {
         if (m >= minStepCandles) {
@@ -1637,8 +1722,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const firstGridTime = Math.floor(leftTimeMs / timeGridMs) * timeGridMs;
       const firstGridPrice = Math.floor(bottomPrice / priceGridStep) * priceGridStep;
 
-      // 2. Grid lines — locked to chart coordinate system with device-pixel snapping (no drag jitter)
-      // At default gridOpacity=8, dark theme uses exact #353A4D (RGB 53, 58, 77).
+      // 2. Grid lines — locked to candle coordinates strictly BEHIND all candles with pixel snapping
       if (cfg.gridOpacity > 0) {
         const isHiDpi = dpr >= 2;
         ctx.lineWidth = isHiDpi ? 0.5 : 1;
@@ -1650,14 +1734,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           const lightAlpha = Math.min(0.45, (isHiDpi ? 0.12 : 0.08) * lightScale);
           ctx.strokeStyle = `rgba(28, 31, 45, ${lightAlpha.toFixed(4)})`;
         } else if (cfg.gridOpacity <= 8) {
-          const alpha = (isHiDpi ? 1 : 0.85) * (cfg.gridOpacity / 8);
-          ctx.strokeStyle = `rgba(53, 58, 77, ${alpha.toFixed(4)})`;
+          const alpha = (isHiDpi ? 0.56 : 0.48) * (cfg.gridOpacity / 8);
+          ctx.strokeStyle = `rgba(66, 74, 98, ${alpha.toFixed(4)})`;
         } else {
-          // Gently brighten above #353A4D (53, 58, 77) toward #8E98B8 if user increases slider > 8
+          // Gently brighten above #424A62 toward #8E98B8 if user increases slider > 8
           const tBoost = Math.min(1, (cfg.gridOpacity - 8) / 92);
-          const gr = Math.round(53 + (142 - 53) * tBoost);
-          const gg = Math.round(58 + (152 - 58) * tBoost);
-          const gb = Math.round(77 + (184 - 77) * tBoost);
+          const gr = Math.round(66 + (142 - 66) * tBoost);
+          const gg = Math.round(74 + (152 - 74) * tBoost);
+          const gb = Math.round(98 + (184 - 98) * tBoost);
           ctx.strokeStyle = `rgb(${gr}, ${gg}, ${gb})`;
         }
         const snapGrid = (v: number) =>
@@ -1773,23 +1857,25 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
       ctx.save();
       ctx.strokeStyle = isLightTheme
-        ? 'rgba(28, 31, 45, 0.20)'
-        : 'rgba(220, 226, 240, 0.29)';
+        ? 'rgba(28, 31, 45, 0.39)'
+        : 'rgba(255, 255, 255, 0.58)';
       ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
+      ctx.setLineDash([3.4, 3.4]);
       const liveLineX = Math.round(liveX) + 0.5;
       if (style !== 'area') {
         const liveTopY = Math.min(
           priceToY(live.high),
           priceToY(live.low),
           priceToY(live.open),
-          priceToY(live.close)
+          priceToY(live.close),
+          exactCloseY
         );
         const liveBotY = Math.max(
           priceToY(live.high),
           priceToY(live.low),
           priceToY(live.open),
-          priceToY(live.close)
+          priceToY(live.close),
+          exactCloseY
         );
         ctx.beginPath();
         if (liveTopY > 0) {
@@ -1823,8 +1909,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
       ctx.save();
       ctx.strokeStyle = isLightTheme
-        ? 'rgba(28, 31, 45, 0.55)'
-        : 'rgba(255, 255, 255, 0.72)';
+        ? 'rgba(28, 31, 45, 0.63)'
+        : 'rgba(255, 255, 255, 0.83)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -1911,16 +1997,28 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             ctx.lineTo(cx + candleWidth * 0.45, yClose);
             ctx.stroke();
           } else {
+            const topY = Math.min(yOpen, yClose);
+            const bodyH = Math.max(1, Math.abs(yClose - yOpen));
+            const leftX = cx - candleWidth / 2;
+            const useRefBull = isBull && color.toUpperCase() === '#0FAF59';
+            const useRefBear = !isBull && color.toUpperCase() === '#DB4635';
+            const innerFill = useRefBull ? '#11A155' : useRefBear ? '#C84235' : color;
+
+            const addDepth = !cfg.performanceMode && !isLightTheme && candleWidth >= 4;
+            if (addDepth) {
+              ctx.save();
+              ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
+              ctx.shadowBlur = 7;
+              ctx.shadowOffsetX = 0;
+              ctx.shadowOffsetY = 2;
+            }
+
             ctx.strokeStyle = color;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(Math.round(cx) + 0.5, yHigh);
             ctx.lineTo(Math.round(cx) + 0.5, yLow);
             ctx.stroke();
-
-            const topY = Math.min(yOpen, yClose);
-            const bodyH = Math.max(1, Math.abs(yClose - yOpen));
-            const leftX = cx - candleWidth / 2;
 
             if (style === 'hollow' && isBull) {
               ctx.fillStyle = chartBgHex;
@@ -1929,8 +2027,22 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
               ctx.lineWidth = 1.5;
               ctx.strokeRect(leftX, topY, candleWidth, bodyH);
             } else {
-              ctx.fillStyle = color;
+              ctx.fillStyle = innerFill;
               ctx.fillRect(leftX, topY, candleWidth, bodyH);
+              if (addDepth) {
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+                ctx.shadowOffsetY = 0;
+              }
+              if ((useRefBull || useRefBear) && candleWidth >= 4 && bodyH >= 2) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1;
+                ctx.strokeRect(leftX + 0.5, topY + 0.5, Math.max(0.5, candleWidth - 1), Math.max(0.5, bodyH - 1));
+              }
+            }
+
+            if (addDepth) {
+              ctx.restore();
             }
           }
         }
@@ -2102,234 +2214,345 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         );
       }
 
-      // 6. Beginning / End of trade top labels (reduced opacity by 30% for smoother look)
+      // 6. Beginning / End of trade top labels (+15% larger, vertically locked to pair info row, horizontal-only movement)
       const isDesktopChart = typeof window !== 'undefined' ? window.innerWidth >= 768 : width >= 700;
-      const showFullTradeLabels = isDesktopChart || width >= 330;
       ctx.save();
-      ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
       const begLabelText = trText('beginningOfTrade');
       const endLabelText = trText('endOfTrade');
-      const begLabelW = ctx.measureText(begLabelText).width;
-      const endLabelW = ctx.measureText(endLabelText).width;
-      // On mobile, avoid colliding with the top-left clock + info icon (~148px wide)
-      const mobileClockSafeRight = 152;
-      const mobileBegCollidesClock = !isDesktopChart && liveX - 8 - begLabelW < mobileClockSafeRight;
-      const tradeLabelY = isDesktopChart ? 72 : mobileBegCollidesClock ? 50 : 24;
-      const showBegText = showFullTradeLabels && (isDesktopChart || liveX - 8 - begLabelW >= 58);
-      const showEndText = showFullTradeLabels && (isDesktopChart || expiryX + 9 + endLabelW <= width - 54);
+      const tradeLabelY = isDesktopChart ? 98 : 25;
       ctx.globalAlpha = 0.62;
-      if (showBegText) {
-        ctx.fillStyle = isLightTheme ? '#5A647E' : '#7A839E';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(begLabelText, liveX - 8, tradeLabelY);
-      }
+      ctx.fillStyle = isLightTheme ? '#5A647E' : '#7A839E';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(begLabelText, liveX - 9, tradeLabelY);
+
       ctx.beginPath();
-      ctx.moveTo(liveX - 5, tradeLabelY - 3);
+      ctx.moveTo(liveX - 6, tradeLabelY - 3.5);
       ctx.lineTo(liveX - 1, tradeLabelY);
-      ctx.lineTo(liveX - 5, tradeLabelY + 3);
+      ctx.lineTo(liveX - 6, tradeLabelY + 3.5);
       ctx.closePath();
       ctx.fillStyle = isLightTheme ? '#677391' : '#7E87A3';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.moveTo(expiryX + 5, tradeLabelY - 3);
+      ctx.moveTo(expiryX + 6, tradeLabelY - 3.5);
       ctx.lineTo(expiryX + 1, tradeLabelY);
-      ctx.lineTo(expiryX + 5, tradeLabelY + 3);
+      ctx.lineTo(expiryX + 6, tradeLabelY + 3.5);
       ctx.closePath();
       ctx.fillStyle = isLightTheme ? '#677391' : '#7E87A3';
       ctx.fill();
 
-      if (showEndText) {
-        ctx.fillStyle = isLightTheme ? '#5A647E' : '#858FA9';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(endLabelText, expiryX + 9, tradeLabelY);
+      ctx.fillStyle = isLightTheme ? '#5A647E' : '#858FA9';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(endLabelText, expiryX + 10, tradeLabelY);
 
-        if (hasOpenPairTrade) {
-          const remainingTradeSec = Math.max(0, Math.ceil((effectiveExpiryMs - liveNowMs) / 1000));
-          ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
-          ctx.fillStyle = isLightTheme ? '#3E4760' : '#9BA4BF';
-          ctx.fillText(formatMmSs(remainingTradeSec), expiryX + 9, tradeLabelY + 13);
-        }
+      if (hasOpenPairTrade) {
+        const remainingTradeSec = Math.max(0, Math.ceil((effectiveExpiryMs - liveNowMs) / 1000));
+        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+        ctx.fillStyle = isLightTheme ? '#3E4760' : '#9BA4BF';
+        ctx.fillText(formatMmSs(remainingTradeSec), expiryX + 10, tradeLabelY + 15);
       }
       ctx.restore();
 
-      // 8. Active Open Trades — Short Order Icon (Dot 1 + Dot 2 + side-by-side arrow icons) or 40%-Compact Capsule Pill
+      // 8. Active Open Trades — Coordinate-Locked Dynamic Markers, Deduplicated Horizontal Price Lines & Smooth Animations
+      const animSeedKey = `${p.id}:${accMode}`;
+      const isAnimSeeded = markerAnimSeededForRef.current === animSeedKey;
+      const activeModePairTrades = trades.filter(
+        (tr) =>
+          tr.pairId === p.id &&
+          tr.status === 'open' &&
+          (tr.accountMode ?? accMode) === accMode
+      );
+
+      // Normal size (1.0) at default zoom or zoomed IN; smoothly shrink on zoom-out with a readable floor.
+      const refMarkerPitch = Math.max(14, getScreenshotPitch(width));
+      const rawZoomRatio = cam.pitch / refMarkerPitch;
+      const markerZoomScale =
+        rawZoomRatio >= 1
+          ? 1
+          : Math.max(0.58, Math.min(1, 0.58 + 0.42 * Math.pow(rawZoomRatio, 0.85)));
+
+      const activeMarkerHitboxes: Array<{
+        trade: TradeOrder;
+        cx: number;
+        cy: number;
+        hitR: number;
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+      }> = [];
       const isShortMode = Boolean(cfg.shortOrderLabel);
       if (isShortMode) {
-        const iconR = 5.25;
-        const dotR = 2.4;
-        const dotStrokeW = 1.4;
-        const iconStep = iconR * 2 + 2.2;
-
-        const visibleShortTrades = trades
-          .filter((tr) => tr.pairId === p.id && tr.status === 'open')
-          .map((tr) => ({ tr, ty: priceToY(tr.entryPrice) }))
-          .filter(({ ty }) => ty >= -30 && ty <= mainHeight + 30)
-          .sort((a, b) => b.tr.openTime - a.tr.openTime || b.tr.id.localeCompare(a.tr.id));
-
-        const placedShortIcons: Array<{ x: number; y: number }> = [];
-        const shortLayouts = visibleShortTrades.map(({ tr, ty }) => {
-          const candleOpenMs = Math.floor(tr.openTime / ivMs) * ivMs;
-          const tx = timeToX(candleOpenMs);
-          const dot2X = timeToX(candleOpenMs + ivMs);
-          const lineEndX = Math.max(dot2X, width);
-          const isBuy = tr.direction === 'buy';
-          const trColor = isBuy ? '#0FAF59' : '#EC5543';
-          const trFadeColor = isBuy ? 'rgba(15, 175, 89, 0.21)' : 'rgba(236, 85, 67, 0.21)';
-
-          let arrowX = tx - dotR - 1.6 - iconR;
-          while (
-            placedShortIcons.some(
-              (pt) => Math.abs(arrowX - pt.x) < iconStep && Math.abs(ty - pt.y) < iconR * 2 + 1.5
-            )
-          ) {
-            arrowX -= iconStep;
-          }
-          placedShortIcons.push({ x: arrowX, y: ty });
-
-          return { tr, ty, tx, dot2X, lineEndX, isBuy, trColor, trFadeColor, arrowX };
+        const layout = computeTradeMarkerLayouts({
+          trades: activeModePairTrades,
+          pairId: p.id,
+          decimals: p.decimals,
+          intervalMs: ivMs,
+          width,
+          mainHeight,
+          timeToX,
+          priceToY,
+          animMap: markerAnimMapRef.current,
+          seededFlag: isAnimSeeded,
+          nowPerf,
+          dt,
+          leftSafePadding: isNarrowMobile ? 8 : 12,
+          markerScale: markerZoomScale,
         });
+        if (!isAnimSeeded) {
+          markerAnimSeededForRef.current = animSeedKey;
+        }
 
-        // Pass 1: horizontal faint stubs, continuation rays, and solid bridges (oldest -> newest)
+        const snapLineY = (y: number) =>
+          dpr >= 2 ? (Math.round(y * dpr) + 0.5) / dpr : Math.round(y) + 0.5;
+
+        // Pass 1: Deduplicated horizontal price lines (one crisp line per execution price + direction)
         ctx.save();
-        for (let i = shortLayouts.length - 1; i >= 0; i--) {
-          const { ty, tx, dot2X, lineEndX, trColor, trFadeColor, arrowX } = shortLayouts[i];
-          ctx.strokeStyle = trFadeColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          const leftStubStart = Math.max(0, Math.min(tx, arrowX - iconR - 3));
-          if (tx > leftStubStart) {
-            ctx.moveTo(leftStubStart, ty);
-            ctx.lineTo(Math.max(0, tx), ty);
-          }
-          if (lineEndX > dot2X) {
-            ctx.moveTo(Math.max(0, dot2X), ty);
-            ctx.lineTo(lineEndX, ty);
-          }
-          ctx.stroke();
+        for (let i = 0; i < layout.priceLines.length; i++) {
+          const pl = layout.priceLines[i];
+          const py = snapLineY(pl.ty);
+          const sweep = easeOutCubic(pl.lineProgress);
 
-          ctx.strokeStyle = trColor;
-          ctx.lineWidth = 1.5;
+          // Faint left stub spanning the fanned marker badges back to Dot 1
+          if (pl.minTx > pl.leftmostX) {
+            ctx.strokeStyle = pl.stubColor;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(Math.max(0, pl.leftmostX), py);
+            ctx.lineTo(Math.max(0, pl.minTx), py);
+            ctx.stroke();
+          }
+
+          // Smooth right-side continuation ray extending across the chart from Dot 2
+          if (pl.lineEndX > pl.maxDot2X) {
+            const rayStart = Math.max(0, pl.maxDot2X);
+            const rayEnd = rayStart + (pl.lineEndX - rayStart) * sweep;
+            ctx.strokeStyle = pl.fadeColor;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(rayStart, py);
+            ctx.lineTo(rayEnd, py);
+            ctx.stroke();
+          }
+        }
+
+        // Solid crisp bridge segments per active candle (Dot 1 -> Dot 2)
+        const drawnBridges = new Set<string>();
+        for (let i = layout.markers.length - 1; i >= 0; i--) {
+          const m = layout.markers[i];
+          const bKey = `${m.candleKey}:${m.priceKey}:${m.isBuy ? 'B' : 'S'}`;
+          if (drawnBridges.has(bKey)) continue;
+          drawnBridges.add(bKey);
+          const py = snapLineY(m.ty);
+          const bridgeStart = Math.max(0, m.tx);
+          const bridgeFullEnd = Math.max(0, m.dot2X);
+          if (bridgeFullEnd > bridgeStart) {
+            const bridgeEnd = bridgeStart + (bridgeFullEnd - bridgeStart) * easeOutCubic(m.lineProgress);
+            ctx.strokeStyle = m.color;
+            ctx.lineWidth = 1.6 * Math.max(0.75, markerZoomScale);
+            ctx.beginPath();
+            ctx.moveTo(bridgeStart, py);
+            ctx.lineTo(bridgeEnd, py);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Pass 2: Deduplicated Dot 1 (entry candle) & Dot 2 (next candle boundary) — white core + colored ring
+        ctx.save();
+        for (let i = 0; i < layout.dots.length; i++) {
+          const d = layout.dots[i];
+          if (d.x < -8 || d.x > width + 8) continue;
+          const dotScale =
+            d.spawnProgress < 1
+              ? Math.max(0.25, 0.35 + 0.65 * easeOutBack(d.spawnProgress))
+              : 1;
+          const r = layout.dotR * dotScale;
+
+          if (d.isDot2 && !cfg.performanceMode) {
+            const pulse = 0.5 + 0.5 * Math.sin(tSec * 4.2);
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, r + (1.8 + pulse * 1.4) * markerZoomScale, 0, Math.PI * 2);
+            ctx.fillStyle = d.color;
+            ctx.globalAlpha = 0.14 + pulse * 0.08;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+
           ctx.beginPath();
-          ctx.moveTo(Math.max(0, tx), ty);
-          ctx.lineTo(Math.max(0, dot2X), ty);
+          ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.lineWidth = layout.dotStrokeW;
+          ctx.strokeStyle = d.color;
           ctx.stroke();
         }
         ctx.restore();
 
-        // Pass 2: entry Dot 1 (candle middle) and Dot 2 (next candle opening) — white core + colored ring
+        // Pass 3: Circular Up/Down arrow badges (oldest -> newest so latest trade sits crisply on top)
         ctx.save();
-        for (let i = shortLayouts.length - 1; i >= 0; i--) {
-          const { ty, tx, dot2X, trColor } = shortLayouts[i];
-          for (const dx of [tx, dot2X]) {
-            if (dx >= -6 && dx <= width + 6) {
-              ctx.beginPath();
-              ctx.arc(dx, ty, dotR, 0, Math.PI * 2);
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fill();
-              ctx.lineWidth = dotStrokeW;
-              ctx.strokeStyle = trColor;
-              ctx.stroke();
-            }
+        const baseR = layout.iconR;
+        for (let i = layout.markers.length - 1; i >= 0; i--) {
+          const m = layout.markers[i];
+          if (m.arrowX < -20 || m.arrowX > width + 20) continue;
+
+          // Subtle expanding spawn ripple on newly placed trade
+          if (m.rippleProgress < 1 && !cfg.performanceMode) {
+            const rp = easeOutCubic(m.rippleProgress);
+            const rippleR = baseR + rp * 8.5 * markerZoomScale;
+            ctx.beginPath();
+            ctx.arc(m.arrowX, m.ty, rippleR, 0, Math.PI * 2);
+            ctx.strokeStyle = m.color;
+            ctx.lineWidth = 1.6 * Math.max(0.75, markerZoomScale) * (1 - rp);
+            ctx.globalAlpha = 0.55 * (1 - rp);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
           }
-        }
-        ctx.restore();
 
-        // Pass 3: circular Up/Down arrow badges fanned side-by-side to the left of Dot 1
-        ctx.save();
-        for (let i = shortLayouts.length - 1; i >= 0; i--) {
-          const { ty, isBuy, trColor, arrowX } = shortLayouts[i];
-          if (arrowX < -16 || arrowX > width + 16) continue;
+          const badgeScale =
+            m.spawnProgress < 1
+              ? Math.max(0.3, 0.35 + 0.65 * easeOutBack(m.spawnProgress))
+              : 1;
+          const r = baseR * badgeScale;
+          activeMarkerHitboxes.push({
+            trade: m.order,
+            cx: m.arrowX,
+            cy: m.ty,
+            hitR: Math.max(r, 8),
+            x: m.arrowX - r,
+            y: m.ty - r,
+            w: r * 2,
+            h: r * 2,
+          });
 
-          ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-          ctx.shadowBlur = 4.2;
-          ctx.shadowOffsetY = 1.1;
+          ctx.save();
+          ctx.translate(m.arrowX, m.ty);
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+          ctx.shadowBlur = 4.6 * markerZoomScale;
+          ctx.shadowOffsetY = 1.2 * markerZoomScale;
           ctx.beginPath();
-          ctx.arc(arrowX, ty, iconR, 0, Math.PI * 2);
-          ctx.fillStyle = trColor;
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fillStyle = m.color;
           ctx.fill();
 
           ctx.shadowColor = 'transparent';
           ctx.shadowBlur = 0;
           ctx.shadowOffsetY = 0;
 
-          const arrowStem = 2.45;
-          const arrowWingX = 1.9;
-          const arrowWingY = 0.5;
+          const s = badgeScale * markerZoomScale;
+          const arrowStem = 2.65 * s;
+          const arrowWingX = 2.05 * s;
+          const arrowWingY = 0.45 * s;
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.25;
+          ctx.lineWidth = 1.35 * Math.max(0.7, s);
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.beginPath();
-          if (isBuy) {
-            ctx.moveTo(arrowX, ty + arrowStem);
-            ctx.lineTo(arrowX, ty - arrowStem);
-            ctx.moveTo(arrowX - arrowWingX, ty - arrowWingY);
-            ctx.lineTo(arrowX, ty - arrowStem);
-            ctx.lineTo(arrowX + arrowWingX, ty - arrowWingY);
+          if (m.isBuy) {
+            ctx.moveTo(0, arrowStem);
+            ctx.lineTo(0, -arrowStem);
+            ctx.moveTo(-arrowWingX, -arrowWingY);
+            ctx.lineTo(0, -arrowStem);
+            ctx.lineTo(arrowWingX, -arrowWingY);
           } else {
-            ctx.moveTo(arrowX, ty - arrowStem);
-            ctx.lineTo(arrowX, ty + arrowStem);
-            ctx.moveTo(arrowX - arrowWingX, ty + arrowWingY);
-            ctx.lineTo(arrowX, ty + arrowStem);
-            ctx.lineTo(arrowX + arrowWingX, ty + arrowWingY);
+            ctx.moveTo(0, -arrowStem);
+            ctx.lineTo(0, arrowStem);
+            ctx.moveTo(-arrowWingX, arrowWingY);
+            ctx.lineTo(0, arrowStem);
+            ctx.lineTo(arrowWingX, arrowWingY);
           }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      } else {
+        const pillLayout = computeTradeMarkerLayouts({
+          trades: activeModePairTrades,
+          pairId: p.id,
+          decimals: p.decimals,
+          intervalMs: ivMs,
+          width,
+          mainHeight,
+          timeToX,
+          priceToY,
+          animMap: markerAnimMapRef.current,
+          seededFlag: isAnimSeeded,
+          nowPerf,
+          dt,
+          leftSafePadding: isNarrowMobile ? 8 : 12,
+          hideDot1WhenCovered: false,
+          markerScale: markerZoomScale,
+        });
+        if (!isAnimSeeded) {
+          markerAnimSeededForRef.current = animSeedKey;
+        }
+
+        const snapLineY = (y: number) =>
+          dpr >= 2 ? (Math.round(y * dpr) + 0.5) / dpr : Math.round(y) + 0.5;
+
+        // Pass 1: Deduplicated horizontal price lines & bridges
+        ctx.save();
+        for (const pl of pillLayout.priceLines) {
+          const py = snapLineY(pl.ty);
+          const sweep = easeOutCubic(pl.lineProgress);
+          if (pl.lineEndX > pl.maxDot2X) {
+            const rayStart = Math.max(0, pl.maxDot2X);
+            const rayEnd = rayStart + (pl.lineEndX - rayStart) * sweep;
+            ctx.strokeStyle = pl.fadeColor;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(rayStart, py);
+            ctx.lineTo(rayEnd, py);
+            ctx.stroke();
+          }
+        }
+        const drawnPillBridges = new Set<string>();
+        for (let i = pillLayout.markers.length - 1; i >= 0; i--) {
+          const m = pillLayout.markers[i];
+          const bKey = `${m.candleKey}:${m.priceKey}:${m.isBuy ? 'B' : 'S'}`;
+          if (drawnPillBridges.has(bKey)) continue;
+          drawnPillBridges.add(bKey);
+          const py = snapLineY(m.ty);
+          const bStart = Math.max(0, m.tx);
+          const bFullEnd = Math.max(0, m.dot2X);
+          if (bFullEnd > bStart) {
+            ctx.strokeStyle = m.color;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(bStart, py);
+            ctx.lineTo(bStart + (bFullEnd - bStart) * easeOutCubic(m.lineProgress), py);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Pass 2: Deduplicated Dots
+        ctx.save();
+        for (const d of pillLayout.dots) {
+          if (d.x < -6 || d.x > width + 6) continue;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, 2.4 * markerZoomScale, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.lineWidth = 1.4 * Math.max(0.75, markerZoomScale);
+          ctx.strokeStyle = d.color;
           ctx.stroke();
         }
         ctx.restore();
-      } else for (const tr of trades) {
-        if (tr.pairId !== p.id || tr.status !== 'open') continue;
-        const ty = priceToY(tr.entryPrice);
-        if (ty < -30 || ty > mainHeight + 30) continue;
 
-        const candleOpenMs = Math.floor(tr.openTime / ivMs) * ivMs;
-        const tx = timeToX(candleOpenMs);
-        const nextCandleX = timeToX(candleOpenMs + ivMs);
-        const dot2X = nextCandleX;
-        const lineEndX = Math.max(dot2X, width);
-
-        const isBuy = tr.direction === 'buy';
-        const trColor = isBuy ? '#0FAF59' : '#EC5543';
-        const trFadeColor = isBuy ? 'rgba(15, 175, 89, 0.21)' : 'rgba(236, 85, 67, 0.21)';
-
+        // Pass 3: Compact capsule pills aligned horizontally without overlapping
+        const placedPills: Array<{ x: number; y: number; w: number; h: number }> = [];
         ctx.save();
-        {
-          // Thin continuation line from Dot 2 rightward
-          if (lineEndX > dot2X) {
-            ctx.strokeStyle = trFadeColor;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(Math.max(0, dot2X), ty);
-            ctx.lineTo(lineEndX, ty);
-            ctx.stroke();
-          }
+        for (const m of pillLayout.markers) {
+          const tr = m.order;
+          const ty = m.ty;
+          const tx = m.tx;
+          const trColor = m.color;
+          const isBuy = m.isBuy;
 
-          // Solid bridge between entry Dot 1 (candle middle) and Dot 2 (next candle opening line)
-          ctx.strokeStyle = trColor;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(Math.max(0, tx), ty);
-          ctx.lineTo(Math.max(0, dot2X), ty);
-          ctx.stroke();
-
-          // Dot 1 (Candle Middle) & Dot 2 (Next Candle Opening) — 40% reduced white core + colored ring
-          const dotR = 2.4;
-          const dotStrokeW = 1.4;
-          for (const dx of [tx, dot2X]) {
-            if (dx >= -6 && dx <= width + 6) {
-              ctx.beginPath();
-              ctx.arc(dx, ty, dotR, 0, Math.PI * 2);
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fill();
-              ctx.lineWidth = dotStrokeW;
-              ctx.strokeStyle = trColor;
-              ctx.stroke();
-            }
-          }
-
-          // Existing capsule pill scaled down by 40% (with arrow + amount + live countdown)
           const remSec = Math.max(0, Math.ceil((tr.expiryTime - liveNowMs) / 1000));
           const formattedAmt = Number.isInteger(tr.amount)
             ? tr.amount.toLocaleString('en-US')
@@ -2340,29 +2563,56 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           const amtText = `${formattedAmt} ${curSymbol}`;
           const timerText = formatMmSs(remSec);
 
-          const amtFont = '700 7.5px "Plus Jakarta Sans", sans-serif';
-          const timerFont = '600 6.8px "Plus Jakarta Sans", sans-serif';
+          const ps = Math.max(0.72, markerZoomScale);
+          const amtFont = `700 ${(7.5 * ps).toFixed(2)}px "Plus Jakarta Sans", sans-serif`;
+          const timerFont = `600 ${(6.8 * ps).toFixed(2)}px "Plus Jakarta Sans", sans-serif`;
 
           ctx.font = amtFont;
           const amtW = ctx.measureText(amtText).width;
           ctx.font = timerFont;
           const timerW = ctx.measureText(timerText).width;
 
-          const pillH = 14.5;
-          const iconR = 4.5;
-          const leftPad = 2.8;
-          const rightPad = 5.2;
-          const gapAfterIcon = 3.4;
-          const gapBeforeTimer = 2.8;
-          const dotGap = 4.2;
+          const pillH = 14.5 * ps;
+          const iconR = 4.5 * ps;
+          const leftPad = 2.8 * ps;
+          const rightPad = 5.2 * ps;
+          const gapAfterIcon = 3.4 * ps;
+          const gapBeforeTimer = 2.8 * ps;
+          const dotGap = 4.2 * ps;
           const pillW =
             leftPad + iconR * 2 + gapAfterIcon + amtW + gapBeforeTimer + timerW + rightPad;
-          const pillX = Math.max(6, Math.min(width - pillW - 86, tx - pillW - dotGap));
+          let pillX = Math.max(6, Math.min(width - pillW - 86, tx - pillW - dotGap));
+          let pillGuard = 0;
+          while (
+            pillGuard < 40 &&
+            placedPills.some(
+              (b) =>
+                pillX < b.x + b.w + 3 &&
+                pillX + pillW + 3 > b.x &&
+                Math.abs(ty - b.y) < pillH + 1.5
+            )
+          ) {
+            pillX -= pillW + 3;
+            pillGuard++;
+          }
+          if (pillX < 6) pillX = 6;
+          placedPills.push({ x: pillX, y: ty, w: pillW, h: pillH });
           const pillY = ty - pillH / 2;
+          activeMarkerHitboxes.push({
+            trade: tr,
+            cx: pillX + pillW / 2,
+            cy: ty,
+            hitR: Math.max(pillH / 2, 8),
+            x: pillX,
+            y: pillY,
+            w: pillW,
+            h: pillH,
+          });
 
+          ctx.globalAlpha = m.spawnProgress < 1 ? easeOutCubic(m.spawnProgress) : 1;
           ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-          ctx.shadowBlur = 5;
-          ctx.shadowOffsetY = 1.2;
+          ctx.shadowBlur = 5 * ps;
+          ctx.shadowOffsetY = 1.2 * ps;
           drawRoundedBox(ctx, pillX, pillY, pillW, pillH, pillH / 2);
           ctx.fillStyle = trColor;
           ctx.fill();
@@ -2371,7 +2621,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           ctx.shadowBlur = 0;
           ctx.shadowOffsetY = 0;
 
-          // Translucent white circular arrow badge inside left of pill
           const icx = pillX + leftPad + iconR;
           const icy = ty;
           ctx.beginPath();
@@ -2379,11 +2628,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
           ctx.fill();
 
-          const arrowStem = 2.1;
-          const arrowWingX = 1.6;
-          const arrowWingY = 0.5;
+          const arrowStem = 2.1 * ps;
+          const arrowWingX = 1.6 * ps;
+          const arrowWingY = 0.5 * ps;
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.1;
+          ctx.lineWidth = 1.1 * Math.max(0.8, ps);
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.beginPath();
@@ -2402,7 +2651,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           }
           ctx.stroke();
 
-          // Bold white Amount + Currency
           const amtX = pillX + leftPad + iconR * 2 + gapAfterIcon;
           ctx.font = amtFont;
           ctx.fillStyle = '#FFFFFF';
@@ -2410,12 +2658,32 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           ctx.textBaseline = 'middle';
           ctx.fillText(amtText, amtX, ty + 0.4);
 
-          // Live countdown timer inside pill
           ctx.font = timerFont;
           ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
           ctx.fillText(timerText, amtX + amtW + gapBeforeTimer, ty + 0.4);
         }
         ctx.restore();
+      }
+      tradeMarkerHitboxesRef.current = activeMarkerHitboxes;
+      if (selectedEarlySellRef.current) {
+        const sel = selectedEarlySellRef.current;
+        const matchHb = activeMarkerHitboxes.find((hb) => hb.trade.id === sel.tradeId);
+        if (
+          matchHb &&
+          nowPerf - sel.lastSyncMs > 90 &&
+          (Math.abs(matchHb.cx - sel.x) > 1.5 || Math.abs(matchHb.cy - sel.y) > 1.5)
+        ) {
+          sel.x = matchHb.cx;
+          sel.y = matchHb.cy;
+          sel.lastSyncMs = nowPerf;
+          setSelectedEarlySell({
+            tradeId: sel.tradeId,
+            x: matchHb.cx,
+            y: matchHb.cy,
+            containerWidth: width,
+            containerHeight: mainHeight,
+          });
+        }
       }
 
       // 8b. Recently Settled Trade Vertical Line & "RESULT (P/L)" Speech Bubble
@@ -2647,35 +2915,29 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
 
       ctx.save();
-      ctx.globalAlpha = 0.92;
-      ctx.font = '500 11px "Roboto", Arial, Helvetica, sans-serif';
+      ctx.globalAlpha = 1;
+      ctx.font = '300 11px "Roboto", Arial, Helvetica, sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      if (!cfg.performanceMode && !isLightTheme) {
-        ctx.shadowColor = 'rgba(28, 31, 45, 0.85)';
-        ctx.shadowBlur = 3;
-      }
-      ctx.fillStyle = isLightTheme ? '#4A546E' : '#DCE2F0';
+      ctx.fillStyle = isLightTheme ? '#3E4863' : '#E6ECF7';
+      const rightTextX = Math.round(width - 8);
       for (let i = 0; ; i++) {
         const pr = firstGridPrice + i * priceGridStep;
         if (pr > topPrice + priceGridStep) break;
         const gy = priceToY(pr);
         if (gy < 18 || gy > plotHeight - 4) continue;
-        ctx.fillText(pr.toFixed(p.decimals), width - 8, gy - 5);
+        ctx.fillText(pr.toFixed(p.decimals), rightTextX, Math.round(gy - 5));
       }
       ctx.restore();
 
       ctx.save();
-      ctx.globalAlpha = 0.9;
-      ctx.font = '500 11px "Roboto", Arial, Helvetica, sans-serif';
+      ctx.globalAlpha = 1;
+      ctx.font = '300 11px "Roboto", Arial, Helvetica, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (!cfg.performanceMode && !isLightTheme) {
-        ctx.shadowColor = 'rgba(28, 31, 45, 0.85)';
-        ctx.shadowBlur = 3;
-      }
       const leftLabelPad = isNarrowMobile ? 22 : 28;
       const rightLabelPad = isNarrowMobile ? 22 : 62;
+      const timeTextY = Math.round(height - 13);
       for (let i = 0; ; i++) {
         const t = firstGridTime + i * timeGridMs;
         if (t > cam.rightTimeMs + timeGridMs) break;
@@ -2685,11 +2947,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.fillStyle = lbl.isDayBoundary
           ? isLightTheme
             ? '#1C1F2D'
-            : '#E6ECF7'
+            : '#F2F6FC'
           : isLightTheme
-          ? '#4A546E'
-          : '#DCE2F0';
-        ctx.fillText(lbl.text, gx, height - 13);
+          ? '#3E4863'
+          : '#E6ECF7';
+        ctx.fillText(lbl.text, Math.round(gx), timeTextY);
       }
       ctx.restore();
 
@@ -2927,6 +3189,55 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
     }
 
+    // 0b. Check active trade markers for Early Sell ("Sell the trade") floating modal
+    if (drawingTool === 'none' && tradeMarkerHitboxesRef.current.length > 0) {
+      const pad = e.pointerType === 'touch' || rect.width < 640 ? 10 : 5;
+      for (let i = tradeMarkerHitboxesRef.current.length - 1; i >= 0; i--) {
+        const hb = tradeMarkerHitboxesRef.current[i];
+        const inBox =
+          x >= hb.x - pad &&
+          x <= hb.x + hb.w + pad &&
+          y >= hb.y - pad &&
+          y <= hb.y + hb.h + pad;
+        const inCircle = Math.hypot(x - hb.cx, y - hb.cy) <= hb.hitR + pad;
+        if (inBox || inCircle) {
+          const nowMs = latestRef.current.utcNowMs;
+          const elapsedSec = Math.floor(Math.max(0, nowMs - hb.trade.openTime) / 1000);
+          const cashoutLeft =
+            hb.trade.amount * EARLY_CLOSE_START_RATIO - elapsedSec * EARLY_CLOSE_DECAY_PER_SEC;
+          const isEligible =
+            cashoutLeft > 0.004 &&
+            getEarlyCloseEligibility(
+              hb.trade,
+              nowMs,
+              latestRef.current.earlyCloseWindowMs
+            ).eligible;
+          if (isEligible) {
+            setSelectedEarlySell((prev) => {
+              if (prev?.tradeId === hb.trade.id) {
+                selectedEarlySellRef.current = null;
+                return null;
+              }
+              selectedEarlySellRef.current = {
+                tradeId: hb.trade.id,
+                x: hb.cx,
+                y: hb.cy,
+                lastSyncMs: performance.now(),
+              };
+              return {
+                tradeId: hb.trade.id,
+                x: hb.cx,
+                y: hb.cy,
+                containerWidth: rect.width,
+                containerHeight: mainH,
+              };
+            });
+            return;
+          }
+        }
+      }
+    }
+
     // Quick alert bell
     if (x > rect.width - 96 && x < rect.width - 58 && pointerRef.current.inside && y <= mainH) {
       const { price } = screenToData(x, y, rect.width, rect.height);
@@ -3146,6 +3457,26 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const overResultClose = resultCloseHitboxesRef.current.some(
         (hb) => x >= hb.x && x <= hb.x + hb.w && y >= hb.y && y <= hb.y + hb.h
       );
+      const overTradeMarker =
+        drawingTool === 'none' &&
+        tradeMarkerHitboxesRef.current.some((hb) => {
+          const inBox =
+            x >= hb.x - 4 && x <= hb.x + hb.w + 4 && y >= hb.y - 4 && y <= hb.y + hb.h + 4;
+          const inCircle = Math.hypot(x - hb.cx, y - hb.cy) <= hb.hitR + 4;
+          if (!inBox && !inCircle) return false;
+          const nowMs = latestRef.current.utcNowMs;
+          const elapsedSec = Math.floor(Math.max(0, nowMs - hb.trade.openTime) / 1000);
+          const cashoutLeft =
+            hb.trade.amount * EARLY_CLOSE_START_RATIO - elapsedSec * EARLY_CLOSE_DECAY_PER_SEC;
+          return (
+            cashoutLeft > 0.004 &&
+            getEarlyCloseEligibility(
+              hb.trade,
+              nowMs,
+              latestRef.current.earlyCloseWindowMs
+            ).eligible
+          );
+        });
 
       const hasOsc =
         allOverlaysVisible &&
@@ -3154,7 +3485,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const timeAxisBandH = oscH > 20 ? 0 : 26;
       const plotH = Math.max(100, mainH - timeAxisBandH);
 
-      if (overResultClose) {
+      if (overResultClose || overTradeMarker) {
         canvas.style.cursor = 'pointer';
       } else if (hasOsc && Math.abs(y - mainH) <= 8) {
         canvas.style.cursor = 'ns-resize';
@@ -3594,11 +3925,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                   setOpenMenu('mobile');
                 }}
                 aria-label="Chart tools"
-                className="mob-press-strong relative w-[38px] h-[34px] min-[375px]:w-[42px] min-[375px]:h-[36px] rounded-[8px] flex items-center justify-center cursor-pointer shadow bg-[#35394B] hover:bg-[#3F4458]"
+                className="mob-press-strong relative w-[34px] h-[31px] min-[375px]:w-[38px] min-[375px]:h-[32px] rounded-[7px] flex items-center justify-center cursor-pointer shadow bg-[#35394B] hover:bg-[#3F4458]"
               >
                 <svg
                   viewBox="0 0 24 8"
-                  className="w-[18px] h-[6px] fill-white"
+                  className="w-[16px] h-[5.5px] fill-white"
                   aria-hidden="true"
                 >
                   <circle cx="4" cy="4" r="2.2" />
@@ -3826,24 +4157,24 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                   type="button"
                   onClick={onOpenMobileOrders}
                   aria-label={mobileOrdersOpen ? 'Close trades and orders' : 'Trades and orders'}
-                  className={`mob-press-strong relative w-[38px] h-[34px] min-[375px]:w-[42px] min-[375px]:h-[36px] rounded-[8px] flex items-center justify-center cursor-pointer shadow ${
+                  className={`mob-press-strong relative w-[34px] h-[31px] min-[375px]:w-[38px] min-[375px]:h-[32px] rounded-[7px] flex items-center justify-center cursor-pointer shadow ${
                     mobileOrdersOpen
                       ? 'bg-[#0277E8] hover:bg-[#1990FF]'
                       : 'bg-[#363C50]/95 hover:bg-[#414961]'
                   }`}
                 >
                   {mobileOrdersOpen ? (
-                    <span className="absolute -top-[6px] -right-[6px] w-[18px] h-[18px] rounded-full bg-[#3A4154] border-[1.5px] border-[#1C1F2D] text-white flex items-center justify-center shadow">
-                      <X className="w-[10px] h-[10px] stroke-[2.8]" />
+                    <span className="absolute -top-[5px] -right-[5px] w-[16px] h-[16px] rounded-full bg-[#3A4154] border-[1.5px] border-[#1C1F2D] text-white flex items-center justify-center shadow">
+                      <X className="w-[9px] h-[9px] stroke-[2.8]" />
                     </span>
                   ) : (
-                    <span className="absolute -top-[5px] -right-[5px] min-w-[17px] h-[17px] px-1 rounded-full bg-[#0277E8] text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+                    <span className="absolute -top-[4.5px] -right-[4.5px] min-w-[15px] h-[15px] px-[3.5px] rounded-full bg-[#0277E8] text-white text-[9px] font-bold flex items-center justify-center leading-none tabular-nums shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
                       {mobileTradesCount}
                     </span>
                   )}
                   <svg
                     viewBox="0 0 24 22"
-                    className="w-[17px] h-[15px] min-[375px]:w-[19px] min-[375px]:h-[17px] fill-white"
+                    className="w-[15px] h-[13.5px] min-[375px]:w-[17px] min-[375px]:h-[15px] fill-white"
                     aria-hidden="true"
                   >
                     <path d="M8.5 1.5C7.67 1.5 7 2.17 7 3v2H3.5C2.12 5 1 6.12 1 7.5v3.1h8.8v-.85c0-.41.34-.75.75-.75h2.9c.41 0 .75.34.75.75v.85H23V7.5C23 6.12 21.88 5 20.5 5H17V3c0-.83-.67-1.5-1.5-1.5h-7ZM9 3.5h6V5H9V3.5Z" />
@@ -3852,11 +4183,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                 </button>
 
                 {!mobileStackCollapsed ? (
-                  <div className="mob-fade-pop w-[38px] min-[375px]:w-[42px] p-[3px] rounded-[8px] bg-[#363C50]/95 flex flex-col items-center shadow">
+                  <div className="mob-fade-pop w-[34px] min-[375px]:w-[38px] p-[2.5px] rounded-[7px] bg-[#363C50]/95 flex flex-col items-center shadow">
                     <button
                       type="button"
                       onClick={onOpenTrader2026}
-                      className="mob-press w-[32px] h-[44px] min-[375px]:w-[36px] min-[375px]:h-[48px] rounded-[6px] overflow-hidden cursor-pointer block"
+                      className="mob-press w-[29px] h-[40px] min-[375px]:w-[32px] min-[375px]:h-[43px] rounded-[5.5px] overflow-hidden cursor-pointer block"
                     >
                       <img
                         src="/assets/icons/trader_2026.png"
@@ -3868,9 +4199,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                       type="button"
                       onClick={() => setMobileStackCollapsed(true)}
                       aria-label="Hide Trader of the Year banner"
-                      className="mob-press w-full h-[17px] flex items-center justify-center text-white cursor-pointer"
+                      className="mob-press w-full h-[15px] flex items-center justify-center text-white cursor-pointer"
                     >
-                      <ChevronUp className="w-[14px] h-[14px] stroke-[2.8]" />
+                      <ChevronUp className="w-[12.5px] h-[12.5px] stroke-[2.8]" />
                     </button>
                   </div>
                 ) : (
@@ -3878,9 +4209,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                     type="button"
                     onClick={() => setMobileStackCollapsed(false)}
                     aria-label="Show Trader of the Year banner"
-                    className="mob-press-strong w-[38px] min-[375px]:w-[42px] h-[22px] rounded-[8px] bg-[#363C50]/95 flex items-center justify-center text-white cursor-pointer shadow"
+                    className="mob-press-strong w-[34px] min-[375px]:w-[38px] h-[20px] rounded-[7px] bg-[#363C50]/95 flex items-center justify-center text-white cursor-pointer shadow"
                   >
-                    <ChevronUp className="w-[14px] h-[14px] stroke-[2.6] rotate-180" />
+                    <ChevronUp className="w-[12.5px] h-[12.5px] stroke-[2.6] rotate-180" />
                   </button>
                 )}
               </>
@@ -3909,10 +4240,10 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                 type="button"
                 onClick={onOpenPairInfo}
                 aria-label="Pair information"
-                className="mob-press-strong pointer-events-auto w-[17px] h-[17px] rounded-full bg-[#0277E8]/15 hover:bg-[#0277E8]/28 flex items-center justify-center cursor-pointer shrink-0"
+                className="mob-press-strong pointer-events-auto w-[21px] h-[21px] rounded-full bg-[#0277E8]/15 hover:bg-[#0277E8]/28 flex items-center justify-center cursor-pointer shrink-0"
               >
-                <span className="w-[11px] h-[11px] rounded-full bg-[#0277E8] flex items-center justify-center shadow-[0_1px_4px_rgba(2,119,232,0.45)]">
-                  <svg viewBox="0 0 12 12" className="w-[6.5px] h-[6.5px] fill-white" aria-hidden="true">
+                <span className="w-[14px] h-[14px] rounded-full bg-[#0277E8] flex items-center justify-center shadow-[0_1px_4px_rgba(2,119,232,0.45)]">
+                  <svg viewBox="0 0 12 12" className="w-[8px] h-[8px] fill-white" aria-hidden="true">
                     <circle cx="6" cy="2.9" r="1.15" />
                     <rect x="5.05" y="4.9" width="1.9" height="4.9" rx="0.85" />
                   </svg>
@@ -3924,31 +4255,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           )}
         </div>
 
-        {/* MOBILE TOP-RIGHT TOAST STACK (< 768px) — exact match to IMG_0326 (Desktop unchanged) */}
+        {/* MOBILE TOP-RIGHT TOAST STACK (< 768px) — exact match to IMG_0562 */}
         {(openedToasts.length > 0 || errorToast) && (
-          <div className="flex md:hidden absolute top-[10px] left-[62px] right-[6px] flex-col items-stretch gap-1.5 z-40 pointer-events-none">
-            {openedToasts.slice(-4).map((toast) => (
-              <div
-                key={`mob-${toast.id}`}
-                className={`pointer-events-auto flex items-start justify-between gap-2.5 w-full pl-3.5 pr-3 py-3 rounded-[6px] bg-[#0FAF59] shadow-[0_6px_18px_rgba(15,175,89,0.42)] ${
-                  toast.phase === 'exiting'
-                    ? 'trade-opened-toast-exit'
-                    : 'trade-opened-toast-enter'
-                }`}
-              >
-                <span className="text-[13.5px] font-medium text-white leading-[1.32] tabular-nums flex-1 break-words">
-                  Trade opened with price: {toast.priceText} {toast.symbol}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => dismissOpenedToast(toast.id)}
-                  aria-label="Dismiss notification"
-                  className="w-[20px] h-[20px] mt-[1px] rounded-full bg-[#242B3D]/90 hover:bg-[#1C2331] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                >
-                  <X className="w-[11px] h-[11px] text-white stroke-[2.8]" />
-                </button>
-              </div>
-            ))}
+          <div className="flex md:hidden absolute top-[10px] left-[52px] right-[6px] max-h-[calc(100%-18px)] overflow-hidden flex-col items-stretch gap-[6px] z-40 pointer-events-none">
+            <TradeOpenedNotificationStack
+              notifications={openedToasts}
+              onDismiss={dismissOpenedToast}
+              variant="mobile"
+            />
 
             {errorToast && (
               <div
@@ -3998,8 +4312,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             aria-label={t('pairInformation')}
             className="pointer-events-auto mt-[8px] mb-[10px] h-[32px] px-[10px] py-[8px] rounded-full bg-[#026FD31A] hover:bg-[#026FD330] flex items-center gap-[6px] transition-colors cursor-pointer shrink-0"
           >
-            <span className="w-[16px] h-[16px] rounded-full bg-[#026FD3] flex items-center justify-center shrink-0">
-              <svg viewBox="0 0 12 12" className="w-[9.5px] h-[9.5px] fill-white" aria-hidden="true">
+            <span className="w-[20px] h-[20px] rounded-full bg-[#026FD3] flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 12 12" className="w-[12px] h-[12px] fill-white" aria-hidden="true">
                 <circle cx="6" cy="3" r="1.15" />
                 <rect x="5.1" y="5" width="1.8" height="4.8" rx="0.8" />
               </svg>
@@ -4152,31 +4466,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             </div>
           )}
 
-          {/* Instant Stacked Trade Opened Notification Banners */}
+          {/* Instant Stacked Trade Opened Notification Banners — exact match to Quotex reference */}
           {openedToasts.length > 0 && (
-            <div className="flex flex-col items-start gap-[6px]">
-              {openedToasts.map((toast) => (
-                <div
-                  key={toast.id}
-                  className={`pointer-events-auto inline-flex items-center gap-2.5 pl-[12px] pr-[9px] py-[7px] rounded-[4px] bg-[#0FAF59] shadow-[0_4px_14px_rgba(15,175,89,0.42)] ${
-                    toast.phase === 'exiting'
-                      ? 'trade-opened-toast-exit'
-                      : 'trade-opened-toast-enter'
-                  }`}
-                >
-                  <span className="text-[11.5px] font-semibold text-white tracking-[0.01em] leading-none whitespace-nowrap tabular-nums">
-                    Trade opened with price: {toast.priceText} {toast.symbol}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => dismissOpenedToast(toast.id)}
-                    aria-label="Dismiss notification"
-                    className="w-[16px] h-[16px] rounded-full bg-[#1C2331]/85 hover:bg-[#1C2331] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <X className="w-[9px] h-[9px] text-white stroke-[2.6]" />
-                  </button>
-                </div>
-              ))}
+            <div className={hasAnyChips ? 'mt-[6px]' : ''}>
+              <TradeOpenedNotificationStack
+                notifications={openedToasts}
+                onDismiss={dismissOpenedToast}
+                variant="desktop"
+              />
             </div>
           )}
 
@@ -4692,6 +4989,36 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             <Plus className="w-3 h-3 stroke-[2.5]" />
           </button>
         </div>
+
+        {selectedEarlySell && (() => {
+          const selectedTrade = activeTrades.find(
+            (tr) => tr.id === selectedEarlySell.tradeId && tr.status === 'open'
+          );
+          if (!selectedTrade) return null;
+          return (
+            <EarlySellModal
+              trade={selectedTrade}
+              timeframe={timeframe}
+              currencySymbol={currencySymbol}
+              utcNowMs={utcNowMs}
+              windowMs={earlyCloseWindowMs}
+              mode="chart"
+              anchorX={selectedEarlySell.x}
+              anchorY={selectedEarlySell.y}
+              containerWidth={selectedEarlySell.containerWidth}
+              containerHeight={selectedEarlySell.containerHeight}
+              onClose={() => {
+                selectedEarlySellRef.current = null;
+                setSelectedEarlySell(null);
+              }}
+              onClosed={(result) => {
+                selectedEarlySellRef.current = null;
+                setSelectedEarlySell(null);
+                onEarlyCloseComplete?.(result);
+              }}
+            />
+          );
+        })()}
 
         <button
           type="button"

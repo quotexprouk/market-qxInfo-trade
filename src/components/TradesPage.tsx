@@ -303,7 +303,12 @@ export const TradesPage: React.FC<TradesPageProps> = ({
       const pair = pairMap.get(t.pairId) ?? pairMap.get(t.symbol);
       const decimals = pair?.decimals ?? 5;
       const isWon = t.status === 'won';
-      const profitVal = isWon ? Number((t.profit ?? (t.amount * t.payoutRate) / 100).toFixed(2)) : 0;
+      const isEarlyClosed = t.status === 'early_closed';
+      const profitVal = isWon
+        ? Number((t.profit ?? (t.amount * t.payoutRate) / 100).toFixed(2))
+        : isEarlyClosed
+        ? Number((t.profit ?? 0).toFixed(2))
+        : 0;
       return {
         id: t.id,
         account: (t.accountMode ?? 'live') === 'demo' ? 'Demo' : 'Live',
@@ -313,10 +318,13 @@ export const TradesPage: React.FC<TradesPageProps> = ({
         openingQuote: formatPrice(t.entryPrice, decimals),
         openingTime: formatSlashDateTime(t.openTime),
         closingQuote: formatPrice(t.closePrice ?? t.triggerPrice, decimals),
-        closingTime: formatSlashDateTime(t.expiryTime),
+        closingTime: formatSlashDateTime(t.closedAtMs ?? t.expiryTime),
         ip: clientIp || '—',
         amount: t.amount.toFixed(2),
-        profit: t.status === 'won' || t.status === 'lost' ? profitVal.toFixed(2) : t.status,
+        profit:
+          t.status === 'won' || t.status === 'lost' || isEarlyClosed
+            ? profitVal.toFixed(2)
+            : t.status,
         status: t.status,
       };
     });
@@ -665,9 +673,15 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                 const isBuy = trade.direction === 'buy';
                 const isWon = trade.status === 'won';
                 const isLost = trade.status === 'lost';
+                const isEarlyClosed = trade.status === 'early_closed';
                 const isOpen = trade.status === 'open';
                 const isPending = trade.status === 'pending';
                 const isDemo = (trade.accountMode ?? 'live') === 'demo';
+                const earlyCashout = isEarlyClosed
+                  ? typeof trade.earlyCloseAmount === 'number'
+                    ? trade.earlyCloseAmount
+                    : Math.max(0, Number((trade.amount + (trade.profit ?? 0)).toFixed(2)))
+                  : 0;
                 const profitValue = isWon
                   ? typeof trade.profit === 'number'
                     ? trade.profit
@@ -712,6 +726,19 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                           <span className="text-[15px] font-bold text-[#0FAF59]">
                             {formatAmount(profitValue, currencySymbol)}
                           </span>
+                        ) : isEarlyClosed ? (
+                          <div className="flex flex-col items-end leading-tight">
+                            <span
+                              className={`text-[14px] font-bold ${
+                                (trade.profit ?? 0) >= 0 ? 'text-[#0FAF59]' : 'text-[#FF6251]'
+                              }`}
+                            >
+                              {formatAmount(earlyCashout, currencySymbol)}
+                            </span>
+                            <span className="text-[9.5px] font-semibold uppercase tracking-[0.03em] text-[#9EA6BE]">
+                              Early Closed
+                            </span>
+                          </div>
                         ) : isLost ? (
                           <span className="text-[15px] font-bold text-[#DB4635]">
                             {formatAmount(0, currencySymbol)}
@@ -726,7 +753,7 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                           </button>
                         ) : (
                           <span className="text-[13px] font-medium text-white">
-                            {isOpen ? 'Open' : 'Pending'}
+                            {isOpen ? 'Active' : 'Pending'}
                           </span>
                         )}
                       </div>
@@ -906,9 +933,15 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                   const isBuy = trade.direction === 'buy';
                   const isWon = trade.status === 'won';
                   const isLost = trade.status === 'lost';
+                  const isEarlyClosed = trade.status === 'early_closed';
                   const isOpen = trade.status === 'open';
                   const isPending = trade.status === 'pending';
                   const isDemo = (trade.accountMode ?? 'live') === 'demo';
+                  const earlyCashout = isEarlyClosed
+                    ? typeof trade.earlyCloseAmount === 'number'
+                      ? trade.earlyCloseAmount
+                      : Math.max(0, Number((trade.amount + (trade.profit ?? 0)).toFixed(2)))
+                    : 0;
                   const profitValue = isWon
                     ? typeof trade.profit === 'number'
                       ? trade.profit
@@ -1030,6 +1063,19 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                           <span className="text-[13px] font-semibold text-[#0FAF59]">
                             {formatAmount(profitValue, currencySymbol)}
                           </span>
+                        ) : isEarlyClosed ? (
+                          <div className="inline-flex flex-col items-end leading-tight">
+                            <span
+                              className={`text-[13px] font-semibold ${
+                                (trade.profit ?? 0) >= 0 ? 'text-[#0FAF59]' : 'text-[#FF6251]'
+                              }`}
+                            >
+                              {formatAmount(earlyCashout, currencySymbol)}
+                            </span>
+                            <span className="text-[9.5px] font-semibold uppercase tracking-[0.03em] text-[#9EA6BE]">
+                              Early Closed
+                            </span>
+                          </div>
                         ) : isLost ? (
                           <span className="text-[13px] font-semibold text-[#FF6251]">
                             {formatAmount(0, currencySymbol)}
@@ -1044,7 +1090,7 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                           </button>
                         ) : (
                           <span className="text-[12.5px] font-medium text-[#F5B041]">
-                            {isOpen ? 'Open' : 'Pending'}
+                            {isOpen ? 'Active' : 'Pending'}
                           </span>
                         )}
                       </div>

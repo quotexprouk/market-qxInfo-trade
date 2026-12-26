@@ -1287,10 +1287,12 @@ export interface CloudTradeRecord {
   entryPrice: number;
   openTime: number;
   expiryTime: number;
-  status: 'open' | 'pending' | 'won' | 'lost';
+  status: 'open' | 'pending' | 'won' | 'lost' | 'early_closed';
   triggerPrice?: number;
   closePrice?: number;
   profit?: number;
+  closedAtMs?: number;
+  earlyCloseAmount?: number;
   expiryMode?: 'time' | 'timer';
 }
 
@@ -1316,7 +1318,11 @@ function compactTradesForCloud(trades: CloudTradeRecord[]): CloudTradeRecord[] {
         typeof t.pairId === 'string' &&
         typeof t.symbol === 'string' &&
         (t.direction === 'buy' || t.direction === 'sell') &&
-        (t.status === 'open' || t.status === 'pending' || t.status === 'won' || t.status === 'lost') &&
+        (t.status === 'open' ||
+          t.status === 'pending' ||
+          t.status === 'won' ||
+          t.status === 'lost' ||
+          t.status === 'early_closed') &&
         Number.isFinite(t.amount) &&
         Number.isFinite(t.openTime) &&
         Number.isFinite(t.expiryTime)
@@ -1343,6 +1349,12 @@ function compactTradesForCloud(trades: CloudTradeRecord[]): CloudTradeRecord[] {
       }
       if (typeof t.profit === 'number' && Number.isFinite(t.profit)) {
         clean.profit = Number(t.profit.toFixed(2));
+      }
+      if (typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs)) {
+        clean.closedAtMs = Math.round(t.closedAtMs);
+      }
+      if (typeof t.earlyCloseAmount === 'number' && Number.isFinite(t.earlyCloseAmount)) {
+        clean.earlyCloseAmount = Number(t.earlyCloseAmount.toFixed(2));
       }
       if (t.expiryMode === 'time' || t.expiryMode === 'timer') {
         clean.expiryMode = t.expiryMode;

@@ -40,6 +40,8 @@ import { MobileBottomNav, MobileNavKey } from './components/MobileBottomNav';
 import { MobileTradesDrawer } from './components/MobileTradesDrawer';
 import { PendingOrderModal, PendingOrderSubmitParams } from './components/PendingOrderModal';
 import { ActiveModal, Modals } from './components/Modals';
+import { EarlySellModal, type EarlyCloseExecutionResult } from './components/EarlySellModal';
+import { DEFAULT_EARLY_CLOSE_WINDOW_MS, getEarlyCloseWindowMs } from './utils/earlyClose';
 import { NavigationDrawer } from './components/NavigationDrawer';
 import { SupportSlidePanel, MoreSlidePanel } from './components/SlidePanels';
 import { SettingsSlidePanel } from './components/SettingsSlidePanel';
@@ -827,7 +829,7 @@ function mergeCloudAndLocalTrades(
   const byId = new Map<string, TradeOrder>();
 
   const scoreStatus = (status: TradeOrder['status']): number => {
-    if (status === 'won' || status === 'lost') return 3;
+    if (status === 'won' || status === 'lost' || status === 'early_closed') return 3;
     if (status === 'open') return 2;
     return 1;
   };
@@ -1440,6 +1442,30 @@ function AppWorkspace() {
   const demoBalanceRef = useRef<number>(demoBalance);
   demoBalanceRef.current = demoBalance;
   const settledTradeIdsRef = useRef<Set<string>>(new Set());
+  const [earlyCloseWindowMs, setEarlyCloseWindowMs] = useState<number>(DEFAULT_EARLY_CLOSE_WINDOW_MS);
+  const [historyEarlySellTrade, setHistoryEarlySellTrade] = useState<TradeOrder | null>(null);
+
+  // Sync authoritative server-configured Early Close window (defaults to 20s)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/early-close/config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { windowSec?: unknown; windowMs?: unknown } | null) => {
+        if (!active || !data) return;
+        const ms = Number(data.windowMs);
+        if (Number.isFinite(ms) && ms >= 5000 && ms <= 120000) {
+          setEarlyCloseWindowMs(Math.round(ms));
+        } else if (typeof data.windowSec === 'number') {
+          setEarlyCloseWindowMs(getEarlyCloseWindowMs(data.windowSec));
+        }
+      })
+      .catch(() => {
+        // Keep default 20s window
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const syncedManagedUsers = useMemo(() => {
     const activeLicense = vipIndicatorsLicenseKey ?? vipLicenseKey ?? null;
@@ -3926,6 +3952,7 @@ function AppWorkspace() {
   const latestTradesRef = useRef(trades);
   latestTradesRef.current = trades;
   const lastTradeSignatureRef = useRef<string>('');
+  const tradeSeqRef = useRef<number>(0);
   const tradesSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -3945,9 +3972,11 @@ function AppWorkspace() {
       lastTradeSignatureRef.current = signature;
       if (tradesSaveTimerRef.current !== null) {
         window.clearTimeout(tradesSaveTimerRef.current);
-        tradesSaveTimerRef.current = null;
       }
-      persistNow();
+      tradesSaveTimerRef.current = window.setTimeout(() => {
+        tradesSaveTimerRef.current = null;
+        persistNow();
+      }, 120);
       return;
     }
 
@@ -5907,23 +5936,26 @@ function AppWorkspace() {
       return;
     }
 
+    const mode = accountModeRef.current;
+    const currentBal = mode === 'live' ? liveBalanceRef.current : demoBalanceRef.current;
+
     const rawStake = investPercentMode
-      ? Number(((activeBalance * investPercent) / 100).toFixed(2))
+      ? Number(((currentBal * investPercent) / 100).toFixed(2))
       : Number(investment.toFixed(2));
 
-    if (activeBalance < 1 || !Number.isFinite(rawStake) || rawStake <= 0) {
+    if (currentBal < 1 || !Number.isFinite(rawStake) || rawStake <= 0) {
       if (!soundMutedRef.current) playTradeFailSound();
       setTradeErrorToast({
         id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         message: 'Not enough funds',
       });
-      if (accountMode === 'live') {
+      if (mode === 'live') {
         setModal({ type: 'runOutOfFunds' });
       }
       return;
     }
 
-    if (rawStake > activeBalance) {
+    if (rawStake > currentBal) {
       if (!soundMutedRef.current) playTradeFailSound();
       setTradeErrorToast({
         id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -5933,7 +5965,7 @@ function AppWorkspace() {
     }
 
     if (
-      (investPercentMode && investPercent === 100 && activeBalance >= 3000) ||
+      (investPercentMode && investPercent === 100 && currentBal >= 3000) ||
       rawStake > 3000
     ) {
       if (!soundMutedRef.current) playTradeFailSound();
@@ -5947,39 +5979,111 @@ function AppWorkspace() {
     const tradeStake = rawStake;
 
     if (!pendingTrade) {
-      if (accountMode === 'live') {
-        setLiveBalance((b) => Number((b - tradeStake).toFixed(2)));
+      const nextBal = Number((currentBal - tradeStake).toFixed(2));
+      if (mode === 'live') {
+        liveBalanceRef.current = nextBal;
+        setLiveBalance(nextBal);
       } else {
-        setDemoBalance((b) => Number((b - tradeStake).toFixed(2)));
+        demoBalanceRef.current = nextBal;
+        setDemoBalance(nextBal);
       }
     }
+
+    const simPrice = pairSimRef.current[activePair.id]?.displayPrice;
+    const execPrice =
+      typeof simPrice === 'number' && Number.isFinite(simPrice) && simPrice > 0
+        ? Number(simPrice.toFixed(activePair.decimals))
+        : effectiveDisplayPrice;
 
     const now = getOfficialUtcNow();
     const tradeExpiryMs = timeAsClock
       ? computeClockExpiryMs(now, tradeDurationSec)
       : now + tradeDurationSec * 1000;
+    const seq = ++tradeSeqRef.current;
 
     const newTrade: TradeOrder = {
-      id: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `tr-${now}-${seq}-${Math.random().toString(36).slice(2, 5)}`,
       pairId: activePair.id,
       symbol: activePair.symbol,
-      accountMode,
+      accountMode: mode,
       direction,
       amount: tradeStake,
       payoutRate: activePair.payout,
-      entryPrice: effectiveDisplayPrice,
+      entryPrice: execPrice,
       openTime: now,
       expiryTime: tradeExpiryMs,
       status: pendingTrade ? 'pending' : 'open',
-      triggerPrice: pendingTrade ? effectiveDisplayPrice : undefined,
-      priceHistory: [effectiveDisplayPrice],
+      triggerPrice: pendingTrade ? execPrice : undefined,
+      priceHistory: [execPrice],
       expiryMode: timeAsClock ? 'time' : 'timer',
     };
-    setTrades((prev) => [newTrade, ...prev]);
+    const nextTrades = [newTrade, ...latestTradesRef.current];
+    latestTradesRef.current = nextTrades;
+    setTrades(nextTrades);
     if (!soundMutedRef.current) {
       playTradePlaceSound();
     }
   };
+
+  const handleEarlyCloseComplete = useCallback((result: EarlyCloseExecutionResult) => {
+    if (settledTradeIdsRef.current.has(result.tradeId)) {
+      setHistoryEarlySellTrade((cur) => (cur?.id === result.tradeId ? null : cur));
+      return;
+    }
+
+    const currentTrades = latestTradesRef.current;
+    const target = currentTrades.find((t) => t.id === result.tradeId);
+    if (!target || target.status !== 'open') {
+      settledTradeIdsRef.current.add(result.tradeId);
+      setHistoryEarlySellTrade((cur) => (cur?.id === result.tradeId ? null : cur));
+      return;
+    }
+
+    settledTradeIdsRef.current.add(result.tradeId);
+
+    const nextTrades: TradeOrder[] = currentTrades.map((t) =>
+      t.id === result.tradeId
+        ? {
+            ...t,
+            status: 'early_closed',
+            closePrice: result.closePrice,
+            closedAtMs: result.closedAtMs,
+            earlyCloseAmount: result.cashoutAmount,
+            profit: result.profit,
+          }
+        : t
+    );
+    latestTradesRef.current = nextTrades;
+    setTrades(nextTrades);
+
+    try {
+      const realOnly = nextTrades.filter((t) => !INITIAL_SEEDED_TRADE_IDS.has(t.id));
+      localStorage.setItem('qx_user_trades_v1', JSON.stringify(realOnly.slice(0, 250)));
+    } catch {
+      // Ignore storage quota issues
+    }
+
+    const tradeMode = target.accountMode ?? 'live';
+    if (result.cashoutAmount > 0) {
+      const credit = Number(result.cashoutAmount.toFixed(2));
+      if (tradeMode === 'live') {
+        const nextBal = Number((liveBalanceRef.current + credit).toFixed(2));
+        liveBalanceRef.current = nextBal;
+        setLiveBalance(nextBal);
+      } else {
+        const nextBal = Number((demoBalanceRef.current + credit).toFixed(2));
+        demoBalanceRef.current = nextBal;
+        setDemoBalance(nextBal);
+      }
+    }
+
+    if (tradeMode === 'live' && result.profit !== 0) {
+      const deltaLoss = result.profit;
+      setDailyNetLoss((prevLoss) => Math.max(0, Number((prevLoss - deltaLoss).toFixed(2))));
+    }
+
+    setHistoryEarlySellTrade((cur) => (cur?.id === result.tradeId ? null : cur));
+  }, []);
 
   const handleTogglePendingTrade = () => {
     const next = !pendingTrade;
@@ -6446,7 +6550,7 @@ function AppWorkspace() {
           lastCloudTradeStateSigRef.current = '';
         }
       });
-    }, hasActiveOpen ? 150 : 1000);
+    }, hasActiveOpen ? 450 : 1000);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -8811,6 +8915,8 @@ function AppWorkspace() {
               }
               hoveredTradeDirection={hoveredTradeDirection}
               tradeErrorToast={tradeErrorToast}
+              earlyCloseWindowMs={earlyCloseWindowMs}
+              onEarlyCloseComplete={handleEarlyCloseComplete}
               onAddAlert={(price) => {
                 setAlerts((prev) => [
                   {
@@ -8869,6 +8975,9 @@ function AppWorkspace() {
             onTogglePending={handleTogglePendingTrade}
             onPlaceTrade={handlePlaceTrade}
             onHoverTradeDirection={setHoveredTradeDirection}
+            earlyCloseWindowMs={earlyCloseWindowMs}
+            timeframe={timeframe}
+            onRequestEarlySell={setHistoryEarlySellTrade}
           />
 
           {/* Mobile Bottom Trade Ticket & 5-Icon Navigation (< 768px) — always mounted so chart never shifts */}
@@ -8926,6 +9035,23 @@ function AppWorkspace() {
               orders={ordersList}
               activeTrades={tradesList}
               currencySymbol={currencyCfg.symbol}
+              earlyCloseWindowMs={earlyCloseWindowMs}
+              timeframe={timeframe}
+              onRequestEarlySell={setHistoryEarlySellTrade}
+            />
+          )}
+
+          {/* Shared Trade History Early Sell confirmation modal */}
+          {historyEarlySellTrade && (
+            <EarlySellModal
+              trade={historyEarlySellTrade}
+              timeframe={timeframe}
+              currencySymbol={currencyCfg.symbol}
+              utcNowMs={utcNowMs}
+              windowMs={earlyCloseWindowMs}
+              mode="center"
+              onClose={() => setHistoryEarlySellTrade(null)}
+              onClosed={handleEarlyCloseComplete}
             />
           )}
             </>

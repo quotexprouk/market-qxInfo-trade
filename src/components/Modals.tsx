@@ -275,10 +275,18 @@ export const Modals: React.FC<ModalsProps> = ({
                     (isOpen &&
                       ((t.direction === 'buy' && refPrice > t.entryPrice) ||
                         (t.direction === 'sell' && refPrice < t.entryPrice)));
+                  const isEarlyClosed = t.status === 'early_closed';
+                  const earlyCashout = isEarlyClosed
+                    ? typeof t.earlyCloseAmount === 'number'
+                      ? t.earlyCloseAmount
+                      : Math.max(0, Number((t.amount + (t.profit ?? 0)).toFixed(2)))
+                    : 0;
                   const totalRet = (t.amount * (1 + t.payoutRate / 100)).toFixed(2);
                   const liveProfit =
                     t.status === 'won'
                       ? `+${totalRet} $`
+                      : isEarlyClosed
+                      ? `${earlyCashout.toFixed(2)} $`
                       : t.status === 'lost'
                       ? `-${t.amount.toFixed(2)} $`
                       : isWinning
@@ -289,6 +297,8 @@ export const Modals: React.FC<ModalsProps> = ({
                     ? remSec < 60
                       ? `00:${String(remSec).padStart(2, '0')}`
                       : `00:${String(Math.floor(remSec / 60)).padStart(2, '0')}:${String(remSec % 60).padStart(2, '0')}`
+                    : isEarlyClosed
+                    ? 'Early Closed'
                     : 'Closed';
 
                   return (
