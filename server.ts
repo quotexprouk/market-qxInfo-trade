@@ -2,7 +2,6 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { ASSET_PAIRS } from './src/data/pairs';
@@ -16,10 +15,7 @@ import {
   getEarlyCloseWindowMs,
 } from './src/utils/earlyClose';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 // Read Firebase config for ID token verification & public Payment Policy reads (zero IAM needed)
@@ -27,7 +23,7 @@ let firebaseProjectId = '';
 let firebaseDatabaseId = '';
 let firebaseApiKey = '';
 try {
-  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
   const raw = fs.readFileSync(cfgPath, 'utf8');
   const parsed = JSON.parse(raw) as {
     projectId?: string;
@@ -1077,15 +1073,15 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on port ${PORT}`);
   });
 }
 
