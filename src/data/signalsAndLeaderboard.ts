@@ -429,11 +429,12 @@ export function mergeLeaderboardWithVipOverrides({
 
   let candIdx = 0;
   const rankedList: LeaderboardTrader[] = slots.map((fixed, i) => {
-    if (fixed) {
-      return { ...fixed, rank: i + 1 };
-    }
-    const next = autoCandidates[candIdx++] ?? demoTraders[i % demoTraders.length];
-    return { ...next, rank: i + 1 };
+    const entry = fixed ?? autoCandidates[candIdx++] ?? demoTraders[i % demoTraders.length];
+    return {
+      ...entry,
+      rank: i + 1,
+      profitDisplay: entry.profit >= 30000 ? '$30,000.00+' : undefined,
+    };
   });
 
   const foundMe = rankedList.find((r) => r.isCurrentUser);

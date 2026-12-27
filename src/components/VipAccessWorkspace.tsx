@@ -2969,9 +2969,16 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#132920] border border-[#0FAF59]/60 flex items-center justify-center shrink-0">
                       <Landmark className="w-5 h-5 text-[#2CE07F]" />
                     </div>
-                    <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                      Financial Control
-                    </h2>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        Financial Control
+                      </h2>
+                      {pendingDepositCount + pendingWithdrawCount > 0 && (
+                        <span className="px-2 py-[2px] rounded-[4px] bg-[#F5A623]/20 border border-[#F5A623]/55 text-[#FFC470] text-[10px] font-extrabold tabular-nums shrink-0">
+                          {pendingDepositCount + pendingWithdrawCount} PENDING
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <ChevronDown
                     className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${

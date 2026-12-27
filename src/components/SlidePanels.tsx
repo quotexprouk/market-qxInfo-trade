@@ -1040,7 +1040,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     </div>
 
                     <span
-                      className={`font-[system-ui,-apple-system,'Segoe_UI',Arial,sans-serif] text-[10.1px] md:text-[7.9px] font-normal tracking-normal leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 ${
+                      className={`font-[system-ui,-apple-system,'Segoe_UI',Arial,sans-serif] text-[12.2px] md:text-[9.6px] font-normal tracking-normal leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 ${
                         tr.isCurrentUser ? 'text-[#3DB1FF]' : 'text-[#F0F2F7] md:text-[#EBEEF5]'
                       }`}
                     >
@@ -1053,7 +1053,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                       tr.profit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                     }`}
                   >
-                    {tr.profitDisplay ?? fmtMoney(tr.profit)}
+                    {tr.profit >= 30000 ? `${fmtMoney(30000)}+` : tr.profitDisplay ?? fmtMoney(tr.profit)}
                   </span>
                 </div>
               );
@@ -1204,7 +1204,9 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                       liveInspectedTrader.profit < 0 ? 'text-[#EC5543]' : 'text-[#0FAF59]'
                     }`}
                   >
-                    {liveInspectedTrader.profitDisplay ?? fmtMoney(liveInspectedTrader.profit)}
+                    {liveInspectedTrader.profit >= 30000
+                      ? `${fmtMoney(30000)}+`
+                      : liveInspectedTrader.profitDisplay ?? fmtMoney(liveInspectedTrader.profit)}
                   </div>
                   <div className="text-[11px] text-[#7D859F] mt-0.5">Trades profit</div>
                 </div>

@@ -2166,6 +2166,7 @@ export async function createCloudWithdrawalRequest(input: {
     return true;
   } catch (error) {
     if (isPermissionDeniedError(error)) {
+      console.error('createCloudWithdrawalRequest permission denied:', error);
       return false;
     }
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -2219,7 +2220,11 @@ export function subscribeSuperAdminWithdrawalRequests(
   onRulesNotDeployed?: () => void,
   onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
-  const q = query(collection(db, WITHDRAWAL_REQUESTS_COLLECTION), limit(100));
+  const q = query(
+    collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(100)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -2230,7 +2235,7 @@ export function subscribeSuperAdminWithdrawalRequests(
         const mapped = mapWithdrawalDoc(
           docSnap.id,
           docSnap.data() as Record<string, unknown>,
-          snapshot.metadata.hasPendingWrites
+          docSnap.metadata.hasPendingWrites
         );
         if (
           mapped.status !== 'pending' &&
@@ -2779,13 +2784,12 @@ export async function createDepositRequestInCloud(input: {
   if (!cleanId) return false;
 
   const amount = Math.max(1, Math.min(1000000, Number(input.amount.toFixed(2))));
-  const bonusAmount = Math.max(0, Math.min(1000000, Number(input.bonusAmount.toFixed(2))));
-  const totalCredit = Math.max(1, Math.min(2000000, Number(input.totalCredit.toFixed(2))));
-  const cleanCurrency =
-    (input.currency || 'USDT')
-      .toUpperCase()
-      .replace(/[^A-Z]/g, '')
-      .slice(0, 8) || 'USDT';
+  const maxBonus = Math.max(0, Math.floor(amount * 100) / 100);
+  const bonusAmount = Math.max(0, Math.min(maxBonus, Number(input.bonusAmount.toFixed(2))));
+  const maxTotal = Math.floor(amount * 200) / 100;
+  const rawTotal = Number.isFinite(input.totalCredit) ? input.totalCredit : amount + bonusAmount;
+  const totalCredit = Math.max(amount, Math.min(maxTotal, Number(rawTotal.toFixed(2))));
+  const cleanCurrency = sanitizeCurrency(input.currency || 'USDT');
 
   const dt = new Date(input.createdAtMs || Date.now());
   const defaultDate = `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}.${dt.getFullYear()}`;
@@ -2835,8 +2839,8 @@ export async function createDepositRequestInCloud(input: {
   try {
     await setDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanId), payload);
     return true;
-  } catch {
-    // Non-fatal while rules are pending manual console publish
+  } catch (error) {
+    console.error('createDepositRequestInCloud failed:', error);
     return false;
   }
 }
@@ -3015,7 +3019,11 @@ export function subscribeSuperAdminDepositRequests(
   onRulesNotDeployed?: () => void,
   onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
-  const q = query(collection(db, DEPOSIT_REQUESTS_COLLECTION), limit(100));
+  const q = query(
+    collection(db, DEPOSIT_REQUESTS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(100)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -3026,7 +3034,7 @@ export function subscribeSuperAdminDepositRequests(
         const mapped = mapDepositDoc(
           docSnap.id,
           docSnap.data() as Record<string, unknown>,
-          snapshot.metadata.hasPendingWrites
+          docSnap.metadata.hasPendingWrites
         );
         if (
           mapped.status !== 'pending' &&

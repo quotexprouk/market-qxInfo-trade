@@ -242,10 +242,8 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
     <div
       data-open={isOpen ? 'true' : 'false'}
       aria-hidden={!isOpen}
-      className={`qx-account-panel fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 ${
-        showVipSection
-          ? 'right-2 md:w-[376px] max-w-[calc(100vw-16px)]'
-          : 'right-auto w-[min(256px,calc(100vw-16px))] md:w-[248px]'
+      className={`qx-account-panel fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 right-auto w-[min(256px,calc(100vw-16px))] ${
+        showVipSection ? 'md:w-[376px]' : 'md:w-[248px]'
       } md:max-w-none max-h-[calc(100dvh-60px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] border border-[#1E212B] rounded-[6px] p-[9px] shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-stretch gap-1.5 z-50 select-none`}
     >
       {/* Left Column: Account Details & Live / Demo Switcher Card (#1C1F2D inside #000000 frame) */}
@@ -449,9 +447,9 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
         </div>
       </div>
 
-      {/* Right Column: Quick Links, VIP Section & Logout — visible to Admins, Sub-Admins, and granted VIP Members only */}
+      {/* Right Column: Quick Links & Logout — desktop/Windows only */}
       {showVipSection && (
-        <div className="w-[106px] min-[340px]:w-[122px] sm:w-[132px] bg-[#000000] px-2.5 min-[340px]:px-3 py-3 flex flex-col justify-between shrink-0">
+        <div className="hidden md:flex w-[106px] min-[340px]:w-[122px] sm:w-[132px] bg-[#000000] px-2.5 min-[340px]:px-3 py-3 flex-col justify-between shrink-0">
           <div className="flex flex-col gap-2.5">
             {(
               [
@@ -471,27 +469,6 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                 {label}
               </button>
             ))}
-
-            {/* VIP ACCESS button at bottom of dark menu (read-only for VIP Members, full access for Admins/Sub-Admins) */}
-            <button
-              type="button"
-              onClick={vipSectionReadOnly ? undefined : () => onNavAction('vipAccess')}
-              aria-disabled={vipSectionReadOnly || undefined}
-              className={`keep-light-text mt-0.5 w-full h-[31px] px-2 rounded-[5px] bg-[#211836] border border-[#6E34BC] shadow-[0_0_10px_rgba(110,52,188,0.2)] flex items-center justify-center gap-1.5 transition-colors ${
-                vipSectionReadOnly
-                  ? 'cursor-default select-none'
-                  : 'hover:bg-[#2B1F48] hover:border-[#8D4EE6] cursor-pointer'
-              }`}
-            >
-              <img
-                src="/assets/icons/icon_live_vip.png"
-                alt="VIP Access"
-                className="w-[13px] h-[13px] object-contain shrink-0"
-              />
-              <span className="text-[10.5px] font-extrabold tracking-[0.04em] uppercase bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent leading-none whitespace-nowrap">
-                VIP ACCESS
-              </span>
-            </button>
           </div>
 
           <button
@@ -757,7 +734,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   dailyNetLoss={dailyNetLoss}
                   accountEmail={accountEmail}
                   accountId={accountId}
-                  showVipSection={showVipSection}
+                  showVipSection={false}
                   vipSectionReadOnly={vipSectionReadOnly}
                   showAdvancedCharts={showAdvancedCharts}
                   onSelectMode={(m) => {

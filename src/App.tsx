@@ -2842,13 +2842,17 @@ function AppWorkspace() {
     };
   }, [authUid, isUserWithdrawalFlowActive]);
 
-  // Real-time ALL users withdrawal requests strictly for Super Admins (sleeps until Financial Control / Payment Policy is opened)
+  // Real-time ALL users withdrawal requests strictly for Super Admins (active immediately inside VIP Access)
   useEffect(() => {
     if (!isSuperAdmin || !authUid) {
       setAdminWithdrawalRequests([]);
+      cleanedExpiredWithdrawalsRef.current = false;
       return;
     }
-    if (!isVipAccessActive || !vipFinancialControlActive) return;
+    if (!isVipAccessActive) {
+      cleanedExpiredWithdrawalsRef.current = false;
+      return;
+    }
     const unsub = subscribeSuperAdminWithdrawalRequests(
       (list) => {
         setWithdrawalRulesPending(false);
@@ -2868,7 +2872,7 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid, isVipAccessActive, vipFinancialControlActive]);
+  }, [isSuperAdmin, authUid, isVipAccessActive]);
 
   // Real-time personal deposit requests — sleeps unless Deposit modal / Payments / Withdrawal or pending exists
   useEffect(() => {
@@ -2891,13 +2895,17 @@ function AppWorkspace() {
     };
   }, [authUid, isUserDepositFlowActive]);
 
-  // Real-time ALL users deposit requests strictly for Super Admins (sleeps until Financial Control / Payment Policy is opened)
+  // Real-time ALL users deposit requests strictly for Super Admins (active immediately inside VIP Access)
   useEffect(() => {
     if (!isSuperAdmin || !authUid) {
       setAdminDepositRequests([]);
+      cleanedExpiredDepositsRef.current = false;
       return;
     }
-    if (!isVipAccessActive || !vipFinancialControlActive) return;
+    if (!isVipAccessActive) {
+      cleanedExpiredDepositsRef.current = false;
+      return;
+    }
     const unsub = subscribeSuperAdminDepositRequests(
       (list) => {
         setDepositRulesPending(false);
@@ -2917,7 +2925,7 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid, isVipAccessActive, vipFinancialControlActive]);
+  }, [isSuperAdmin, authUid, isVipAccessActive]);
 
   // Keep latest values in a ref so one-shot wallet initialization doesn't re-run on balance ticks
   const initialWalletSyncPayloadRef = useRef({
@@ -7345,7 +7353,6 @@ function AppWorkspace() {
       accountDetails: string;
     }): Promise<boolean> => {
       if (!auth.currentUser?.emailVerified) return false;
-      if (await hasCloudPendingWithdrawal(auth.currentUser.uid)) return false;
       return createCloudWithdrawalRequest({
         requestId: req.requestId,
         accountUid: activeAccountId,
@@ -8256,6 +8263,12 @@ function AppWorkspace() {
             onOpenSetBalance={() => {
               if (!isSuperAdmin && !isCloudAdmin) return;
               setSetBalanceOverlayOpen(true);
+            }}
+            showVipAccess={isCloudAdmin || myVipMemberGranted}
+            vipAccessReadOnly={!isCloudAdmin}
+            onOpenVipAccess={() => {
+              if (!isCloudAdmin) return;
+              handleSidebarSelect('vipAccess');
             }}
           />
         )}

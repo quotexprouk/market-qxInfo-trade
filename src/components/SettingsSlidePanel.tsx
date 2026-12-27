@@ -26,6 +26,9 @@ interface SettingsSlidePanelProps {
   ownLiveBalance?: number;
   currencySymbol?: string;
   onOpenSetBalance?: () => void;
+  showVipAccess?: boolean;
+  vipAccessReadOnly?: boolean;
+  onOpenVipAccess?: () => void;
 }
 
 export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
@@ -34,12 +37,16 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
   ownLiveBalance = 0,
   currencySymbol = '$',
   onOpenSetBalance,
+  showVipAccess = false,
+  vipAccessReadOnly = true,
+  onOpenVipAccess,
 }) => {
   const { settings, updateSettings, t } = useSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [view, setView] = useState<'menu' | 'quotex'>('menu');
-  const activeView = canAccessSetBalance ? view : 'quotex';
+  const hasSubmenu = canAccessSetBalance || showVipAccess;
+  const activeView = hasSubmenu ? view : 'quotex';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -166,32 +173,70 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2B99FF] transition-all shrink-0" />
           </button>
 
-          {/* Bottom Button: SET BALANCE (moved from VIP Access Financial Control) */}
-          <button
-            type="button"
-            onClick={() => onOpenSetBalance?.()}
-            className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
-                <Wallet className="w-[17px] h-[17px] text-[#FFC470]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                  SET BALANCE
+          {/* Second Button: SET BALANCE (moved from VIP Access Financial Control) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenSetBalance?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
+                  <Wallet className="w-[17px] h-[17px] text-[#FFC470]" />
                 </div>
-                <div className="text-[11px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                  Live: {currencySymbol}
-                  {ownLiveBalance.toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  &bull; Edit balance
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                    SET BALANCE
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                    Live: {currencySymbol}
+                    {ownLiveBalance.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    &bull; Edit balance
+                  </div>
                 </div>
               </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
-          </button>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* Third Button: VIP ACCESS (transferred from Account Switcher balance menu) */}
+          {showVipAccess && (
+            <button
+              type="button"
+              onClick={vipAccessReadOnly ? undefined : () => onOpenVipAccess?.()}
+              aria-disabled={vipAccessReadOnly || undefined}
+              className={`group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] border border-[#6E34BC]/75 shadow-[0_0_12px_rgba(110,52,188,0.16)] flex items-center justify-between gap-3 transition-all text-left ${
+                vipAccessReadOnly
+                  ? 'cursor-default select-none'
+                  : 'hover:bg-[#211836] hover:border-[#8D4EE6] cursor-pointer'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#211836] border border-[#6E34BC] flex items-center justify-center shrink-0">
+                  <img
+                    src="/assets/icons/icon_live_vip.png"
+                    alt="VIP Access"
+                    className="w-[18px] h-[18px] object-contain shrink-0"
+                    draggable={false}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="keep-light-text text-[12.5px] font-extrabold uppercase tracking-[0.03em] bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent truncate">
+                    VIP ACCESS
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    {vipAccessReadOnly ? 'VIP member access' : 'Admin portal • Open panel'}
+                  </div>
+                </div>
+              </div>
+              {!vipAccessReadOnly && (
+                <ArrowRight className="w-4 h-4 text-[#8E96B0] group-hover:text-[#D8B4FF] transition-all shrink-0" />
+              )}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -202,7 +247,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
       {/* Header */}
       <div className="px-5 pt-4 pb-3 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          {canAccessSetBalance && (
+          {hasSubmenu && (
             <button
               type="button"
               onClick={() => setView('menu')}
