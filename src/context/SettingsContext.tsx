@@ -75,7 +75,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   language: 'en',
   timezoneOffsetMin: 360,
   theme: 'night',
-  gridOpacity: 8,
+  gridOpacity: 10,
   autoScrolling: true,
   oneClickTrade: true,
   performanceMode: true,
@@ -93,6 +93,7 @@ const STORAGE_KEY = 'qx_platform_settings_v2';
 const LEGACY_STORAGE_KEY = 'qx_platform_settings_v1';
 const SHORT_ORDER_MIGRATION_KEY = 'qx_short_order_default_on_v1';
 const CANDLE_COLORS_MIGRATION_KEY = 'qx_candle_colors_default_v1';
+const GRID_OPACITY_MIGRATION_KEY = 'qx_grid_opacity_default_10_v1';
 const BG_IDB_NAME = 'qx_platform_media_v1';
 const BG_IDB_STORE = 'assets';
 const BG_IDB_KEY = 'chartBackgroundImage';
@@ -830,15 +831,25 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!didMigrateCandleColors) {
         localStorage.setItem(CANDLE_COLORS_MIGRATION_KEY, '1');
       }
+      const didMigrateGridOpacity = localStorage.getItem(GRID_OPACITY_MIGRATION_KEY) === '1';
+      if (!didMigrateGridOpacity) {
+        localStorage.setItem(GRID_OPACITY_MIGRATION_KEY, '1');
+      }
       const savedV2 = localStorage.getItem(STORAGE_KEY);
       if (savedV2) {
         const parsedV2 = JSON.parse(savedV2) as Partial<PlatformSettings>;
         const shouldResetOldBear =
           !didMigrateCandleColors &&
           (!parsedV2.downCandleColor || parsedV2.downCandleColor.toUpperCase() === '#DB4635');
+        const shouldMigrateGrid =
+          !didMigrateGridOpacity &&
+          (parsedV2.gridOpacity === undefined || parsedV2.gridOpacity === 8);
         return {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...parsedV2,
+          gridOpacity: shouldMigrateGrid
+            ? DEFAULT_PLATFORM_SETTINGS.gridOpacity
+            : (parsedV2.gridOpacity ?? DEFAULT_PLATFORM_SETTINGS.gridOpacity),
           upCandleColor: didMigrateCandleColors
             ? (parsedV2.upCandleColor || DEFAULT_PLATFORM_SETTINGS.upCandleColor)
             : DEFAULT_PLATFORM_SETTINGS.upCandleColor,
