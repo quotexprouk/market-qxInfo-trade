@@ -1,5 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { X, Globe, ChevronDown, Minus, Plus, Check, Trash2 } from 'lucide-react';
+import {
+  X,
+  Globe,
+  ChevronDown,
+  Minus,
+  Plus,
+  Check,
+  Trash2,
+  ArrowLeft,
+  ArrowRight,
+  Wallet,
+} from 'lucide-react';
 import {
   useSettings,
   LANGUAGE_OPTIONS,
@@ -11,12 +22,24 @@ import { LanguageCode, ThemeMode } from '../types/trading';
 
 interface SettingsSlidePanelProps {
   onClose: () => void;
+  canAccessSetBalance?: boolean;
+  ownLiveBalance?: number;
+  currencySymbol?: string;
+  onOpenSetBalance?: () => void;
 }
 
-export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({ onClose }) => {
+export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
+  onClose,
+  canAccessSetBalance = false,
+  ownLiveBalance = 0,
+  currencySymbol = '$',
+  onOpenSetBalance,
+}) => {
   const { settings, updateSettings, t } = useSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [view, setView] = useState<'menu' | 'quotex'>('menu');
+  const activeView = canAccessSetBalance ? view : 'quotex';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,11 +127,93 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({ onClose 
   const needsDarkCheck = (hex: string) =>
     hex.toUpperCase() === '#FFFFFF' || hex.toUpperCase() === '#7BFFF7';
 
+  if (activeView === 'menu') {
+    return (
+      <div className="slide-panel-120fps fixed md:static inset-0 md:inset-auto w-full md:w-[282px] h-full bg-[#1C1F2D] md:border-r md:border-[#2C3144] flex flex-col shrink-0 z-40 md:z-30 shadow-2xl select-none">
+        {/* Header */}
+        <div className="px-5 pt-4 pb-3 flex items-center justify-between shrink-0">
+          <h2 className="text-[17px] font-bold text-white">{t('settingsTitle')}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Settings"
+            className="text-[#7D859F] hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Submenu Buttons */}
+        <div className="flex-1 overflow-y-auto dark-scroll px-4 pb-6 pt-2 flex flex-col gap-3">
+          {/* Top Button: Settings (exact blue gear + Settings text inside matching box border) */}
+          <button
+            type="button"
+            onClick={() => setView('quotex')}
+            className="group w-full min-h-[58px] px-4 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#026FD3]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/assets/icons/more/more_settings.png"
+                alt=""
+                aria-hidden="true"
+                className="w-[18px] h-[18px] object-contain shrink-0"
+                draggable={false}
+              />
+              <span className="text-[14px] font-normal text-[#026FD3] group-hover:text-[#2B99FF] truncate transition-colors">
+                {t('settingsTitle')}
+              </span>
+            </div>
+            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2B99FF] transition-all shrink-0" />
+          </button>
+
+          {/* Bottom Button: SET BALANCE (moved from VIP Access Financial Control) */}
+          <button
+            type="button"
+            onClick={() => onOpenSetBalance?.()}
+            className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
+                <Wallet className="w-[17px] h-[17px] text-[#FFC470]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                  SET BALANCE
+                </div>
+                <div className="text-[11px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                  Live: {currencySymbol}
+                  {ownLiveBalance.toLocaleString('en-US', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  &bull; Edit balance
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="slide-panel-120fps fixed md:static inset-0 md:inset-auto w-full md:w-[282px] h-full bg-[#1C1F2D] md:border-r md:border-[#2C3144] flex flex-col shrink-0 z-40 md:z-30 shadow-2xl select-none">
       {/* Header */}
       <div className="px-5 pt-4 pb-3 flex items-center justify-between shrink-0">
-        <h2 className="text-[17px] font-bold text-white">{t('settingsTitle')}</h2>
+        <div className="flex items-center gap-2 min-w-0">
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => setView('menu')}
+              aria-label="Back to Settings Menu"
+              className="w-[26px] h-[26px] rounded-[6px] bg-[#252B3E] hover:bg-[#323A52] text-[#CBD3E6] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <h2 className="text-[17px] font-bold text-white truncate">{t('settingsTitle')}</h2>
+        </div>
         <button
           type="button"
           onClick={onClose}

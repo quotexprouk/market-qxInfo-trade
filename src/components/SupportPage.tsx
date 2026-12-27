@@ -553,7 +553,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
     setErrorMsg(null);
     setSuccessBanner(null);
 
-    if (!messageText.trim() && attachments.length === 0) {
+    if (!messageText.trim()) {
       return;
     }
     if (!isVerifiedAuth) {
@@ -587,7 +587,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
         transactionId: selectedTx ? `#${selectedTx.id}` : '',
         transactionSummary: txSummary,
         text: messageText.trim(),
-        attachments,
+        attachments: [],
       });
       resetComposer();
       setSuccessBanner(`Request #${ticketId} submitted!`);
@@ -602,7 +602,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
 
   const handleSendFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTicket || (!replyDraft.trim() && replyAttachments.length === 0)) return;
+    if (!selectedTicket || !replyDraft.trim()) return;
     setSendingReply(true);
     setErrorMsg(null);
     try {
@@ -610,7 +610,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
         ticketId: selectedTicket.ticketId,
         userName,
         text: replyDraft.trim(),
-        attachments: replyAttachments,
+        attachments: [],
       });
       setReplyDraft('');
       setReplyAttachments([]);
@@ -935,9 +935,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   />
                   <button
                     type="submit"
-                    disabled={
-                      sendingReply || (!replyDraft.trim() && replyAttachments.length === 0)
-                    }
+                    disabled={sendingReply || !replyDraft.trim()}
                     className="h-[44px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#12C264] disabled:opacity-50 text-white text-[13.5px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     {sendingReply ? (
@@ -1238,7 +1236,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                             ) : (
                               relevantTransactions.map((tx) => (
                                 <button
-                                  key={tx.id}
+                                  key={`${tx.type}-${tx.id}`}
                                   type="button"
                                   onClick={() => {
                                     setSelectedTxId(tx.id);

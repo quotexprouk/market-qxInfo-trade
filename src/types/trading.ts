@@ -189,7 +189,7 @@ export interface PlatformSettings {
   language: LanguageCode;
   timezoneOffsetMin: number;
   theme: ThemeMode;
-  gridOpacity: number; // 0 - 100 (default 10)
+  gridOpacity: number; // 0 - 100 (default 8)
   autoScrolling: boolean;
   oneClickTrade: boolean;
   performanceMode: boolean;

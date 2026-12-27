@@ -412,7 +412,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     Select a member request
                   </div>
                   <div className="text-[12.5px] mt-1 max-w-[300px]">
-                    Read user messages, review screenshots, and send instant replies from here.
+                    Read user messages and send instant replies from here.
                   </div>
                 </div>
               ) : (
@@ -515,7 +515,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                               {msg.text && (
                                 <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                               )}
-                              {msg.attachments.length > 0 && (
+                              {isAdmin && msg.attachments.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
                                   {msg.attachments.map((src, idx) => (
                                     <button

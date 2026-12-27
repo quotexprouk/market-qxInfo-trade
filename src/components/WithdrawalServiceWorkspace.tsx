@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -18,7 +18,6 @@ import {
   Search,
   ShieldCheck,
   User,
-  Users,
   Wallet,
   X,
   XCircle,
@@ -36,7 +35,11 @@ import {
   EPAY_DEPOSIT_METHODS,
   POPULAR_DEPOSIT_METHODS,
 } from '../data/depositMethods';
-import { parseTransactionTimestamp } from '../utils/financialHistory';
+import {
+  WITHDRAWAL_RECENT_HISTORY_MS,
+  isWithdrawalPendingExpired,
+  parseTransactionTimestamp,
+} from '../utils/financialHistory';
 import { calculateWithdrawalFee } from '../utils/withdrawalFee';
 import { WithdrawalFeeBadge } from './WithdrawalFeeBadge';
 
@@ -87,14 +90,7 @@ const RECEIVE_TYPE_SUGGESTIONS = [
   'Account Email',
 ];
 
-type WithdrawalSubTab =
-  | null
-  | 'allUsers'
-  | 'pending'
-  | 'failed'
-  | 'succeeded'
-  | 'recent'
-  | 'edit';
+type WithdrawalSubTab = null | 'pending' | 'edit' | 'recent';
 
 interface WithdrawalUserSummary {
   key: string;
@@ -164,11 +160,22 @@ function formatReviewedTime(ms?: number): string {
   }
 }
 
-function statusMeta(status: WithdrawalRequestStatus): {
+function getEffectiveStatus(
+  req: CloudWithdrawalRequest,
+  nowMs: number
+): WithdrawalRequestStatus {
+  return isWithdrawalPendingExpired(req.createdAtMs, req.status, nowMs) ? 'failed' : req.status;
+}
+
+function statusMeta(
+  req: CloudWithdrawalRequest,
+  nowMs: number
+): {
   label: string;
   className: string;
   dotColor: string;
 } {
+  const status = getEffectiveStatus(req, nowMs);
   if (status === 'succeeded') {
     return {
       label: 'Succeeded',
@@ -178,7 +185,7 @@ function statusMeta(status: WithdrawalRequestStatus): {
   }
   if (status === 'failed') {
     return {
-      label: 'Failed',
+      label: req.status === 'pending' ? 'Expired / Failed' : 'Failed',
       className: 'bg-[#EC5543]/18 border-[#EC5543]/50 text-[#FF8C82]',
       dotColor: 'bg-[#FF6F61]',
     };
@@ -234,6 +241,8 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [connectingCloud, setConnectingCloud] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const autoExpiredIdsRef = useRef<Set<string>>(new Set());
 
   // Edit withdrawal modal states
   const [editingReq, setEditingReq] = useState<CloudWithdrawalRequest | null>(null);
@@ -251,6 +260,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
 
   useEffect(() => {
     if (!open) return;
+    setNowMs(Date.now());
     setActiveTab(null);
     setSearchQuery('');
     setExpandedUserKey(null);
@@ -266,6 +276,35 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     setExpandedReqId(null);
     setFeedback(null);
   }, [activeTab]);
+
+  // Periodic clock check for 48-hour auto-expiry and 3-day recent history (zero Firestore reads)
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  // Auto-fail expired (>48h) pending withdrawals once per requestId while Super Admin has Withdrawal Service open
+  useEffect(() => {
+    if (!open || !isCloudAdminConnected) return;
+    const expired = withdrawalRequests.filter(
+      (req) =>
+        req.status === 'pending' &&
+        isWithdrawalPendingExpired(req.createdAtMs, req.status, nowMs) &&
+        !autoExpiredIdsRef.current.has(req.requestId)
+    );
+    if (expired.length === 0) return;
+
+    for (const req of expired.slice(0, 15)) {
+      autoExpiredIdsRef.current.add(req.requestId);
+      void onReviewWithdrawal(req, 'failed', {
+        adminNote: 'Expired after 48 hours',
+        refundLiveBalance: false,
+      }).catch(() => {
+        // Ignore transient network errors; UI already removes expired pending withdrawals and shows them as failed
+      });
+    }
+  }, [open, isCloudAdminConnected, withdrawalRequests, nowMs, onReviewWithdrawal]);
 
   useEffect(() => {
     if (!open) return;
@@ -348,10 +387,11 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
       }
 
       summary.requests.push(req);
-      if (req.status === 'pending') {
+      const effStatus = getEffectiveStatus(req, nowMs);
+      if (effStatus === 'pending') {
         summary.pendingCount += 1;
         summary.pendingTotal += req.amount;
-      } else if (req.status === 'succeeded') {
+      } else if (effStatus === 'succeeded') {
         summary.succeededCount += 1;
         summary.succeededTotal += req.amount;
       } else {
@@ -366,7 +406,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     return Array.from(grouped.values()).sort(
       (a, b) => b.latestRequestAtMs - a.latestRequestAtMs
     );
-  }, [managedUsers, sortedRequests]);
+  }, [managedUsers, sortedRequests, nowMs]);
 
   const userSummaryByReq = useMemo(() => {
     const map = new Map<string, WithdrawalUserSummary>();
@@ -378,22 +418,20 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     return map;
   }, [withdrawalUsers]);
 
+  // Strictly unverified pending withdrawals within 48 hours for ALL users (admins + normal users)
   const pendingRequests = useMemo(
-    () => sortedRequests.filter((r) => r.status === 'pending'),
-    [sortedRequests]
+    () =>
+      sortedRequests.filter(
+        (r) => r.status === 'pending' && !isWithdrawalPendingExpired(r.createdAtMs, r.status, nowMs)
+      ),
+    [sortedRequests, nowMs]
   );
-  const failedRequests = useMemo(
-    () => sortedRequests.filter((r) => r.status === 'failed'),
-    [sortedRequests]
-  );
-  const succeededRequests = useMemo(
-    () => sortedRequests.filter((r) => r.status === 'succeeded'),
-    [sortedRequests]
-  );
-  const failedUsers = useMemo(
-    () => withdrawalUsers.filter((u) => u.failedCount > 0),
-    [withdrawalUsers]
-  );
+
+  // Strictly last 3 days of withdrawal history for All Recent History
+  const recentThreeDayRequests = useMemo(() => {
+    const cutoffMs = nowMs - WITHDRAWAL_RECENT_HISTORY_MS;
+    return sortedRequests.filter((r) => !r.createdAtMs || r.createdAtMs >= cutoffMs);
+  }, [sortedRequests, nowMs]);
 
   const inspectedUser = useMemo(
     () => (inspectedUserKey ? withdrawalUsers.find((u) => u.key === inspectedUserKey) ?? null : null),
@@ -565,7 +603,8 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     }
   ) => {
     const isExpanded = expandedReqId === req.requestId;
-    const meta = statusMeta(req.status);
+    const effStatus = getEffectiveStatus(req, nowMs);
+    const meta = statusMeta(req, nowMs);
     const userInfo = userSummaryByReq.get(req.requestId);
     const isSaving = savingReqId === req.requestId;
 
@@ -669,7 +708,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
         </div>
 
         {/* Always-visible quick verification strip for Pending tab */}
-        {opts?.showReviewButtons && req.status === 'pending' && (
+        {opts?.showReviewButtons && effStatus === 'pending' && (
           <div className="px-4 py-2.5 bg-[#161A26] border-t border-[#262C3F] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] min-w-0">
               <span className="text-[#8E96B0] font-bold">{req.receiveType}:</span>
@@ -800,7 +839,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
               </div>
             )}
 
-            {opts?.showReviewButtons && req.status === 'pending' && (
+            {opts?.showReviewButtons && effStatus === 'pending' && (
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
@@ -957,7 +996,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
 
             <div className="flex flex-col gap-2">
               {u.requests.map((req, rIdx) => {
-                const sm = statusMeta(req.status);
+                const sm = statusMeta(req, nowMs);
                 return (
                   <div
                     key={req.requestId}
@@ -1018,36 +1057,27 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     );
   };
 
-  const tabHeaderInfo: Record<Exclude<WithdrawalSubTab, null>, { title: string; subtitle: string; icon: React.ReactNode }> = {
-    allUsers: {
-      title: 'All Withdrawal Users',
-      subtitle: 'Serial list of all users who have submitted at least one withdrawal request.',
-      icon: <Users className="w-4 h-4 text-[#5CC2FF]" />,
-    },
+  const tabHeaderInfo: Record<
+    Exclude<WithdrawalSubTab, null>,
+    { title: string; subtitle: string; icon: React.ReactNode }
+  > = {
     pending: {
-      title: 'All Pending Withdrawals',
-      subtitle: 'Review pending requests and verify using Approve, Reject, or Reject & Refund.',
+      title: 'All Pending Withdrawal',
+      subtitle:
+        'Unverified pending withdrawal requests for all users (48-hour window). Expired requests auto-fail and leave this list.',
       icon: <Clock className="w-4 h-4 text-[#FFC470]" />,
     },
-    failed: {
-      title: 'All Failed Withdrawals',
-      subtitle: 'Complete list of rejected and failed withdrawal requests per user.',
-      icon: <XCircle className="w-4 h-4 text-[#FF8C82]" />,
-    },
-    succeeded: {
-      title: 'Success Withdrawals',
-      subtitle: 'Archive of approved withdrawal requests saved for review and audit.',
-      icon: <CheckCircle2 className="w-4 h-4 text-[#2CE07F]" />,
+    edit: {
+      title: 'Withdrawal History Edite',
+      subtitle:
+        'Edit withdrawal date, time, payment method, wallet, amount, or status live across devices.',
+      icon: <Edit3 className="w-4 h-4 text-[#2CE07F]" />,
     },
     recent: {
       title: 'All Recent History',
-      subtitle: 'Chronological timeline of all pending, succeeded, and failed withdrawals.',
+      subtitle:
+        'Recent withdrawal history from the last 3 days. Records older than 3 days are automatically removed from this list.',
       icon: <History className="w-4 h-4 text-[#D8B8FF]" />,
-    },
-    edit: {
-      title: 'User History Edit',
-      subtitle: 'Edit withdrawal date, time, payment method, wallet, amount, or status live across devices.',
-      icon: <Edit3 className="w-4 h-4 text-[#2CE07F]" />,
     },
   };
 
@@ -1109,7 +1139,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       </span>
                     </div>
                     <p className="text-[12px] text-[#8E96B0] mt-0.5 leading-relaxed">
-                      Manage withdrawal users, manual pending verification, failed/succeeded archives, recent timeline, and live history editing.
+                      Pending withdrawals stay active for 48 hours (auto-failed after expiry). Recent history retains the last 3 days.
                     </p>
                   </div>
 
@@ -1135,131 +1165,43 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                   </div>
                 )}
 
-                {/* 6 Interactive Box Buttons */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
-                  {/* BOX 1: ALL WITHDRAWAL USER */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('allUsers')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/65 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/50 flex items-center justify-center shrink-0">
-                        <Users className="w-[18px] h-[18px] text-[#4DB8FF]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          ALL WITHDRAWAL USER
-                        </div>
-                        <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                          {withdrawalUsers.length} users with withdrawals
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
-                  </button>
-
-                  {/* BOX 2: ALL PENDING WITHDRAWAL */}
+                {/* ONLY 3 Options inside Withdrawal Service */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-3.5">
+                  {/* OPTION 1: All Pending Withdrawal */}
                   <button
                     type="button"
                     onClick={() => setActiveTab('pending')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                    className="group min-h-[92px] px-4 py-4 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#2B2214] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
-                        <Clock className="w-[18px] h-[18px] text-[#FFC470]" />
+                      <div className="w-[44px] h-[44px] rounded-[8px] bg-[#2B2214] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
+                        <Clock className="w-[19px] h-[19px] text-[#FFC470]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          ALL PENDING WITHDRAWAL
+                        <div className="text-[13px] font-extrabold text-white tracking-[0.02em] truncate">
+                          All Pending Withdrawal
                         </div>
                         <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                          {pendingRequests.length} awaiting manual review
+                          {pendingRequests.length} pending
                         </div>
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                   </button>
 
-                  {/* BOX 3: ALL FAILED WITHDRAWAL */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('failed')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#2E1A1B] border border-[#EC5543]/55 flex items-center justify-center shrink-0">
-                        <XCircle className="w-[18px] h-[18px] text-[#FF8C82]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          ALL FAILED WITHDRAWAL
-                        </div>
-                        <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                          {failedRequests.length} failed / rejected
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
-                  </button>
-
-                  {/* BOX 4: SUCCESS WITHDRAWAL */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('succeeded')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                        <CheckCircle2 className="w-[18px] h-[18px] text-[#2CE07F]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          SUCCESS WITHDRAWAL
-                        </div>
-                        <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                          {succeededRequests.length} approved &amp; verified
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
-                  </button>
-
-                  {/* BOX 5: ALL RECENT HISTORY */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('recent')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#211836] border border-[#6E34BC]/70 flex items-center justify-center shrink-0">
-                        <History className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          ALL RECENT HISTORY
-                        </div>
-                        <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                          {sortedRequests.length} total records
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                  </button>
-
-                  {/* BOX 6: USER HISTORY EDIT */}
+                  {/* OPTION 2: Withdrawal History Edite */}
                   <button
                     type="button"
                     onClick={() => setActiveTab('edit')}
-                    className="group min-h-[86px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#2CE07F]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                    className="group min-h-[92px] px-4 py-4 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#2CE07F]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-[42px] h-[42px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/50 flex items-center justify-center shrink-0">
-                        <Edit3 className="w-[18px] h-[18px] text-[#2CE07F]" />
+                      <div className="w-[44px] h-[44px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/50 flex items-center justify-center shrink-0">
+                        <Edit3 className="w-[19px] h-[19px] text-[#2CE07F]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                          USER HISTORY EDIT
+                        <div className="text-[13px] font-extrabold text-white tracking-[0.02em] truncate">
+                          Withdrawal History Edite
                         </div>
                         <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
                           Edit time, method &amp; amount live
@@ -1268,9 +1210,31 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                     </div>
                     <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                   </button>
+
+                  {/* OPTION 3: All Recent History */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('recent')}
+                    className="group min-h-[92px] px-4 py-4 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-[44px] h-[44px] rounded-[8px] bg-[#211836] border border-[#6E34BC]/70 flex items-center justify-center shrink-0">
+                        <History className="w-[19px] h-[19px] text-[#D8B8FF]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-extrabold text-white tracking-[0.02em] truncate">
+                          All Recent History
+                        </div>
+                        <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                          {recentThreeDayRequests.length} records (last 3 days)
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
+                  </button>
                 </div>
 
-                {/* Compact Summary Footer */}
+                {/* Minimal Cloud Status Footer */}
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-[#2C3348] text-[11px] text-[#8E96B0]">
                   <span className="flex items-center gap-1.5">
                     <Wallet className="w-3.5 h-3.5 text-[#2CE07F]" />
@@ -1278,15 +1242,6 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                     <span className="text-[#2CE07F] font-semibold">
                       {cloudAuthEmail || 'Not connected'}
                     </span>
-                  </span>
-                  <span className="font-mono-num">
-                    <strong className="text-[#FFC470]">{pendingRequests.length}</strong> Pending
-                  </span>
-                  <span className="font-mono-num">
-                    <strong className="text-[#2CE07F]">{succeededRequests.length}</strong> Succeeded
-                  </span>
-                  <span className="font-mono-num">
-                    <strong className="text-[#FF8C82]">{failedRequests.length}</strong> Failed
                   </span>
                 </div>
               </section>
@@ -1342,7 +1297,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={
-                          activeTab === 'allUsers' || activeTab === 'edit'
+                          activeTab === 'edit'
                             ? 'Search by email, UID, name, or country...'
                             : 'Search by email, UID, request ID, method, or wallet...'
                         }
@@ -1369,30 +1324,13 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       </div>
                     )}
 
-                    {/* TAB 1: ALL WITHDRAWAL USER */}
-                    {activeTab === 'allUsers' && (() => {
-                      const list = withdrawalUsers.filter(matchesUserSearch);
-                      if (list.length === 0) {
-                        return (
-                          <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No users with withdrawal requests found.
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="flex flex-col gap-2.5">
-                          {list.map((u, idx) => renderUserCard(u, idx + 1, 'details'))}
-                        </div>
-                      );
-                    })()}
-
-                    {/* TAB 2: ALL PENDING WITHDRAWAL */}
+                    {/* OPTION 1: All Pending Withdrawal (48h window, all users) */}
                     {activeTab === 'pending' && (() => {
                       const list = pendingRequests.filter(matchesReqSearch);
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No pending withdrawal requests waiting for verification.
+                            No pending withdrawal requests within the 48-hour window.
                           </div>
                         );
                       }
@@ -1409,97 +1347,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       );
                     })()}
 
-                    {/* TAB 3: ALL FAILED WITHDRAWAL */}
-                    {activeTab === 'failed' && (() => {
-                      const list = failedRequests.filter(matchesReqSearch);
-                      return (
-                        <div className="flex flex-col gap-4">
-                          {failedUsers.length > 0 && (
-                            <div className="bg-[#212636] border border-[#EC5543]/35 rounded-[9px] p-4">
-                              <div className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#FF8C82] mb-2.5">
-                                Failed Count by User ({failedUsers.length})
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {failedUsers.map((u) => (
-                                  <button
-                                    key={u.key}
-                                    type="button"
-                                    onClick={() => setInspectedUserKey(u.key)}
-                                    className="px-3 py-1.5 rounded-[6px] bg-[#181C29] hover:bg-[#23293C] border border-[#2E354B] text-[11.5px] font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <span>{u.fullName}</span>
-                                    <span className="px-1.5 py-[1px] rounded-[4px] bg-[#EC5543]/20 text-[#FF8C82] font-mono-num text-[10px]">
-                                      {u.failedCount} failed
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {list.length === 0 ? (
-                            <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                              No failed or rejected withdrawals found.
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-2.5">
-                              {list.map((req, idx) =>
-                                renderWithdrawalRow(req, {
-                                  serialNo: idx + 1,
-                                  showInspectUser: true,
-                                })
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* TAB 4: SUCCESS WITHDRAWAL */}
-                    {activeTab === 'succeeded' && (() => {
-                      const list = succeededRequests.filter(matchesReqSearch);
-                      if (list.length === 0) {
-                        return (
-                          <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No succeeded withdrawal records found yet.
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="flex flex-col gap-2.5">
-                          {list.map((req, idx) =>
-                            renderWithdrawalRow(req, {
-                              serialNo: idx + 1,
-                              showInspectUser: true,
-                            })
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* TAB 5: ALL RECENT HISTORY */}
-                    {activeTab === 'recent' && (() => {
-                      const list = sortedRequests.filter(matchesReqSearch);
-                      if (list.length === 0) {
-                        return (
-                          <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No recent withdrawal history available.
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="flex flex-col gap-2.5">
-                          {list.map((req, idx) =>
-                            renderWithdrawalRow(req, {
-                              serialNo: idx + 1,
-                              showInspectUser: true,
-                            })
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* TAB 6: USER HISTORY EDIT */}
+                    {/* OPTION 2: Withdrawal History Edite (Unchanged live edit workflow) */}
                     {activeTab === 'edit' && (() => {
                       const list = withdrawalUsers.filter(matchesUserSearch);
                       if (list.length === 0) {
@@ -1512,6 +1360,28 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       return (
                         <div className="flex flex-col gap-2.5">
                           {list.map((u, idx) => renderUserCard(u, idx + 1, 'edit'))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* OPTION 3: All Recent History (Last 3 days only) */}
+                    {activeTab === 'recent' && (() => {
+                      const list = recentThreeDayRequests.filter(matchesReqSearch);
+                      if (list.length === 0) {
+                        return (
+                          <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
+                            No recent withdrawal history in the last 3 days.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex flex-col gap-2.5">
+                          {list.map((req, idx) =>
+                            renderWithdrawalRow(req, {
+                              serialNo: idx + 1,
+                              showInspectUser: true,
+                            })
+                          )}
                         </div>
                       );
                     })()}
@@ -1590,7 +1460,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
 
                     <div className="flex flex-col gap-2">
                       {inspectedUser.requests.map((r) => {
-                        const sm = statusMeta(r.status);
+                        const sm = statusMeta(r, nowMs);
                         return (
                           <div
                             key={r.requestId}

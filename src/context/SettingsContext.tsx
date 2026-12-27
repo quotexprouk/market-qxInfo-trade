@@ -75,7 +75,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   language: 'en',
   timezoneOffsetMin: 360,
   theme: 'night',
-  gridOpacity: 10,
+  gridOpacity: 8,
   autoScrolling: true,
   oneClickTrade: true,
   performanceMode: true,
@@ -93,7 +93,7 @@ const STORAGE_KEY = 'qx_platform_settings_v2';
 const LEGACY_STORAGE_KEY = 'qx_platform_settings_v1';
 const SHORT_ORDER_MIGRATION_KEY = 'qx_short_order_default_on_v1';
 const CANDLE_COLORS_MIGRATION_KEY = 'qx_candle_colors_default_v1';
-const GRID_OPACITY_MIGRATION_KEY = 'qx_grid_opacity_default_10_v1';
+const GRID_OPACITY_MIGRATION_KEY = 'qx_grid_opacity_default_8_v1';
 const BG_IDB_NAME = 'qx_platform_media_v1';
 const BG_IDB_STORE = 'assets';
 const BG_IDB_KEY = 'chartBackgroundImage';
@@ -843,7 +843,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           (!parsedV2.downCandleColor || parsedV2.downCandleColor.toUpperCase() === '#DB4635');
         const shouldMigrateGrid =
           !didMigrateGridOpacity &&
-          (parsedV2.gridOpacity === undefined || parsedV2.gridOpacity === 8);
+          (parsedV2.gridOpacity === undefined || parsedV2.gridOpacity === 10);
         return {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...parsedV2,
@@ -865,9 +865,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const shouldResetOldBear =
           !didMigrateCandleColors &&
           (!parsedV1.downCandleColor || parsedV1.downCandleColor.toUpperCase() === '#DB4635');
+        const shouldMigrateGrid =
+          !didMigrateGridOpacity &&
+          (parsedV1.gridOpacity === undefined || parsedV1.gridOpacity === 10);
         return {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...parsedV1,
+          gridOpacity: shouldMigrateGrid
+            ? DEFAULT_PLATFORM_SETTINGS.gridOpacity
+            : (parsedV1.gridOpacity ?? DEFAULT_PLATFORM_SETTINGS.gridOpacity),
           upCandleColor: didMigrateCandleColors
             ? (parsedV1.upCandleColor || DEFAULT_PLATFORM_SETTINGS.upCandleColor)
             : DEFAULT_PLATFORM_SETTINGS.upCandleColor,

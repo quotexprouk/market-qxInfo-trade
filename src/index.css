@@ -1760,3 +1760,122 @@ button:active,
 .qx-ptr-fade-in {
   animation: qxPtrFadeIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+@keyframes qxLiveChatNudge120 {
+  0%, 100% {
+    transform: translate3d(-12px, 0, 0);
+  }
+  50% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
+.qx-live-chat-nudge-120 {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  animation: qxLiveChatNudge120 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes qxTelegramGlow120 {
+  0%, 100% {
+    opacity: 0.18;
+    transform: scale(1) translateZ(0);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.08) translateZ(0);
+  }
+}
+
+.qx-telegram-glow-120 {
+  will-change: transform, opacity;
+  animation: qxTelegramGlow120 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes qxAdvCandleOne {
+  0%, 100% {
+    transform: scaleY(0.84) translateZ(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1.06) translateZ(0);
+    opacity: 1;
+  }
+}
+
+@keyframes qxAdvCandleTwo {
+  0%, 100% {
+    transform: scaleY(0.76) translateZ(0);
+    opacity: 0.62;
+  }
+  55% {
+    transform: scaleY(1.08) translateZ(0);
+    opacity: 1;
+  }
+}
+
+@keyframes qxAdvScanSweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.65;
+  }
+  70% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.qx-adv-candle-1 {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  animation: qxAdvCandleOne 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.qx-adv-candle-2 {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  animation: qxAdvCandleTwo 1.9s cubic-bezier(0.45, 0, 0.55, 1) 0.35s infinite;
+}
+
+.qx-adv-scan-sweep {
+  will-change: transform, opacity;
+  animation: qxAdvScanSweep 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes qxVipArrowBuy {
+  0%, 100% {
+    transform: translate3d(0, 2px, 0) scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes qxVipArrowSell {
+  0%, 100% {
+    transform: translate3d(0, -2px, 0) scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate3d(0, 4px, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+.qx-vip-arrow-buy {
+  will-change: transform, opacity;
+  animation: qxVipArrowBuy 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.qx-vip-arrow-sell {
+  will-change: transform, opacity;
+  animation: qxVipArrowSell 1.5s cubic-bezier(0.45, 0, 0.55, 1) 0.75s infinite;
+}

@@ -1375,7 +1375,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                       const netVal = ov ? ov.netProfit : null;
                       return (
                         <div
-                          key={user.uid}
+                          key={user.id || user.uid}
                           className="rounded-[8px] bg-[#212636] border border-[#2E354B] hover:border-[#3D4764] px-4 py-3.5 flex items-center justify-between gap-3 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -1864,6 +1864,7 @@ interface VipIndicatorsPageProps {
   utcNowMs: number;
   onSaveConfig: (next: VipIndicatorConfig) => void;
   onBackToTrade: () => void;
+  onBack?: () => void;
 }
 
 export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
@@ -1880,6 +1881,7 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
   utcNowMs,
   onSaveConfig,
   onBackToTrade,
+  onBack,
 }) => {
   const [lang, setLang] = useVipWorkspaceLang();
   const isBn = lang === 'bn';
@@ -2048,11 +2050,12 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
 
               <button
                 type="button"
-                onClick={onBackToTrade}
+                onClick={() => (onBack ?? onBackToTrade)()}
+                aria-label={isBn ? 'ফিরে যান' : 'Back'}
                 className="h-[36px] px-3.5 rounded-[6px] bg-[#2B3040] hover:bg-[#363E54] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>{isBn ? 'চার্ট' : 'Chart'}</span>
+                <span>{onBack ? (isBn ? 'ফিরে যান' : 'Back') : isBn ? 'চার্ট' : 'Chart'}</span>
               </button>
 
               <VipLangSwitcher lang={lang} onChange={setLang} />
@@ -2236,6 +2239,26 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
   return (
     <div className="flex-1 bg-[#1C1F2D] overflow-y-auto dark-scroll p-4 sm:p-6 select-none">
       <div className="max-w-[1280px] mx-auto flex flex-col gap-5">
+        {/* Top Bar with Back Button */}
+        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] px-4 py-3 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => (onBack ?? onBackToTrade)()}
+              aria-label={isBn ? 'ফিরে যান' : 'Back'}
+              className="h-[36px] px-3.5 rounded-[6px] bg-[#2B3040] hover:bg-[#363E54] border border-[#3B435D] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{isBn ? 'ফিরে যান' : 'Back'}</span>
+            </button>
+            <h1 className="text-[15.5px] sm:text-[17px] font-extrabold text-white truncate">
+              {isBn ? 'ভিআইপি ইন্ডিকেটরস' : 'VIP Indicators'}
+            </h1>
+          </div>
+
+          <VipLangSwitcher lang={lang} onChange={setLang} />
+        </div>
+
         {/* Main Indicator Controls + VIP License Info Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-5">
           {/* Left Panel: All Candlestick BUY/SELL Indicator Controls */}

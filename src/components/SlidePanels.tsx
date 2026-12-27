@@ -4,25 +4,25 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowLeft,
+  ArrowRight,
+  CandlestickChart,
   Send,
   CheckCircle2,
-  Info,
-  ArrowUp,
-  ArrowDown,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import { AssetPair, TradeOrder } from '../types/trading';
 import {
   AutoSignalItem,
   LeaderboardTrader,
   formatLeaderboardPosition,
-  getAutoSignalsAtTime,
   getDailyLeaderboardCycle,
   getDemoLeaderboardForCycle,
   mergeLeaderboardWithVipOverrides,
 } from '../data/signalsAndLeaderboard';
 import { getLeaderboardFlagIcon } from '../data/countryFlags';
 import type { PublicLeaderboardOverride } from '../firebase';
-import { useSettings, formatTzHm } from '../context/SettingsContext';
+import { useSettings } from '../context/SettingsContext';
 import { MobileBottomNav, MobileNavKey } from './MobileBottomNav';
 
 interface SupportSlidePanelProps {
@@ -395,11 +395,20 @@ interface MoreSlidePanelProps {
   onOpenSettings?: () => void;
   onOpenLogout?: () => void;
   onOpenJoinUs?: () => void;
+  canAccessVipTools?: boolean;
+  onOpenAdvancedCharts?: () => void;
+  onOpenVipIndicators?: () => void;
   onMobileNavSelect?: (key: MobileNavKey) => void;
-  onExecuteSignal: (signal: AutoSignalItem) => void;
+  onExecuteSignal?: (signal: AutoSignalItem) => void;
+  initialSubMode?: MoreSubMode;
 }
 
-type MoreSubMode = 'menu' | 'leaderboard' | 'signals';
+type MoreSubMode =
+  | 'menu'
+  | 'leaderboard'
+  | 'signals'
+  | 'signals_advance_charts'
+  | 'signals_vip_indicators';
 
 const formatUtcHm = (ms: number) => {
   const d = new Date(ms);
@@ -432,16 +441,16 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   onOpenSettings,
   onOpenLogout,
   onOpenJoinUs,
+  canAccessVipTools = false,
+  onOpenAdvancedCharts,
+  onOpenVipIndicators,
   onMobileNavSelect,
-  onExecuteSignal,
+  initialSubMode = 'menu',
 }) => {
   const { settings, t } = useSettings();
-  const [subMode, setSubMode] = useState<MoreSubMode>('menu');
+  const [subMode, setSubMode] = useState<MoreSubMode>(initialSubMode);
   const [showRatingInfo, setShowRatingInfo] = useState(false);
-  const [showSignalsInfo, setShowSignalsInfo] = useState(false);
   const [inspectedTrader, setInspectedTrader] = useState<LeaderboardTrader | null>(null);
-  const [placedSignalIds, setPlacedSignalIds] = useState<Record<string, boolean>>({});
-  const [pendingConfirmSignal, setPendingConfirmSignal] = useState<AutoSignalItem | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const deferredInstallPromptRef = useRef<{
     prompt: () => Promise<void>;
@@ -638,11 +647,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
     userDisplayProfit,
     userLiveStats,
   ]);
-
-  const activeSignals = useMemo(
-    () => getAutoSignalsAtTime(utcNowMs, allPairs),
-    [Math.floor(utcNowMs / 1000), allPairs]
-  );
 
   const fmtMoney = (amt: number, forceSign = false) => {
     const abs = Math.abs(amt).toLocaleString('en-US', {
@@ -1232,250 +1236,433 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
         </>
       )}
 
-      {/* SIGNALS -> TRADING SIGNALS (Screenshot 013647) */}
-      {subMode === 'signals' && (
+      {/* SIGNALS PAGES — ADVANCE CHARTS & VIP INDICATORS */}
+      {(subMode === 'signals' ||
+        subMode === 'signals_advance_charts' ||
+        subMode === 'signals_vip_indicators') && (
         <>
-          {/* Header */}
-          <div className="px-3.5 md:px-4 pt-[clamp(10px,1.7svh,14px)] md:pt-3.5 pb-[clamp(8px,1.3svh,12px)] md:pb-2.5 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5">
+          {/* Shared Header */}
+          <div className="px-3.5 md:px-4 pt-[clamp(10px,1.7svh,14px)] md:pt-3.5 pb-[clamp(8px,1.3svh,12px)] md:pb-3 flex items-center justify-between border-b border-[#2A3042] shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => setSubMode('menu')}
-                aria-label="Back to More"
-                className="text-[#D7DCE8] md:text-[#8E96B0] hover:text-white cursor-pointer p-0.5 md:p-0"
+                onClick={() =>
+                  setSubMode(subMode === 'signals' ? 'menu' : 'signals')
+                }
+                aria-label={subMode === 'signals' ? 'Back to More' : 'Back to Signals'}
+                className="text-[#D7DCE8] md:text-[#8E96B0] hover:text-white cursor-pointer p-0.5 md:p-0 shrink-0"
               >
                 <ArrowLeft className="w-[18px] h-[18px] md:w-4 md:h-4" />
               </button>
-              <h2 className="text-[20px] md:text-[16px] font-bold text-white leading-tight">Trading Signals</h2>
+              <h2 className="text-[20px] md:text-[16px] font-bold text-white leading-tight truncate">
+                {subMode === 'signals_advance_charts'
+                  ? 'Advance Charts'
+                  : subMode === 'signals_vip_indicators'
+                  ? 'VIP Indicators'
+                  : t('signalsTitle')}
+              </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Trading Signals"
-              className="text-[#7D859F] hover:text-white cursor-pointer p-1 -mr-1 md:p-0 md:mr-0"
+              aria-label="Close Signals"
+              className="text-[#7D859F] hover:text-white cursor-pointer p-1 -mr-1 md:p-0 md:mr-0 shrink-0"
             >
               <X className="w-[20px] h-[20px] md:w-4 md:h-4 stroke-[1.8]" />
             </button>
           </div>
 
-          {/* ABOUT SIGNALS + CURRENT SIGNALS */}
-          <div className="px-3.5 pb-[clamp(8px,1.3svh,11px)] md:pb-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowSignalsInfo((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 md:py-1.5 rounded-full bg-[#1B253B] border border-[#253555] hover:bg-[#22304D] text-[10.5px] md:text-[10px] font-bold tracking-[0.04em] text-[#0095FF] cursor-pointer"
-            >
-              <Info className="w-4 h-4 md:w-3.5 md:h-3.5" />
-              <span>ABOUT SIGNALS</span>
-            </button>
+          {/* 1. Signals Main Menu */}
+          {subMode === 'signals' && (
+            <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-5 flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (canAccessVipTools) {
+                    onOpenAdvancedCharts?.();
+                  } else {
+                    setSubMode('signals_advance_charts');
+                  }
+                }}
+                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                    <CandlestickChart className="w-[18px] h-[18px] text-[#7AC7FF]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
+                      ADVANCE CHARTS
+                    </div>
+                    {!canAccessVipTools && (
+                      <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                        2 candles ahead &bull; Min $500
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {canAccessVipTools ? (
+                  <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#7AC7FF] transition-colors shrink-0" />
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#7D859F]" />
+                    <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#7AC7FF] transition-colors" />
+                  </div>
+                )}
+              </button>
 
-            {showSignalsInfo && (
-              <div className="mt-2 p-2.5 rounded-[5px] bg-[#182033] border border-[#2A3B5C] text-[10.5px] text-[#B6BED4] leading-relaxed">
-                Auto signals run strictly on 5-minute intervals across randomized pairs. When a 5m
-                signal starts, the live market trends in the predicted direction while preserving
-                realistic candle volatility.
-              </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (canAccessVipTools) {
+                    onOpenVipIndicators?.();
+                  } else {
+                    setSubMode('signals_vip_indicators');
+                  }
+                }}
+                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-[18px] h-[18px] text-[#2CE07F]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
+                      VIP INDICATORS
+                    </div>
+                    {!canAccessVipTools && (
+                      <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                        BUY / SELL signals &bull; Min $300
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {canAccessVipTools ? (
+                  <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#2CE07F] transition-colors shrink-0" />
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#7D859F]" />
+                    <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#2CE07F] transition-colors" />
+                  </div>
+                )}
+              </button>
 
-            <div className="flex items-center gap-1.5 mt-[clamp(10px,1.8svh,14px)] md:mt-3">
-              <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59]" />
-              <span className="text-[11px] md:text-[10.5px] font-bold text-white md:text-[#0FAF59] tracking-[0.04em]">
-                CURRENT SIGNALS
-              </span>
-            </div>
-          </div>
-
-          {/* 5-Minute Signal Cards — 3 full cards + partial 4th card peeking above bottom nav on mobile (IMG_0531) */}
-          <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-3.5 pb-2 md:pb-4 flex flex-col gap-[clamp(9px,1.6svh,13px)] md:gap-2.5">
-            {activeSignals.map((sig) => {
-              const payoutAmt = Number(
-                (sig.investment * (1 + sig.pair.payout5m / 100)).toFixed(2)
-              );
-              const isStarted = utcNowMs >= sig.startTimeMs;
-              const isEnded = utcNowMs >= sig.endTimeMs;
-              const remainingMs = isStarted
-                ? Math.max(0, sig.endTimeMs - utcNowMs)
-                : Math.max(0, sig.startTimeMs - utcNowMs);
-              const remMin = Math.floor(remainingMs / 60_000);
-              const remSec = Math.floor((remainingMs % 60_000) / 1000);
-              const timeBadge = isEnded
-                ? 'Closed'
-                : isStarted
-                ? `LIVE ${String(remMin).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`
-                : `IN ${String(remMin).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
-              const wasPlaced = Boolean(placedSignalIds[sig.id]);
-
-              return (
-                <div
-                  key={sig.id}
-                  className="bg-[#252A3C] border border-[#2F364C] rounded-[6px] p-[clamp(11px,1.8svh,14px)] md:p-3 flex flex-col gap-[clamp(8px,1.4svh,11px)] md:gap-2 shrink-0"
+              <div
+                role="alert"
+                className="mt-2 w-full px-[18px] py-[20px] rounded-[5px] border border-[#743D3F] bg-[#382C37] flex items-start gap-[14px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-[28px] h-[28px] mt-[2px] rounded-full bg-[#FF6251] text-white flex items-center justify-center shrink-0 text-[16px] font-extrabold leading-none select-none"
                 >
-                  {/* Pair + Scheduled Time */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <img
-                        src={sig.pair.icon}
-                        alt={sig.pair.symbol}
-                        className="w-[22px] h-[22px] md:w-[18px] md:h-[18px] rounded-full object-contain shrink-0"
-                      />
-                      <span className="text-[14.5px] md:text-[12.5px] font-bold text-white truncate">
-                        {sig.pair.symbol}
-                      </span>
-                    </div>
-                    <span className="text-[13.5px] md:text-[11.5px] font-bold md:font-bold text-[#0095FF] tabular-nums shrink-0">
-                      {formatTzHm(sig.startTimeMs, settings.timezoneOffsetMin)}
-                    </span>
-                  </div>
-
-                  {/* Mobile Single-Row Metadata matching IMG_0531 */}
-                  <div className="flex md:hidden items-center justify-between gap-2 text-[12px] min-w-0">
-                    <div className="flex items-center gap-1 min-w-0 whitespace-nowrap">
-                      <span className="text-[#8E96B0]">{t('investment')}</span>
-                      <span className="font-bold text-white tabular-nums">
-                        {sig.investment} {currencySymbol}
-                      </span>
-                      <span
-                        className={`w-[15px] h-[15px] rounded-full inline-flex items-center justify-center shrink-0 ${
-                          sig.direction === 'buy'
-                            ? 'bg-[#0FAF59]/20 text-[#0FAF59]'
-                            : 'bg-[#FF4D4F]/20 text-[#FF4D4F]'
-                        }`}
-                      >
-                        {sig.direction === 'buy' ? (
-                          <ArrowUp className="w-[10px] h-[10px] stroke-[2.75]" />
-                        ) : (
-                          <ArrowDown className="w-[10px] h-[10px] stroke-[2.75]" />
-                        )}
-                      </span>
-                    </div>
-                    <div className="whitespace-nowrap shrink-0">
-                      <span className="text-[#8E96B0]">{t('payout')} </span>
-                      <span className="font-bold text-white tabular-nums">
-                        {payoutAmt} {currencySymbol}
-                      </span>
-                    </div>
-                    <div className="whitespace-nowrap shrink-0">
-                      <span className="text-[#8E96B0]">Deal time </span>
-                      <span className="font-bold text-white">5m</span>
-                    </div>
-                  </div>
-
-                  {/* Desktop Investment + Direction Arrow + Payout */}
-                  <div className="hidden md:flex items-center justify-between text-[11px]">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#8E96B0]">{t('investment')}</span>
-                      <span className="font-bold text-white tabular-nums">
-                        {sig.investment} {currencySymbol}
-                      </span>
-                      {sig.direction === 'buy' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#0FAF59] stroke-[2.75]" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#FF4D4F] stroke-[2.75]" />
-                      )}
-                    </div>
-                    <div>
-                      <span className="text-[#8E96B0]">{t('payout')} </span>
-                      <span className="font-bold text-white tabular-nums">
-                        {payoutAmt} {currencySymbol}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Desktop Deal time: 5m + Live Status */}
-                  <div className="hidden md:flex items-center justify-between text-[11px]">
-                    <div>
-                      <span className="text-[#8E96B0]">Deal time </span>
-                      <span className="font-bold text-white">5m</span>
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold px-1.5 py-[1px] rounded-[3px] tabular-nums ${
-                        isStarted
-                          ? 'bg-[#0FAF59]/15 text-[#13C264]'
-                          : 'bg-[#0095FF]/15 text-[#3DB1FF]'
-                      }`}
-                    >
-                      {timeBadge}
-                    </span>
-                  </div>
-
-                  {/* Place Trade Button */}
+                  !
+                </span>
+                <div className="flex flex-col items-start min-w-0">
+                  <p className="text-[13.5px] font-medium text-white leading-[1.48]">
+                    To get free access to VIP Indicators and Advance Charts facilities, please
+                    make a deposit first. After your deposit is verified, our team will activate
+                    access for your account from VIP Access.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!settings.skipSignalConfirmation) {
-                        setPendingConfirmSignal(sig);
-                        return;
-                      }
-                      onExecuteSignal(sig);
-                      setPlacedSignalIds((prev) => ({ ...prev, [sig.id]: true }));
-                    }}
-                    className={`mt-0.5 h-[clamp(36px,5.6svh,42px)] md:h-[33px] w-full rounded-[5px] text-[13.5px] md:text-[12px] font-bold transition-colors cursor-pointer ${
-                      wasPlaced
-                        ? 'bg-[#0FAF59] hover:bg-[#13C264] text-white'
-                        : 'bg-[#363C51] hover:bg-[#0095FF] text-white'
-                    }`}
+                    onClick={() => onOpenDeposit?.()}
+                    className="mt-[12px] text-[14px] font-bold text-[#0FAF59] hover:text-[#16C667] leading-tight transition-colors cursor-pointer text-left"
                   >
-                    {wasPlaced ? t('tradePlaced') : t('placeTrade')}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {pendingConfirmSignal && (
-            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
-              <div className="w-full max-w-[300px] bg-[#212534] border border-[#353C54] rounded-[8px] p-4 shadow-2xl">
-                <h3 className="text-[15px] font-bold text-white mb-3">
-                  {t('confirmSignalTitle')}
-                </h3>
-                <div className="space-y-2 text-[12px] mb-4">
-                  <div className="flex justify-between">
-                    <span className="text-[#8E96B0]">{t('tradePair')}</span>
-                    <span className="font-bold text-white">{pendingConfirmSignal.pair.symbol}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#8E96B0]">{t('directionLabel')}:</span>
-                    <span
-                      className={`font-bold uppercase ${
-                        pendingConfirmSignal.direction === 'buy'
-                          ? 'text-[#0FAF59]'
-                          : 'text-[#EC5543]'
-                      }`}
-                    >
-                      {pendingConfirmSignal.direction === 'buy' ? t('buy') : t('sell')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#8E96B0]">{t('investment')}:</span>
-                    <span className="font-bold text-white tabular-nums">
-                      {pendingConfirmSignal.investment} {currencySymbol}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPendingConfirmSignal(null)}
-                    className="flex-1 h-[36px] rounded-[5px] bg-[#363C51] hover:bg-[#464F68] text-white text-[12.5px] font-bold cursor-pointer"
-                  >
-                    {t('cancelBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sig = pendingConfirmSignal;
-                      setPendingConfirmSignal(null);
-                      onExecuteSignal(sig);
-                      setPlacedSignalIds((prev) => ({ ...prev, [sig.id]: true }));
-                    }}
-                    className="flex-1 h-[36px] rounded-[5px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[12.5px] font-bold cursor-pointer"
-                  >
-                    {t('confirmBtn')}
+                    Make a deposit
                   </button>
                 </div>
               </div>
             </div>
           )}
+
+          {/* 2. Normal User Promo Page: Advance Charts (2 Candles Ahead • Min $500 Deposit) */}
+          {subMode === 'signals_advance_charts' && (
+            <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 flex flex-col gap-3.5">
+              {/* Live Animated 2-Candle Ahead Preview */}
+              <div className="relative rounded-[10px] bg-[#131722] border border-[#2C354C] p-3.5 overflow-hidden">
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#7AC7FF]">
+                    <span className="w-[6px] h-[6px] rounded-full bg-[#0095FF] animate-pulse" />
+                    2 Candles Ahead Preview
+                  </span>
+                  <span className="text-[10px] font-bold text-[#8E96B0] uppercase">
+                    Live Feed
+                  </span>
+                </div>
+
+                <div className="relative h-[108px] rounded-[7px] bg-[#181D2B] border border-[#262E43] overflow-hidden flex items-end px-3 pb-3 pt-5 gap-2">
+                  {/* Subtle scan beam */}
+                  <div
+                    aria-hidden="true"
+                    className="qx-adv-scan-sweep absolute inset-y-0 w-[44px] bg-gradient-to-r from-transparent via-[#0095FF]/18 to-transparent pointer-events-none"
+                  />
+
+                  {/* Subtle horizontal guide lines */}
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[28%] border-t border-white/[0.05]" />
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[56%] border-t border-white/[0.05]" />
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[82%] border-t border-white/[0.05]" />
+
+                  {/* Past / Current Candles */}
+                  <div className="flex items-end gap-2 flex-1 h-full relative z-10">
+                    {[
+                      { h: '42%', wick: '62%', up: true },
+                      { h: '30%', wick: '48%', up: false },
+                      { h: '52%', wick: '68%', up: true },
+                      { h: '38%', wick: '56%', up: true },
+                      { h: '60%', wick: '78%', up: false },
+                    ].map((c, idx) => (
+                      <div key={idx} className="relative flex-1 h-full flex items-end justify-center">
+                        <div
+                          className={`w-[1.5px] rounded-full ${c.up ? 'bg-[#0FAF59]/70' : 'bg-[#EC5543]/70'}`}
+                          style={{ height: c.wick }}
+                        />
+                        <div
+                          className={`absolute bottom-[8%] w-full max-w-[12px] rounded-[2px] ${
+                            c.up ? 'bg-[#0FAF59]' : 'bg-[#EC5543]'
+                          }`}
+                          style={{ height: c.h }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* LIVE Divider */}
+                  <div className="relative h-full flex flex-col items-center justify-between px-0.5 z-10 shrink-0">
+                    <span className="text-[8px] font-extrabold tracking-[0.06em] text-[#7AC7FF] -mt-3.5 uppercase">
+                      Now
+                    </span>
+                    <div className="flex-1 border-l border-dashed border-[#0095FF]/70 my-0.5" />
+                  </div>
+
+                  {/* 2 Animated Advance Projection Candles */}
+                  <div className="flex items-end gap-2 w-[64px] h-full relative z-10 shrink-0">
+                    <div className="qx-adv-candle-1 relative flex-1 h-full flex flex-col items-center justify-end">
+                      <span className="text-[8.5px] font-extrabold text-[#7AC7FF] mb-0.5">+1</span>
+                      <div className="w-[1.5px] h-[68%] bg-[#0095FF]/85 rounded-full absolute bottom-[6%]" />
+                      <div className="relative w-[13px] h-[54%] mb-[12%] rounded-[2px] bg-[#0FAF59] border border-[#7AC7FF]/80 shadow-[0_0_12px_rgba(0,149,255,0.45)]" />
+                    </div>
+                    <div className="qx-adv-candle-2 relative flex-1 h-full flex flex-col items-center justify-end">
+                      <span className="text-[8.5px] font-extrabold text-[#7AC7FF] mb-0.5">+2</span>
+                      <div className="w-[1.5px] h-[82%] bg-[#0095FF]/85 rounded-full absolute bottom-[6%]" />
+                      <div className="relative w-[13px] h-[68%] mb-[14%] rounded-[2px] bg-[#0FAF59] border border-[#7AC7FF]/80 shadow-[0_0_14px_rgba(15,175,89,0.5)]" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Description & Key Highlights */}
+              <div className="rounded-[10px] bg-[#24293B] border border-[#343B52] p-3.5 flex flex-col gap-2.5">
+                <h3 className="text-[14px] font-extrabold text-white leading-snug">
+                  See 2 Candles Ahead of the Live Market
+                </h3>
+                <p className="text-[12px] text-[#B6BED4] leading-[1.5]">
+                  Advance Charts runs 2 candles ahead of the standard live chart so you can
+                  preview upcoming price direction and plan every trade with stronger timing.
+                </p>
+                <div className="pt-1 flex flex-col gap-1.5 text-[11.5px] text-[#DCE1EE]">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0095FF] shrink-0" />
+                    <span>Real-time 2-candle advance movement</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0095FF] shrink-0" />
+                    <span>Early trend &amp; reversal structure preview</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0095FF] shrink-0" />
+                    <span>Works seamlessly while trading on live pairs</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Minimum $500 Deposit Unlock Notice & CTA */}
+              <div
+                role="alert"
+                className="w-full px-[16px] py-[16px] rounded-[5px] border border-[#743D3F] bg-[#382C37] flex items-start gap-[12px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-[24px] h-[24px] mt-[2px] rounded-full bg-[#FF6251] text-white flex items-center justify-center shrink-0 text-[14px] font-extrabold leading-none select-none"
+                >
+                  !
+                </span>
+                <div className="flex flex-col items-start min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white mb-1">
+                    Minimum Deposit: $500
+                  </div>
+                  <p className="text-[12px] font-medium text-[#EFE6EA] leading-[1.48]">
+                    Deposit a minimum of $500 to qualify for free Advance Charts access. Access
+                    is not turned on automatically — once your deposit is verified, our team will
+                    activate it manually from VIP Access.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDeposit?.()}
+                    className="mt-3 w-full h-[40px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>Make a deposit</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 3. Normal User Promo Page: VIP Indicators (BUY / SELL • Min $300 Deposit) */}
+          {subMode === 'signals_vip_indicators' && (
+            <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 flex flex-col gap-3.5">
+              {/* Live Animated BUY / SELL Signal Preview */}
+              <div className="relative rounded-[10px] bg-[#131722] border border-[#2C354C] p-3.5 overflow-hidden">
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#2CE07F]">
+                    <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59] animate-pulse" />
+                    BUY / SELL Signal Preview
+                  </span>
+                  <span className="text-[10px] font-bold text-[#8E96B0] uppercase">
+                    VIP Tool
+                  </span>
+                </div>
+
+                <div className="relative h-[108px] rounded-[7px] bg-[#181D2B] border border-[#262E43] overflow-hidden flex items-end px-4 pb-3 pt-6 gap-2.5">
+                  {/* Subtle horizontal guide lines */}
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[28%] border-t border-white/[0.05]" />
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[56%] border-t border-white/[0.05]" />
+                  <div aria-hidden="true" className="absolute inset-x-0 top-[82%] border-t border-white/[0.05]" />
+
+                  {[
+                    { h: '44%', wick: '60%', up: false, signal: null as null | 'buy' | 'sell' },
+                    { h: '56%', wick: '70%', up: true, signal: 'buy' as const },
+                    { h: '48%', wick: '64%', up: true, signal: null },
+                    { h: '36%', wick: '54%', up: false, signal: 'sell' as const },
+                    { h: '58%', wick: '72%', up: true, signal: 'buy' as const },
+                    { h: '40%', wick: '58%', up: false, signal: null },
+                  ].map((c, idx) => (
+                    <div key={idx} className="relative flex-1 h-full flex items-end justify-center">
+                      {c.signal === 'buy' && (
+                        <div className="qx-vip-arrow-buy absolute top-[-14px] px-1.5 py-[2px] rounded-[4px] bg-[#0FAF59]/20 border border-[#0FAF59]/70 text-[#2CE07F] text-[8px] font-extrabold leading-none whitespace-nowrap z-20">
+                          ▲ BUY
+                        </div>
+                      )}
+                      {c.signal === 'sell' && (
+                        <div className="qx-vip-arrow-sell absolute top-[-14px] px-1.5 py-[2px] rounded-[4px] bg-[#EC5543]/20 border border-[#EC5543]/70 text-[#FF8C82] text-[8px] font-extrabold leading-none whitespace-nowrap z-20">
+                          ▼ SELL
+                        </div>
+                      )}
+                      <div
+                        className={`w-[1.5px] rounded-full ${c.up ? 'bg-[#0FAF59]/75' : 'bg-[#EC5543]/75'}`}
+                        style={{ height: c.wick }}
+                      />
+                      <div
+                        className={`absolute bottom-[8%] w-full max-w-[13px] rounded-[2px] ${
+                          c.up ? 'bg-[#0FAF59]' : 'bg-[#EC5543]'
+                        } ${c.signal ? 'shadow-[0_0_10px_rgba(44,224,127,0.3)]' : ''}`}
+                        style={{ height: c.h }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Description & Key Highlights */}
+              <div className="rounded-[10px] bg-[#24293B] border border-[#343B52] p-3.5 flex flex-col gap-2.5">
+                <h3 className="text-[14px] font-extrabold text-white leading-snug">
+                  Smart VIP BUY / SELL Indicator Signals
+                </h3>
+                <p className="text-[12px] text-[#B6BED4] leading-[1.5]">
+                  Get clear next-candle BUY and SELL signal arrows directly on your chart before
+                  each candle closes, with flexible timing and frequency controls.
+                </p>
+                <div className="pt-1 flex flex-col gap-1.5 text-[11.5px] text-[#DCE1EE]">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#2CE07F] shrink-0" />
+                    <span>Next-candle BUY &amp; SELL arrow alerts</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#2CE07F] shrink-0" />
+                    <span>Custom signal timing (20s / 30s / 1m)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#2CE07F] shrink-0" />
+                    <span>Built-in sound alerts &amp; frequency modes</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Minimum $300 Deposit Unlock Notice & CTA */}
+              <div
+                role="alert"
+                className="w-full px-[16px] py-[16px] rounded-[5px] border border-[#743D3F] bg-[#382C37] flex items-start gap-[12px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-[24px] h-[24px] mt-[2px] rounded-full bg-[#FF6251] text-white flex items-center justify-center shrink-0 text-[14px] font-extrabold leading-none select-none"
+                >
+                  !
+                </span>
+                <div className="flex flex-col items-start min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white mb-1">
+                    Minimum Deposit: $300
+                  </div>
+                  <p className="text-[12px] font-medium text-[#EFE6EA] leading-[1.48]">
+                    Deposit a minimum of $300 to qualify for free VIP Indicators access. Access
+                    is not turned on automatically — once your deposit is verified, our team will
+                    activate it manually from VIP Access.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDeposit?.()}
+                    className="mt-3 w-full h-[40px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>Make a deposit</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Shared Floating Live Chat + Soft Glowing Telegram Logo (visible across all Signals pages) */}
+          <div className="shrink-0 overflow-visible px-6 pt-5 pb-7 flex items-center justify-end gap-3.5">
+            <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
+              <img
+                src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
+                alt=""
+                aria-hidden="true"
+                className="w-[22px] h-[22px] object-contain shrink-0 mix-blend-screen rounded-[4px]"
+                draggable={false}
+              />
+              <span className="text-[12px] font-semibold tracking-[0.02em] text-white whitespace-nowrap">
+                Live Chat
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
+            </div>
+
+            <a
+              href="https://t.me/qxpro_info"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Live Chat on Telegram"
+              className="relative w-[40px] h-[40px] rounded-full flex items-center justify-center shrink-0 group cursor-pointer"
+            >
+              <span
+                aria-hidden="true"
+                className="qx-telegram-glow-120 absolute -inset-1.5 rounded-full bg-[#229ED9]/35 blur-[7px] pointer-events-none"
+              />
+              <span className="relative w-[40px] h-[40px] rounded-full bg-[#229ED9] group-hover:bg-[#29B0EE] flex items-center justify-center shadow-[0_0_12px_rgba(34,158,217,0.38)] transition-colors">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                  className="w-[22px] h-[22px] -translate-x-[1px]"
+                >
+                  <path
+                    d="M21.2 4.6 3.5 11.4c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.5-6.6c.5-.3 1-.1.6.2l-8.5 7.7-.3 4.7c.5 0 .7-.2 1-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.4-1.8-1.3-1.6Z"
+                    fill="#FFFFFF"
+                  />
+                </svg>
+              </span>
+            </a>
+          </div>
         </>
       )}
 

@@ -15,7 +15,6 @@ import {
   Clock,
   Cloud,
   CloudOff,
-  Coins,
   Copy,
   CreditCard,
   Eye,
@@ -30,7 +29,6 @@ import {
   Lock,
   LogOut,
   Mail,
-  MessageSquarePlus,
   MessageSquareText,
   Percent,
   Power,
@@ -73,14 +71,12 @@ import {
   CloudPaymentPolicy,
   CloudVerifiedDocumentVault,
   CloudWithdrawalRequest,
-  DEFAULT_CRYPTO_WALLETS,
   DEFAULT_PAYMENT_POLICY,
   DepositRequestStatus,
   GlobalNotificationAction,
   GlobalNotificationRecord,
   IdentityRejectedSide,
   subscribeAllSupportTickets,
-  subscribeCryptoWallets,
   subscribePaymentPolicy,
   SuperAdminEditDepositInput,
   SuperAdminEditWithdrawalInput,
@@ -88,14 +84,12 @@ import {
   VipAdminRecord,
   WithdrawalRequestStatus,
 } from '../firebase';
-import { EpaySupportOverlay } from './EpaySupportWorkspace';
 import { MemberSupportOverlay } from './MemberSupportWorkspace';
 import { PaymentPolicyOverlay, PaymentPolicyTab } from './PaymentPolicyWorkspace';
 import { DepositServiceOverlay } from './DepositServiceWorkspace';
 import { WithdrawalFeeOverlay } from './WithdrawalFeeWorkspace';
 import { WithdrawalServiceOverlay } from './WithdrawalServiceWorkspace';
 import { calculateWithdrawalFee } from '../utils/withdrawalFee';
-import { FinancialAccessOverlay } from './FinancialAccessWorkspace';
 import {
   DocVerificationAdminTab,
   DocumentVerificationAdminOverlay,
@@ -109,6 +103,7 @@ import {
   FinancialTransactionRecord,
   FinancialTransactionStatus,
   isDepositPendingExpired,
+  isWithdrawalPendingExpired,
 } from '../utils/financialHistory';
 import { AccountProfileState } from './WorkspacePages';
 import {
@@ -1637,12 +1632,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [copiedDemoKey, setCopiedDemoKey] = useState<string | null>(null);
   const [usersPageOpen, setUsersPageOpen] = useState(false);
   const [usersSubTab, setUsersSubTab] = useState<
-    null | 'details' | 'balance' | 'vip' | 'message' | 'lock' | 'close'
+    null | 'details' | 'balance' | 'vip' | 'lock' | 'close'
   >(null);
   const [depositServiceOpen, setDepositServiceOpen] = useState(false);
   const [withdrawalServiceOpen, setWithdrawalServiceOpen] = useState(false);
   const [withdrawalFeeOpen, setWithdrawalFeeOpen] = useState(false);
-  const [financialAccessOpen, setFinancialAccessOpen] = useState(false);
   const [docVerificationTab, setDocVerificationTab] = useState<DocVerificationAdminTab | null>(
     null
   );
@@ -1689,11 +1683,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
   const [paymentPolicyOpen, setPaymentPolicyOpen] = useState(false);
   const [paymentPolicyTab, setPaymentPolicyTab] = useState<PaymentPolicyTab>('binance');
-  const [cryptoWalletStats, setCryptoWalletStats] = useState({
-    total: DEFAULT_CRYPTO_WALLETS.length,
-    active: DEFAULT_CRYPTO_WALLETS.filter((w) => w.enabled).length,
-  });
-  const [epaySupportOpen, setEpaySupportOpen] = useState(false);
   const [memberSupportOpen, setMemberSupportOpen] = useState(false);
   const [memberSupportStats, setMemberSupportStats] = useState({ total: 0, open: 0, unread: 0 });
   const [binanceServerStatus, setBinanceServerStatus] = useState({
@@ -1710,12 +1699,9 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     depositServiceOpen ||
     withdrawalServiceOpen ||
     withdrawalFeeOpen ||
-    financialAccessOpen ||
     paymentPolicyOpen;
-  const isPaymentPolicyActive =
-    expandedSection === 'paymentPolicy' || paymentPolicyOpen;
   const isSupportSectionActive =
-    expandedSection === 'support' || memberSupportOpen || epaySupportOpen;
+    expandedSection === 'support' || memberSupportOpen;
 
   useEffect(() => {
     onFinancialActiveChange?.(isFinancialOrPolicyActive);
@@ -1743,20 +1729,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     );
     return () => unsub();
   }, [isSupportSectionActive]);
-
-  useEffect(() => {
-    if (!isPaymentPolicyActive) return;
-    const unsub = subscribeCryptoWallets(
-      (list) => {
-        setCryptoWalletStats({
-          total: list.length,
-          active: list.filter((w) => w.enabled).length,
-        });
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [isPaymentPolicyActive]);
 
   useEffect(() => {
     if (!isFinancialOrPolicyActive) return;
@@ -1887,8 +1859,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         else if (adminPermPageOpen) setAdminPermPageOpen(false);
         else if (licensePageOpen) setLicensePageOpen(false);
         else if (usersPageOpen) {
-          if (usersSubTab !== null) setUsersSubTab(null);
-          else setUsersPageOpen(false);
+          setUsersSubTab(null);
+          setUsersPageOpen(false);
         }
       }
     };
@@ -2267,9 +2239,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     (u) => u.lockState?.locked && (u.lockState.unlockAtMs === null || utcNowMs < u.lockState.unlockAtMs)
   ).length;
   const closedUsersCount = managedUsers.filter((u) => u.isClosed).length;
-  const activeMessageCount = managedUsers.filter(
-    (u) => u.reminderMessage && utcNowMs < u.reminderMessage.expiresAtMs
-  ).length;
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2298,12 +2267,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     });
   }, [managedUsers, searchQuery, statusFilter, utcNowMs]);
 
-  const openUsersFullscreen = () => {
+  const openUsersFullscreen = (
+    subTab: 'details' | 'balance' | 'vip' | 'lock' | 'close' = 'details'
+  ) => {
     setExpandedUserIds({});
     setHighlightedUserId(null);
     setSearchQuery('');
     setStatusFilter('all');
-    setUsersSubTab(null);
+    setUsersSubTab(subTab);
     setUsersPageOpen(true);
   };
 
@@ -2450,16 +2421,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             onOpen: () => setWithdrawalServiceOpen(true),
           },
           {
-            id: 'financial-access',
-            title: 'Set Balance',
-            category: 'Financial Control',
-            keywords: 'set balance edit live balance status tier own account',
-            icon: <Wallet className="w-[18px] h-[18px] text-[#FFC470]" />,
-            iconBg: 'bg-[#2A2112]',
-            iconBorder: 'border-[#F5A623]/55',
-            onOpen: () => setFinancialAccessOpen(true),
-          },
-          {
             id: 'withdrawal-fee',
             title: 'Withdrawal Fee',
             category: 'Financial Control',
@@ -2479,7 +2440,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       icon: <Users className="w-[18px] h-[18px] text-[#D8B8FF]" />,
       iconBg: 'bg-[#211836]',
       iconBorder: 'border-[#6E34BC]/70',
-      onOpen: () => openUsersFullscreen(),
+      onOpen: () => setExpandedSection('users'),
     },
     {
       id: 'users-details',
@@ -2489,10 +2450,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       icon: <Users className="w-[18px] h-[18px] text-[#4DB8FF]" />,
       iconBg: 'bg-[#14253B]',
       iconBorder: 'border-[#0095FF]/50',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('details');
-      },
+      onOpen: () => openUsersFullscreen('details'),
     },
     {
       id: 'users-balance',
@@ -2502,36 +2460,17 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       icon: <Wallet className="w-[18px] h-[18px] text-[#2CE07F]" />,
       iconBg: 'bg-[#132920]',
       iconBorder: 'border-[#0FAF59]/55',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('balance');
-      },
+      onOpen: () => openUsersFullscreen('balance'),
     },
     {
       id: 'users-vip',
-      title: 'VIP Access (Users)',
-      category: 'All Active User',
+      title: 'VIP Access (VIP Indicators)',
+      category: 'VIP Members',
       keywords: 'vip access indicator enable disable user',
       icon: <Sliders className="w-[18px] h-[18px] text-[#D8B8FF]" />,
       iconBg: 'bg-[#211836]',
       iconBorder: 'border-[#6E34BC]/70',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('vip');
-      },
-    },
-    {
-      id: 'users-message',
-      title: 'Message User',
-      category: 'All Active User',
-      keywords: 'message reminder alert send user popup',
-      icon: <MessageSquarePlus className="w-[18px] h-[18px] text-[#7BC4FF]" />,
-      iconBg: 'bg-[#182235]',
-      iconBorder: 'border-[#2D456B]',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('message');
-      },
+      onOpen: () => openUsersFullscreen('vip'),
     },
     {
       id: 'users-lock',
@@ -2541,10 +2480,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       icon: <Lock className="w-[18px] h-[18px] text-[#FFC470]" />,
       iconBg: 'bg-[#2B2214]',
       iconBorder: 'border-[#F5A623]/55',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('lock');
-      },
+      onOpen: () => openUsersFullscreen('lock'),
     },
     {
       id: 'users-close',
@@ -2554,10 +2490,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       icon: <Ban className="w-[18px] h-[18px] text-[#FF8C82]" />,
       iconBg: 'bg-[#2E1A1B]',
       iconBorder: 'border-[#EC5543]/55',
-      onOpen: () => {
-        openUsersFullscreen();
-        setUsersSubTab('close');
-      },
+      onOpen: () => openUsersFullscreen('close'),
     },
     {
       id: 'doc-pending',
@@ -3008,9 +2941,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             const expiredDepositCount = depositRequests.filter(
               (r) => r.status === 'pending' && isDepositPendingExpired(r.createdAtMs, r.status)
             ).length;
-            const pendingWithdrawCount = withdrawalRequests.filter((r) => r.status === 'pending').length;
+            const pendingWithdrawCount = withdrawalRequests.filter(
+              (r) => r.status === 'pending' && !isWithdrawalPendingExpired(r.createdAtMs, r.status)
+            ).length;
             const succeededWithdrawCount = withdrawalRequests.filter((r) => r.status === 'succeeded').length;
-            const failedWithdrawCount = withdrawalRequests.filter((r) => r.status === 'failed').length;
+            const failedWithdrawCount = withdrawalRequests.filter(
+              (r) =>
+                r.status === 'failed' ||
+                (r.status === 'pending' && isWithdrawalPendingExpired(r.createdAtMs, r.status))
+            ).length;
             const isOpen = expandedSection === 'financial';
             return (
               <section
@@ -3090,8 +3029,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                           </div>
                         </div>
 
-                        {/* 4 Box Buttons Grid: Deposit Service, Withdrawal Service, Set Balance, Withdrawal Fee */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                        {/* 3 Box Buttons Grid: Deposit Service, Withdrawal Service, Withdrawal Fee */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-3.5">
                           {/* BOX 1: DEPOSIT SERVICE (Opens 3-option Deposit Service workspace) */}
                           <button
                             type="button"
@@ -3114,7 +3053,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
                           </button>
 
-                          {/* BOX 2: WITHDRAWAL SERVICE (Opens 6-box Withdrawal Service tab) */}
+                          {/* BOX 2: WITHDRAWAL SERVICE (Opens 3-option Withdrawal Service workspace) */}
                           <button
                             type="button"
                             onClick={() => setWithdrawalServiceOpen(true)}
@@ -3129,36 +3068,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                   WITHDRAWAL SERVICE
                                 </div>
                                 <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                  {pendingWithdrawCount} pending &bull; {withdrawalRequests.length} total
+                                  {pendingWithdrawCount} pending &bull; 3 controls
                                 </div>
                               </div>
                             </div>
                             <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                           </button>
 
-                          {/* BOX 3: SET BALANCE (Opens Set Balance workspace directly) */}
-                          <button
-                            type="button"
-                            onClick={() => setFinancialAccessOpen(true)}
-                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
-                                <Wallet className="w-[18px] h-[18px] text-[#FFC470]" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  SET BALANCE
-                                </div>
-                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                  Live: {ownLiveBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} &bull; Edit balance
-                                </div>
-                              </div>
-                            </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
-                          </button>
-
-                          {/* BOX 4: WITHDRAWAL FEE (Opens Withdrawal Fee 10% control workspace) */}
+                          {/* BOX 3: WITHDRAWAL FEE (Opens Withdrawal Fee 10% control workspace) */}
                           <button
                             type="button"
                             onClick={() => setWithdrawalFeeOpen(true)}
@@ -3234,52 +3151,104 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   transition={{ duration: 0.2, ease: 'easeOut' }}
                   className="overflow-hidden"
                 >
-                  <div className="px-4 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4 border-t border-[#2C3348] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-5">
-                    <div className="min-w-0">
+                  <div className="px-4 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4 border-t border-[#2C3348] flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/40 text-[#2CE07F] text-[10.5px] font-extrabold">
-                          {onlineUsersCount} {isBn ? 'অনলাইন' : 'ONLINE'}
+                          {onlineUsersCount} ONLINE
                         </span>
                         <span className="px-2 py-[2px] rounded-[4px] bg-[#282F44] text-[#AEB6CC] text-[10.5px] font-bold">
-                          {totalUsersCount} {isBn ? 'মোট ইউজার' : 'TOTAL'}
+                          {totalUsersCount} TOTAL
                         </span>
                       </div>
-                      <p className="text-[12px] sm:text-[12.5px] text-[#9BA3BC] mt-1.5 leading-relaxed">
-                        {isBn
-                          ? 'ক্লিক করলে ফুল-স্ক্রিন ইউজার লিস্ট ওপেন হবে — ইমেইল সার্চ, শর্ট ইনফো ও বিস্তারিত কন্ট্রোল দেখতে পারবেন।'
-                          : 'Open full-screen All Active Users workspace with 6 control sections: All User Details, Manage Balance, VIP Access, Message User, Lock User, and Close User.'}
-                      </p>
+                      <span className="text-[11.5px] text-[#8E96B0] font-semibold">
+                        Locked: {lockedUsersCount} &bull; Closed: {closedUsersCount}
+                      </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 shrink-0">
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="px-3 py-2 rounded-[6px] bg-[#181C29] border border-[#2C3348]">
-                          <div className="text-[10px] font-bold text-[#8E96B0] uppercase">VIP</div>
-                          <div className="text-[14px] font-extrabold font-mono-num text-[#D8B8FF]">
-                            {vipEnabledCount}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => openUsersFullscreen('details')}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/65 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/50 flex items-center justify-center shrink-0">
+                            <Users className="w-[18px] h-[18px] text-[#4DB8FF]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                              All User Details
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                              {totalUsersCount} total &bull; {onlineUsersCount} online
+                            </div>
                           </div>
                         </div>
-                        <div className="px-3 py-2 rounded-[6px] bg-[#181C29] border border-[#2C3348]">
-                          <div className="text-[10px] font-bold text-[#8E96B0] uppercase">Locked</div>
-                          <div className="text-[14px] font-extrabold font-mono-num text-[#FFC470]">
-                            {lockedUsersCount}
-                          </div>
-                        </div>
-                        <div className="px-3 py-2 rounded-[6px] bg-[#181C29] border border-[#2C3348]">
-                          <div className="text-[10px] font-bold text-[#8E96B0] uppercase">Closed</div>
-                          <div className="text-[14px] font-extrabold font-mono-num text-[#FF7A70]">
-                            {closedUsersCount}
-                          </div>
-                        </div>
-                      </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
+                      </button>
 
                       <button
                         type="button"
-                        onClick={openUsersFullscreen}
-                        className="h-[42px] px-5 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                        onClick={() => openUsersFullscreen('balance')}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
                       >
-                        <span>{isBn ? 'অল অ্যাক্টিভ ইউজার ওপেন' : 'All Active User'}</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                            <Wallet className="w-[18px] h-[18px] text-[#2CE07F]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                              Manage Balance
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                              Edit live balance for any user
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openUsersFullscreen('lock')}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2B2214] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
+                            <Lock className="w-[18px] h-[18px] text-[#FFC470]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                              Lock User
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                              {lockedUsersCount} currently locked
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openUsersFullscreen('close')}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2E1A1B] border border-[#EC5543]/55 flex items-center justify-center shrink-0">
+                            <Ban className="w-[18px] h-[18px] text-[#FF8C82]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                              Close User
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                              {closedUsersCount} closed accounts
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -3576,30 +3545,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setPaymentPolicyTab('crypto');
-                          setPaymentPolicyOpen(true);
-                        }}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F0B90B]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2C2410] border border-[#F0B90B]/55 flex items-center justify-center shrink-0">
-                            <Coins className="w-[18px] h-[18px] text-[#F0B90B]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                              CRYPTO PAYMENT SYSTEM
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                              {cryptoWalletStats.active} active networks &bull; {cryptoWalletStats.total} QR &amp; address sets
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#F0B90B] transition-all shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
                           setPaymentPolicyTab('limits');
                           setPaymentPolicyOpen(true);
                         }}
@@ -3681,7 +3626,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             </AnimatePresence>
           </section>
 
-          {/* SECTION 6: SUPPORT CENTER (Live bKash / Nagad E-Pay Support Chat) */}
+          {/* SECTION 6: SUPPORT CENTER (Member Support Tickets Only) */}
           <section
             className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
               expandedSection === 'support'
@@ -3732,43 +3677,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   className="overflow-hidden"
                 >
                   <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348]">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setEpaySupportOpen(true)}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex items-center -space-x-2 shrink-0">
-                            <div className="w-[34px] h-[34px] rounded-[8px] bg-white p-1 border border-[#2C3348] flex items-center justify-center shadow-sm relative z-10">
-                              <img
-                                src="/assets/icons/payments/bkash.png"
-                                alt="bKash"
-                                className="w-full h-full object-contain"
-                                draggable={false}
-                              />
-                            </div>
-                            <div className="w-[34px] h-[34px] rounded-[8px] bg-white p-1 border border-[#2C3348] flex items-center justify-center shadow-sm">
-                              <img
-                                src="/assets/icons/payments/nagad.png"
-                                alt="Nagad"
-                                className="w-full h-full object-contain"
-                                draggable={false}
-                              />
-                            </div>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate flex items-center gap-2">
-                              <span>BKASH / NAGAD SUPPORT</span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Direct Telegram &bull; @qxpro_info (Past Chat Archive)
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
-                      </button>
-
+                    <div className="grid grid-cols-1 gap-3">
                       <button
                         type="button"
                         onClick={() => setMemberSupportOpen(true)}
@@ -3853,7 +3762,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     <p className="text-[12px] text-[#8E96B0] leading-relaxed">
                       Normal users only see the standard balance modal. Users added to VIP Members see the dark VIP section (VIP Indicators &amp; VIP ACCESS) in view-only mode and cannot open those pages. Authorized Admin &amp; Sub-Admin Gmail accounts always have full access.
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -3913,6 +3822,32 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                           </div>
                         </div>
                         <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openUsersFullscreen('vip')}
+                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#6E34BC]/70 flex items-center justify-center shrink-0">
+                            <Sliders className="w-[18px] h-[18px] text-[#D8B8FF]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                VIP Access
+                              </span>
+                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10px] font-extrabold font-mono-num shrink-0">
+                                {vipEnabledCount} VIP
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                              {vipEnabledCount} with VIP indicators ON
+                            </div>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -4252,38 +4187,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReviewWithdrawal={onReviewWithdrawal}
           onUpdateAdvanceFeeStatus={onUpdateAdvanceFeeStatus}
-        />
-      )}
-
-      {/* ADMIN ONLY: SET BALANCE FULLSCREEN WORKSPACE */}
-      {(isSuperAdmin || isCloudAdminConnected) && (
-        <FinancialAccessOverlay
-          open={financialAccessOpen}
-          ownAccountId={accountId}
-          ownAccountEmail={accountEmail}
-          ownAccountMode={accountMode}
-          ownCurrency={accountCurrency}
-          ownLiveBalance={ownLiveBalance}
-          ownProfile={profile}
-          licenseKey={session.licenseKey}
-          ownTransactions={ownTransactions}
-          onClose={() => setFinancialAccessOpen(false)}
-          onCreateTransaction={
-            onCreateOwnTransaction ??
-            (() => ({ ok: false, message: 'Admin Financial Access handler not ready.' }))
-          }
-          onReviewTransaction={
-            onReviewOwnTransaction ??
-            (() => ({ ok: false, message: 'Admin Financial Access handler not ready.' }))
-          }
-          onEditTransaction={
-            onEditOwnTransaction ??
-            (() => ({ ok: false, message: 'Admin Financial Access handler not ready.' }))
-          }
-          onDeleteTransaction={onDeleteOwnTransaction}
-          onSaveLiveBalance={onSaveLiveBalance}
-          onSwitchToLive={onSwitchToLive}
-          onOpenMyAccount={onOpenMyAccount}
         />
       )}
 
@@ -6159,7 +6062,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       <AnimatePresence>
         {usersPageOpen && (() => {
           const USERS_SUB_TABS: Array<{
-            id: 'details' | 'balance' | 'vip' | 'message' | 'lock' | 'close';
+            id: 'details' | 'balance' | 'vip' | 'lock' | 'close';
             title: string;
             subtitle: string;
             iconBg: string;
@@ -6201,20 +6104,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               arrowHover: 'group-hover:text-[#D8B8FF]',
               icon: <Sliders className="w-[18px] h-[18px] text-[#D8B8FF]" />,
               badgeText: `${vipEnabledCount} VIP`,
-            },
-            {
-              id: 'message',
-              title: 'Message User',
-              subtitle:
-                activeMessageCount > 0
-                  ? `${activeMessageCount} active reminder${activeMessageCount > 1 ? 's' : ''}`
-                  : 'Send reminders or updates',
-              iconBg: 'bg-[#182235]',
-              iconBorder: 'border-[#2D456B]',
-              hoverBorder: 'hover:border-[#4DB8FF]/70',
-              arrowHover: 'group-hover:text-[#7BC4FF]',
-              icon: <MessageSquarePlus className="w-[18px] h-[18px] text-[#7BC4FF]" />,
-              badgeText: `${activeMessageCount} Active`,
             },
             {
               id: 'lock',
@@ -6262,12 +6151,13 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                           type="button"
                           onClick={() => {
                             setUsersSubTab(null);
+                            setUsersPageOpen(false);
                             setSearchQuery('');
                             setHighlightedUserId(null);
                             setStatusFilter('all');
                           }}
-                          aria-label="Back to All Active User sections"
-                          title="Back to All Active User sections"
+                          aria-label="Back to VIP Access"
+                          title="Back to VIP ACCESS"
                           className="w-[38px] h-[38px] rounded-[8px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-[#E6EBF5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                         >
                           <ArrowLeft className="w-4 h-4" />
@@ -6452,9 +6342,9 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         </div>
                       </div>
 
-                      {/* 6 Interactive Box Buttons */}
+                      {/* 4 Interactive Box Buttons */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
-                        {USERS_SUB_TABS.map((box) => (
+                        {USERS_SUB_TABS.filter((b) => b.id !== 'vip').map((box) => (
                           <button
                             key={box.id}
                             type="button"
@@ -6546,8 +6436,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                               ? 'bg-[#211836] hover:bg-[#2B1F48] border-[#6E34BC]/70 text-[#D8B8FF]'
                               : usersSubTab === 'balance'
                               ? 'bg-[#122B20] hover:bg-[#173A2B] border-[#0FAF59]/60 text-[#2CE07F]'
-                              : usersSubTab === 'message'
-                              ? 'bg-[#182235] hover:bg-[#1E2D47] border-[#2D456B] text-[#7BC4FF]'
                               : isExpanded
                               ? 'bg-[#0095FF]/18 border-[#0095FF]/55 text-[#4BB5FF]'
                               : 'bg-[#252B3E] hover:bg-[#313954] border-[#3F4865] text-white';
@@ -6685,21 +6573,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                         }`}
                                       >
                                         {user.vipIndicatorsEnabled ? 'Enabled' : 'Disabled'}
-                                      </div>
-                                    </div>
-                                  ) : usersSubTab === 'message' ? (
-                                    <div className="text-left sm:text-right">
-                                      <div className="text-[10px] font-bold text-[#7D859F] uppercase">
-                                        Reminder
-                                      </div>
-                                      <div
-                                        className={`text-[12px] font-extrabold font-mono-num ${
-                                          activeReminder ? 'text-[#4BB5FF]' : 'text-[#8E96B0]'
-                                        }`}
-                                      >
-                                        {activeReminder
-                                          ? formatCountdownMs(activeReminder.expiresAtMs - utcNowMs)
-                                          : 'None'}
                                       </div>
                                     </div>
                                   ) : usersSubTab === 'lock' ? (
@@ -7642,12 +7515,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         serverStatus={binanceServerStatus}
         isSuperAdmin={isSuperAdmin}
         onClose={() => setPaymentPolicyOpen(false)}
-      />
-
-      {/* Live E-Pay Support Center Fullscreen Admin Workspace (bKash / Nagad) */}
-      <EpaySupportOverlay
-        open={epaySupportOpen}
-        onClose={() => setEpaySupportOpen(false)}
       />
 
       {/* Live Member Support / Request Center Fullscreen Admin Workspace */}

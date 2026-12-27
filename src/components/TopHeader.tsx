@@ -460,8 +460,6 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                 [t('payments'), 'payments'],
                 [t('trades'), 'trades'],
                 [t('myAccount'), 'account'],
-                ['VIP Indicators', 'vipIndicators'],
-                ...(showAdvancedCharts ? ([['Advanced Charts', 'advancedCharts']] as const) : []),
               ] as const
             ).map(([label, act]) => (
               <button

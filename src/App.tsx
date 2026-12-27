@@ -79,6 +79,7 @@ import {
 } from './components/VipAccessWorkspace';
 import { AdvancedChartsPage } from './components/AdvancedChartsPage';
 import { MiniAdvanceChartOverlay } from './components/MiniAdvanceChartOverlay';
+import { FinancialAccessOverlay } from './components/FinancialAccessWorkspace';
 import {
   AuthPage,
   clearDemoAuthSession,
@@ -1065,6 +1066,9 @@ function AppWorkspace() {
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
+  const [setBalanceOverlayOpen, setSetBalanceOverlayOpen] = useState(false);
+  const [moreInitialSubMode, setMoreInitialSubMode] = useState<'menu' | 'signals'>('menu');
+  const [vipIndicatorsFromSignals, setVipIndicatorsFromSignals] = useState(false);
   const [mobileOrdersOpen, setMobileOrdersOpen] = useState(false);
   const [activeSidebarSection, setActiveSidebarSection] = useState<SidebarSection>(() => {
     try {
@@ -1310,6 +1314,38 @@ function AppWorkspace() {
     }
   }, [accountProfile]);
 
+  const dedupeManagedUsers = useCallback(
+    (list: ManagedUserRecord[], preferredId?: string): ManagedUserRecord[] => {
+      const seenIds = new Set<string>();
+      const byUid = new Map<string, number>();
+      const result: ManagedUserRecord[] = [];
+      for (const item of list) {
+        if (!item) continue;
+        const cleanId = String(item.id || '').trim();
+        const cleanUid = String(item.uid || '').trim();
+        if (cleanId && seenIds.has(cleanId)) continue;
+        if (cleanUid && byUid.has(cleanUid)) {
+          const existingIdx = byUid.get(cleanUid)!;
+          const existing = result[existingIdx];
+          const itemPreferred =
+            Boolean(preferredId && cleanId === preferredId) || Boolean(item.isCurrentSession);
+          const existingPreferred =
+            Boolean(preferredId && existing.id === preferredId) || Boolean(existing.isCurrentSession);
+          if (itemPreferred && !existingPreferred) {
+            if (cleanId) seenIds.add(cleanId);
+            result[existingIdx] = item;
+          }
+          continue;
+        }
+        if (cleanId) seenIds.add(cleanId);
+        if (cleanUid) byUid.set(cleanUid, result.length);
+        result.push(item);
+      }
+      return result;
+    },
+    []
+  );
+
   // Admin VIP Access: Managed Active Users & Per-User Controls
   const [activeManagedUserId, setActiveManagedUserId] = useState<string>(() => {
     const activeSess = loadDemoAuthSession();
@@ -1342,19 +1378,49 @@ function AppWorkspace() {
       closedAtMs: null,
       isCurrentSession: true,
     };
+    const dedupeInit = (list: ManagedUserRecord[], preferredId?: string): ManagedUserRecord[] => {
+      const seenIds = new Set<string>();
+      const byUid = new Map<string, number>();
+      const result: ManagedUserRecord[] = [];
+      for (const item of list) {
+        if (!item) continue;
+        const cleanId = String(item.id || '').trim();
+        const cleanUid = String(item.uid || '').trim();
+        if (cleanId && seenIds.has(cleanId)) continue;
+        if (cleanUid && byUid.has(cleanUid)) {
+          const existingIdx = byUid.get(cleanUid)!;
+          const existing = result[existingIdx];
+          const itemPreferred =
+            Boolean(preferredId && cleanId === preferredId) || Boolean(item.isCurrentSession);
+          const existingPreferred =
+            Boolean(preferredId && existing.id === preferredId) || Boolean(existing.isCurrentSession);
+          if (itemPreferred && !existingPreferred) {
+            if (cleanId) seenIds.add(cleanId);
+            result[existingIdx] = item;
+          }
+          continue;
+        }
+        if (cleanId) seenIds.add(cleanId);
+        if (cleanUid) byUid.set(cleanUid, result.length);
+        result.push(item);
+      }
+      return result;
+    };
     try {
       const raw = localStorage.getItem('qx_vip_managed_users_v1');
       if (raw) {
         const parsed = JSON.parse(raw) as ManagedUserRecord[];
         if (Array.isArray(parsed) && parsed.length > 0) {
+          const preferredId = loadDemoAuthSession()?.userId || 'current-session-user';
           const hasSession = parsed.some((u) => u.id === 'current-session-user');
-          return hasSession ? parsed : [defaultSessionUser, ...parsed];
+          const combined = hasSession ? parsed : [defaultSessionUser, ...parsed];
+          return dedupeInit(combined, preferredId);
         }
       }
     } catch {
       // Ignore storage error
     }
-    return [defaultSessionUser, ...createInitialDemoUsers()];
+    return dedupeInit([defaultSessionUser, ...createInitialDemoUsers()], 'current-session-user');
   });
 
   const [previewClosedUser, setPreviewClosedUser] = useState<ManagedUserRecord | null>(null);
@@ -1574,7 +1640,9 @@ function AppWorkspace() {
       };
     });
 
-    if (!isCloudAdmin || (cloudWallets.length === 0 && cloudProfiles.length === 0)) return baseList;
+    if (!isCloudAdmin || (cloudWallets.length === 0 && cloudProfiles.length === 0)) {
+      return dedupeManagedUsers(baseList, activeManagedUserId);
+    }
 
     const profileByOwner = new Map<string, CloudUserProfile>();
     for (const p of cloudProfiles) {
@@ -1707,6 +1775,7 @@ function AppWorkspace() {
     const extras: ManagedUserRecord[] = [];
     for (const cw of canonicalWalletByOwner.values()) {
       if (matchedUids.has(cw.accountUid) || matchedOwnerUids.has(cw.ownerUid)) continue;
+      matchedUids.add(cw.accountUid);
       matchedOwnerUids.add(cw.ownerUid);
       const cp = profileByOwner.get(cw.ownerUid);
       const currencyCode = (cp?.currency || cw.currency || 'USD') as CurrencyCode;
@@ -1771,9 +1840,10 @@ function AppWorkspace() {
     const seenOwnerUids = new Set<string>(cloudWallets.map((w) => w.ownerUid));
     for (const cp of cloudProfiles) {
       if (seenOwnerUids.has(cp.ownerUid)) continue;
-      if (cp.accountUid && matchedUids.has(cp.accountUid)) continue;
-      seenOwnerUids.add(cp.ownerUid);
       const fallbackUid = cp.accountUid || cp.ownerUid.slice(0, 8);
+      if (matchedUids.has(fallbackUid)) continue;
+      seenOwnerUids.add(cp.ownerUid);
+      matchedUids.add(fallbackUid);
       extras.push({
         id: `cloud-${fallbackUid}`,
         uid: fallbackUid,
@@ -1814,7 +1884,7 @@ function AppWorkspace() {
       });
     }
 
-    return [...enriched, ...extras];
+    return dedupeManagedUsers([...enriched, ...extras], activeManagedUserId);
   }, [
     managedUsers,
     activeManagedUserId,
@@ -1827,6 +1897,7 @@ function AppWorkspace() {
     isCloudAdmin,
     cloudWallets,
     cloudProfiles,
+    dedupeManagedUsers,
   ]);
 
   syncedManagedUsersRef.current = syncedManagedUsers;
@@ -2697,6 +2768,7 @@ function AppWorkspace() {
       setIsCloudAdmin((prev) => {
         if (prev && !approved) {
           setVipAccessSession(null);
+          setSetBalanceOverlayOpen(false);
           setMiniAdvanceChartOpen(false);
           try {
             window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
@@ -2956,13 +3028,14 @@ function AppWorkspace() {
             }
             return u;
           });
-          if (!changed) return prev;
+          const deduped = dedupeManagedUsers(next, activeManagedUserId);
+          if (!changed && deduped.length === prev.length) return prev;
           try {
-            localStorage.setItem('qx_vip_managed_users_v1', JSON.stringify(next));
+            localStorage.setItem('qx_vip_managed_users_v1', JSON.stringify(deduped));
           } catch {
             // Ignore storage error
           }
-          return next;
+          return deduped;
         });
         setAccountProfile((prev) => {
           if (/^#\d{6,10}$/.test(prev.nickname) && prev.nickname !== `#${wallet.accountUid}`) {
@@ -8175,7 +8248,16 @@ function AppWorkspace() {
 
         {/* Slide Panels for Settings, Help, MORE, Drawings & Indicators */}
         {settingsDrawerOpen && (
-          <SettingsSlidePanel onClose={() => setSettingsDrawerOpen(false)} />
+          <SettingsSlidePanel
+            onClose={() => setSettingsDrawerOpen(false)}
+            canAccessSetBalance={isSuperAdmin || isCloudAdmin}
+            ownLiveBalance={liveBalance}
+            currencySymbol={currencyCfg.symbol}
+            onOpenSetBalance={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSetBalanceOverlayOpen(true);
+            }}
+          />
         )}
         {helpDrawerOpen && (
           <SupportSlidePanel
@@ -8268,23 +8350,60 @@ function AppWorkspace() {
             personalResetAtMs={personalLeaderboardResetAtMs}
             globalRefreshAtMs={effectiveGlobalRefreshAtMs}
             leaderboardRefreshNonce={effectiveGlobalRefreshNonce}
-            onClose={() => setActiveSidebarSection('trade')}
-            onOpenAnalytics={() => handleSidebarSelect('analytics')}
-            onOpenMarket={() => handleSidebarSelect('market')}
+            onClose={() => {
+              setMoreInitialSubMode('menu');
+              setActiveSidebarSection('trade');
+            }}
+            onOpenAnalytics={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('analytics');
+            }}
+            onOpenMarket={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('market');
+            }}
             onOpenDeposit={() => {
+              setMoreInitialSubMode('menu');
               triggerLoading(160);
               setModal({ type: 'deposit' });
             }}
             onOpenWithdrawal={() => {
+              setMoreInitialSubMode('menu');
               handleSubNavTab('withdrawal');
             }}
             onOpenPayments={() => {
+              setMoreInitialSubMode('menu');
               handleSubNavTab('payments');
             }}
-            onOpenTrades={() => handleSubNavTab('trades')}
-            onOpenSettings={() => handleSidebarSelect('settings')}
-            onOpenLogout={() => setModal({ type: 'logout' })}
-            onOpenJoinUs={() => handleSidebarSelect('joinus')}
+            onOpenTrades={() => {
+              setMoreInitialSubMode('menu');
+              handleSubNavTab('trades');
+            }}
+            onOpenSettings={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('settings');
+            }}
+            onOpenLogout={() => {
+              setMoreInitialSubMode('menu');
+              setModal({ type: 'logout' });
+            }}
+            onOpenJoinUs={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('joinus');
+            }}
+            canAccessVipTools={isSuperAdmin || isCloudAdmin}
+            onOpenAdvancedCharts={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('advancedCharts');
+            }}
+            onOpenVipIndicators={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setVipIndicatorsFromSignals(true);
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('vipIndicators');
+            }}
+            initialSubMode={moreInitialSubMode}
             onMobileNavSelect={handleMobileNavSelect}
             onExecuteSignal={handleExecuteSignal}
           />
@@ -8681,7 +8800,19 @@ function AppWorkspace() {
                       // Ignore storage error
                     }
                   }}
-                  onBackToTrade={() => handleSidebarSelect('trade')}
+                  onBackToTrade={() => {
+                    setVipIndicatorsFromSignals(false);
+                    handleSidebarSelect('trade');
+                  }}
+                  onBack={() => {
+                    if (vipIndicatorsFromSignals) {
+                      setVipIndicatorsFromSignals(false);
+                      setMoreInitialSubMode('signals');
+                      setActiveSidebarSection('more');
+                    } else {
+                      handleSidebarSelect('trade');
+                    }
+                  }}
                 />
               )}
 
@@ -10421,6 +10552,49 @@ function AppWorkspace() {
           setActiveSidebarSection('vipIndicators');
         }}
       />
+
+      {/* Admin Only: SET BALANCE Fullscreen Workspace (moved from VIP Access into Settings submenu) */}
+      {(isSuperAdmin || isCloudAdmin) && (
+        <FinancialAccessOverlay
+          open={setBalanceOverlayOpen}
+          ownAccountId={activeAccountId}
+          ownAccountEmail={activeAccountEmail}
+          ownAccountMode={accountMode}
+          ownCurrency={accountCurrency}
+          ownLiveBalance={liveBalance}
+          ownProfile={accountProfile}
+          licenseKey={
+            vipAccessSession?.licenseKey ||
+            (isSuperAdmin ? 'SUPER-ADMIN' : isCloudAdmin ? 'SUB-ADMIN' : 'VIP ACCESS')
+          }
+          ownTransactions={allFinancialTransactions}
+          onClose={() => setSetBalanceOverlayOpen(false)}
+          onCreateTransaction={() => ({
+            ok: false,
+            message: 'Use Deposit/Withdrawal Service for new transactions.',
+          })}
+          onReviewTransaction={() => ({
+            ok: false,
+            message: 'Use Deposit/Withdrawal Service to review transactions.',
+          })}
+          onEditTransaction={() => ({
+            ok: false,
+            message: 'Use Deposit/Withdrawal Service to edit transactions.',
+          })}
+          onSaveLiveBalance={(nextBal) => {
+            setLiveBalance(nextBal);
+            setAccountMode('live');
+            try {
+              localStorage.setItem('qx_live_balance_v1', String(nextBal));
+              localStorage.setItem('qx_account_mode_v1', 'live');
+            } catch {
+              // Ignore storage error
+            }
+          }}
+          onSwitchToLive={() => setAccountMode('live')}
+          onOpenMyAccount={() => handleSidebarSelect('account')}
+        />
+      )}
 
       {/* Admin VIP Access 2-Step Verification Modal */}
       <VipAccessGateModal

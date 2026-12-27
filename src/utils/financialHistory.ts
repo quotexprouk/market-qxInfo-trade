@@ -63,6 +63,8 @@ export interface RawWithdrawalStorageItem {
 export const PENDING_NAV_TAB_KEY = 'qx_pending_nav_tab_v1';
 export const DEPOSIT_PENDING_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
 export const DEPOSIT_RECENT_HISTORY_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+export const WITHDRAWAL_PENDING_EXPIRY_MS = 48 * 60 * 60 * 1000; // 48 hours
+export const WITHDRAWAL_RECENT_HISTORY_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
 
 export function isDepositPendingExpired(
   createdAtMs: number | undefined,
@@ -72,6 +74,16 @@ export function isDepositPendingExpired(
   if (status !== 'pending') return false;
   if (!createdAtMs || !Number.isFinite(createdAtMs) || createdAtMs <= 0) return false;
   return nowMs - createdAtMs >= DEPOSIT_PENDING_EXPIRY_MS;
+}
+
+export function isWithdrawalPendingExpired(
+  createdAtMs: number | undefined,
+  status: FinancialTransactionStatus,
+  nowMs: number = Date.now()
+): boolean {
+  if (status !== 'pending') return false;
+  if (!createdAtMs || !Number.isFinite(createdAtMs) || createdAtMs <= 0) return false;
+  return nowMs - createdAtMs >= WITHDRAWAL_PENDING_EXPIRY_MS;
 }
 
 export function getDepositStorageKey(accountId: string): string {
@@ -358,10 +370,17 @@ export function mergeFinancialHistory(params: {
       typeof lw.createdAtMs === 'number' && Number.isFinite(lw.createdAtMs) && lw.createdAtMs > 0
         ? lw.createdAtMs
         : parseTransactionTimestamp(lw.dateStr, lw.timeStr, lw.id);
+    const effectiveStatus: FinancialTransactionStatus = isWithdrawalPendingExpired(
+      createdAtMs,
+      lw.status,
+      nowMs
+    )
+      ? 'failed'
+      : lw.status;
     map.set(`wd:${lw.id}`, {
       id: lw.id,
       type: 'withdrawal',
-      status: lw.status,
+      status: effectiveStatus,
       method: lw.method,
       amount: Number(lw.amount),
       dateStr: lw.dateStr,
@@ -406,10 +425,17 @@ export function mergeFinancialHistory(params: {
         typeof cw.createdAtMs === 'number' && Number.isFinite(cw.createdAtMs) && cw.createdAtMs > 0
           ? cw.createdAtMs
           : parseTransactionTimestamp(cw.dateStr, cw.timeStr, cw.requestId);
+      const effectiveStatus: FinancialTransactionStatus = isWithdrawalPendingExpired(
+        createdAtMs,
+        cw.status,
+        nowMs
+      )
+        ? 'failed'
+        : cw.status;
       map.set(`wd:${cw.requestId}`, {
         id: cw.requestId,
         type: 'withdrawal',
-        status: cw.status,
+        status: effectiveStatus,
         method: cw.method,
         amount: Number(cw.amount),
         dateStr: cw.dateStr,
