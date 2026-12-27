@@ -108,6 +108,7 @@ import {
 import {
   FinancialTransactionRecord,
   FinancialTransactionStatus,
+  isDepositPendingExpired,
 } from '../utils/financialHistory';
 import { AccountProfileState } from './WorkspacePages';
 import {
@@ -1483,7 +1484,10 @@ interface VipAccessPageProps {
   onReviewDeposit?: (
     request: CloudDepositRequest,
     nextStatus: DepositRequestStatus,
-    options?: { adminNote?: string; creditLiveBalance?: boolean }
+    options?: { adminNote?: string; creditLiveBalance?: boolean; refundLiveBalance?: boolean }
+  ) => Promise<{ ok: boolean; message: string }>;
+  onDeleteDeposit?: (
+    request: CloudDepositRequest
   ) => Promise<{ ok: boolean; message: string }>;
   onEditDeposit?: (
     input: SuperAdminEditDepositInput
@@ -1592,6 +1596,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   depositRequests = [],
   depositRulesPending = false,
   onReviewDeposit,
+  onDeleteDeposit,
   onEditDeposit,
   withdrawalRequests = [],
   withdrawalRulesPending = false,
@@ -2446,12 +2451,12 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           },
           {
             id: 'financial-access',
-            title: 'Financial Access',
+            title: 'Set Balance',
             category: 'Financial Control',
-            keywords: 'financial access own balance history transaction edit',
-            icon: <KeyRound className="w-[18px] h-[18px] text-[#D8B8FF]" />,
-            iconBg: 'bg-[#211836]',
-            iconBorder: 'border-[#A36BFF]/55',
+            keywords: 'set balance edit live balance status tier own account',
+            icon: <Wallet className="w-[18px] h-[18px] text-[#FFC470]" />,
+            iconBg: 'bg-[#2A2112]',
+            iconBorder: 'border-[#F5A623]/55',
             onOpen: () => setFinancialAccessOpen(true),
           },
           {
@@ -2997,7 +3002,12 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
           {/* SECTION 2 (SUPER ADMIN ONLY): FINANCIAL CONTROL */}
           {isSuperAdmin && (() => {
-            const pendingDepositCount = depositRequests.filter((r) => r.status === 'pending').length;
+            const pendingDepositCount = depositRequests.filter(
+              (r) => r.status === 'pending' && !isDepositPendingExpired(r.createdAtMs, r.status)
+            ).length;
+            const expiredDepositCount = depositRequests.filter(
+              (r) => r.status === 'pending' && isDepositPendingExpired(r.createdAtMs, r.status)
+            ).length;
             const pendingWithdrawCount = withdrawalRequests.filter((r) => r.status === 'pending').length;
             const succeededWithdrawCount = withdrawalRequests.filter((r) => r.status === 'succeeded').length;
             const failedWithdrawCount = withdrawalRequests.filter((r) => r.status === 'failed').length;
@@ -3074,15 +3084,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             <div className="px-3 py-1.5 rounded-[6px] bg-[#181C29] border border-[#2C3348]">
                               <div className="text-[9.5px] font-bold text-[#FF8C82] uppercase">Failed</div>
                               <div className="text-[13.5px] font-extrabold font-mono-num text-[#EC5543]">
-                                {depositRequests.filter((r) => r.status === 'failed').length + failedWithdrawCount}
+                                {depositRequests.filter((r) => r.status === 'failed').length + expiredDepositCount + failedWithdrawCount}
                               </div>
                             </div>
                           </div>
                         </div>
 
-                        {/* 4 Box Buttons Grid: Deposit Service, Withdrawal Service, Financial Access, Withdrawal Fee */}
+                        {/* 4 Box Buttons Grid: Deposit Service, Withdrawal Service, Set Balance, Withdrawal Fee */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
-                          {/* BOX 1: DEPOSIT SERVICE (Opens 6-box Deposit Service workspace) */}
+                          {/* BOX 1: DEPOSIT SERVICE (Opens 3-option Deposit Service workspace) */}
                           <button
                             type="button"
                             onClick={() => setDepositServiceOpen(true)}
@@ -3097,7 +3107,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                   DEPOSIT SERVICE
                                 </div>
                                 <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                  {pendingDepositCount} waiting &bull; {depositRequests.length} total
+                                  {pendingDepositCount} pending &bull; 3 controls
                                 </div>
                               </div>
                             </div>
@@ -3126,26 +3136,26 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                           </button>
 
-                          {/* BOX 3: FINANCIAL ACCESS (Opens 4-box Financial Access workspace) */}
+                          {/* BOX 3: SET BALANCE (Opens Set Balance workspace directly) */}
                           <button
                             type="button"
                             onClick={() => setFinancialAccessOpen(true)}
-                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#A36BFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#A36BFF]/55 flex items-center justify-center shrink-0">
-                                <KeyRound className="w-[18px] h-[18px] text-[#D8B8FF]" />
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
+                                <Wallet className="w-[18px] h-[18px] text-[#FFC470]" />
                               </div>
                               <div className="min-w-0">
                                 <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  FINANCIAL ACCESS
+                                  SET BALANCE
                                 </div>
                                 <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                  {ownTransactions.length} records &bull; Balance &amp; history
+                                  Live: {ownLiveBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} &bull; Edit balance
                                 </div>
                               </div>
                             </div>
-                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                           </button>
 
                           {/* BOX 4: WITHDRAWAL FEE (Opens Withdrawal Fee 10% control workspace) */}
@@ -4173,7 +4183,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         )}
       </AnimatePresence>
 
-      {/* SUPER ADMIN ONLY: DEPOSIT SERVICE 6-BOX FULLSCREEN WORKSPACE */}
+      {/* SUPER ADMIN ONLY: DEPOSIT SERVICE 3-OPTION FULLSCREEN WORKSPACE */}
       {isSuperAdmin && (
         <DepositServiceOverlay
           open={depositServiceOpen}
@@ -4191,8 +4201,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               message: 'Cloud connection not ready.',
             }))
           }
-          onEditDeposit={
-            onEditDeposit ??
+          onDeleteDeposit={
+            onDeleteDeposit ??
             (async () => ({
               ok: false,
               message: 'Cloud connection not ready.',
@@ -4245,7 +4255,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         />
       )}
 
-      {/* ADMIN ONLY: FINANCIAL ACCESS 4-BOX FULLSCREEN WORKSPACE */}
+      {/* ADMIN ONLY: SET BALANCE FULLSCREEN WORKSPACE */}
       {(isSuperAdmin || isCloudAdminConnected) && (
         <FinancialAccessOverlay
           open={financialAccessOpen}

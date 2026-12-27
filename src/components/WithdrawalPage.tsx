@@ -489,21 +489,14 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   }, [withdrawalSuccessVisible]);
 
   useEffect(() => {
-    setRequests(
-      loadLocalWithdrawals(accountId).filter(
-        (item) => !isTransactionTombstoned(deletedSet, 'withdrawal', item.id)
-      )
+    const localItems = loadLocalWithdrawals(accountId).filter(
+      (item) => !isTransactionTombstoned(deletedSet, 'withdrawal', item.id)
     );
-  }, [accountId, historyVersion, deletedSet]);
-
-  useEffect(() => {
-    if (!cloudRequests || cloudRequests.length === 0) return;
-    setRequests((prev) => {
-      const merged = new Map<string, WithdrawalRequestItem>();
-      for (const local of prev) {
-        if (isTransactionTombstoned(deletedSet, 'withdrawal', local.id)) continue;
-        merged.set(local.id, local);
-      }
+    const merged = new Map<string, WithdrawalRequestItem>();
+    for (const local of localItems) {
+      merged.set(local.id, local);
+    }
+    if (cloudRequests && cloudRequests.length > 0) {
       for (const cr of cloudRequests) {
         if (isTransactionTombstoned(deletedSet, 'withdrawal', cr.requestId)) continue;
         const existingLocal = merged.get(cr.requestId);
@@ -531,16 +524,18 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
           feeReviewedByEmail: cr.feeReviewedByEmail,
         });
       }
-      const next = Array.from(merged.values())
-        .sort(
-          (a, b) =>
-            (b.createdAtMs || 0) - (a.createdAtMs || 0) || Number(b.id) - Number(a.id)
-        )
-        .slice(0, 200);
+    }
+    const next = Array.from(merged.values())
+      .sort(
+        (a, b) =>
+          (b.createdAtMs || 0) - (a.createdAtMs || 0) || Number(b.id) - Number(a.id)
+      )
+      .slice(0, 200);
+    setRequests(next);
+    if (cloudRequests && cloudRequests.length > 0) {
       saveLocalWithdrawals(accountId, next);
-      return next;
-    });
-  }, [cloudRequests, accountId, deletedSet]);
+    }
+  }, [accountId, historyVersion, deletedSet, cloudRequests]);
 
   const combinedHistory = useMemo(
     () =>

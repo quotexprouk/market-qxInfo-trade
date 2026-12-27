@@ -61,6 +61,18 @@ export interface RawWithdrawalStorageItem {
 }
 
 export const PENDING_NAV_TAB_KEY = 'qx_pending_nav_tab_v1';
+export const DEPOSIT_PENDING_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
+export const DEPOSIT_RECENT_HISTORY_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+
+export function isDepositPendingExpired(
+  createdAtMs: number | undefined,
+  status: FinancialTransactionStatus,
+  nowMs: number = Date.now()
+): boolean {
+  if (status !== 'pending') return false;
+  if (!createdAtMs || !Number.isFinite(createdAtMs) || createdAtMs <= 0) return false;
+  return nowMs - createdAtMs >= DEPOSIT_PENDING_EXPIRY_MS;
+}
 
 export function getDepositStorageKey(accountId: string): string {
   const clean = accountId.replace(/[^a-zA-Z0-9_-]/g, '') || 'default';
@@ -277,6 +289,8 @@ export function mergeFinancialHistory(params: {
   const deletedSet = new Set<string>(deletedIds ? Array.from(deletedIds) : []);
   const map = new Map<string, FinancialTransactionRecord>();
 
+  const nowMs = Date.now();
+
   for (const dep of deposits) {
     if (!dep?.id) continue;
     if (isTransactionTombstoned(deletedSet, 'deposit', dep.id)) continue;
@@ -284,9 +298,17 @@ export function mergeFinancialHistory(params: {
       typeof dep.createdAtMs === 'number' && Number.isFinite(dep.createdAtMs) && dep.createdAtMs > 0
         ? dep.createdAtMs
         : parseTransactionTimestamp(dep.dateStr, dep.timeStr, dep.id);
+    const effectiveStatus: FinancialTransactionStatus = isDepositPendingExpired(
+      createdAtMs,
+      dep.status,
+      nowMs
+    )
+      ? 'failed'
+      : dep.status;
     map.set(`dep:${dep.id}`, {
       ...dep,
       type: 'deposit',
+      status: effectiveStatus,
       createdAtMs,
     });
   }
@@ -308,10 +330,17 @@ export function mergeFinancialHistory(params: {
         cd.promoCode && cd.bonusAmount > 0 && !cd.method.includes(cd.promoCode)
           ? `${cd.method} (${cd.promoCode} +${cd.bonusAmount.toFixed(2)})`
           : cd.method;
+      const effectiveStatus: FinancialTransactionStatus = isDepositPendingExpired(
+        createdAtMs,
+        cd.status,
+        nowMs
+      )
+        ? 'failed'
+        : cd.status;
       map.set(`dep:${cd.orderId}`, {
         id: cd.orderId,
         type: 'deposit',
-        status: cd.status,
+        status: effectiveStatus,
         method: methodLabel,
         amount: Number(cd.totalCredit || cd.amount),
         dateStr,

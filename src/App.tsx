@@ -115,6 +115,8 @@ import {
   RawWithdrawalStorageItem,
   formatDateParts,
   generateUniqueTransactionId,
+  isDepositPendingExpired,
+  isTransactionTombstoned,
   loadDeletedHistoryIds,
   loadDepositHistory,
   loadLocalWithdrawals,
@@ -1463,6 +1465,8 @@ function AppWorkspace() {
   const [adminDepositRequests, setAdminDepositRequests] = useState<CloudDepositRequest[]>([]);
   const [depositRulesPending, setDepositRulesPending] = useState<boolean>(false);
   const [myCloudWithdrawals, setMyCloudWithdrawals] = useState<CloudWithdrawalRequest[]>([]);
+  const myCloudWithdrawalsRef = useRef<CloudWithdrawalRequest[]>([]);
+  myCloudWithdrawalsRef.current = myCloudWithdrawals;
   const [adminWithdrawalRequests, setAdminWithdrawalRequests] = useState<CloudWithdrawalRequest[]>(
     []
   );
@@ -2736,12 +2740,13 @@ function AppWorkspace() {
     modal?.type === 'deposit' ||
     activeSidebarSection === 'payments' ||
     activeSidebarSection === 'withdrawal' ||
-    depositHistory.some((d) => d.status === 'pending');
+    depositHistory.some((d) => d.status === 'pending' && !isDepositPendingExpired(d.createdAtMs, d.status));
 
   const isUserWithdrawalFlowActive =
     activeSidebarSection === 'withdrawal' ||
     activeSidebarSection === 'payments' ||
     Boolean(payFeeTx) ||
+    myCloudWithdrawals.some((w) => w.status === 'pending') ||
     loadLocalWithdrawals(activeAccountId).some((w) => w.status === 'pending');
 
   // Real-time personal withdrawal requests — sleeps unless Withdrawal/Payments/PayFee or pending exists
@@ -5156,7 +5161,86 @@ function AppWorkspace() {
         const remoteDel = cloudState.deletedIds;
 
         const targetAccountId = cloudState.accountUid || curAccountId;
+        const deletedSet = new Set<string>(remoteDel);
+
+        // Preserve non-tombstoned local & cloud pending withdrawals (and fee fields) so a stale
+        // userFinancialStates snapshot on instant refresh NEVER erases a newly submitted withdrawal.
+        const existingLocalMap = new Map<string, RawWithdrawalStorageItem>();
+        const existingSources = [
+          ...loadLocalWithdrawals(targetAccountId),
+          ...(targetAccountId !== curAccountId ? loadLocalWithdrawals(curAccountId) : []),
+        ];
+        for (const lw of existingSources) {
+          if (!lw?.id) continue;
+          if (isTransactionTombstoned(deletedSet, 'withdrawal', lw.id)) continue;
+          existingLocalMap.set(lw.id, lw);
+        }
+
+        const mergedWdMap = new Map<string, RawWithdrawalStorageItem>();
+        for (const rw of remoteWds) {
+          if (!rw?.id) continue;
+          if (isTransactionTombstoned(deletedSet, 'withdrawal', rw.id)) continue;
+          const prevLocal = existingLocalMap.get(rw.id);
+          mergedWdMap.set(rw.id, {
+            ...rw,
+            advanceFeeStatus: prevLocal?.advanceFeeStatus,
+            feeAmount: prevLocal?.feeAmount,
+            feePaymentMethod: prevLocal?.feePaymentMethod,
+            feeOrderId: prevLocal?.feeOrderId,
+            feeTrxId: prevLocal?.feeTrxId,
+            feePayerUid: prevLocal?.feePayerUid,
+            feeRequestedAtMs: prevLocal?.feeRequestedAtMs,
+            feeSubmittedAtMs: prevLocal?.feeSubmittedAtMs,
+            feeReviewedAtMs: prevLocal?.feeReviewedAtMs,
+            feeReviewedByEmail: prevLocal?.feeReviewedByEmail,
+          });
+        }
+
+        for (const [id, lw] of existingLocalMap.entries()) {
+          if (mergedWdMap.has(id)) continue;
+          if (lw.status === 'pending') {
+            mergedWdMap.set(id, lw);
+          }
+        }
+
+        for (const cw of myCloudWithdrawalsRef.current) {
+          if (!cw?.requestId) continue;
+          if (isTransactionTombstoned(deletedSet, 'withdrawal', cw.requestId)) continue;
+          if (cw.status === 'pending' && !mergedWdMap.has(cw.requestId)) {
+            mergedWdMap.set(cw.requestId, {
+              id: cw.requestId,
+              status: cw.status,
+              method: cw.method,
+              amount: cw.amount,
+              createdAtMs: cw.createdAtMs,
+              dateStr: cw.dateStr,
+              timeStr: cw.timeStr,
+              receiveType: cw.receiveType,
+              accountDetails: cw.accountDetails || undefined,
+              refunded: Boolean(cw.refunded),
+              advanceFeeStatus: cw.advanceFeeStatus || 'none',
+              feeAmount: cw.feeAmount,
+              feePaymentMethod: cw.feePaymentMethod,
+              feeOrderId: cw.feeOrderId,
+              feeTrxId: cw.feeTrxId,
+              feePayerUid: cw.feePayerUid,
+              feeRequestedAtMs: cw.feeRequestedAtMs,
+              feeSubmittedAtMs: cw.feeSubmittedAtMs,
+              feeReviewedAtMs: cw.feeReviewedAtMs,
+              feeReviewedByEmail: cw.feeReviewedByEmail,
+            });
+          }
+        }
+
+        const mergedWds = Array.from(mergedWdMap.values())
+          .sort(
+            (a, b) =>
+              (b.createdAtMs || 0) - (a.createdAtMs || 0) || Number(b.id) - Number(a.id)
+          )
+          .slice(0, 200);
+
         const remoteSig = buildFinancialSyncSig(remoteDeps, remoteWds, remoteDel);
+        const mergedSig = buildFinancialSyncSig(remoteDeps, mergedWds, remoteDel);
         const localSig = buildFinancialSyncSig(
           depositHistoryRef.current,
           loadLocalWithdrawals(targetAccountId),
@@ -5166,10 +5250,12 @@ function AppWorkspace() {
         if (isFirstHydration) {
           didHydrateFinancialUidRef.current = authUid;
           setCloudFinancialHydratedForUid(authUid);
-          lastCloudFinancialSigRef.current = remoteSig;
-          if (remoteSig !== localSig || targetAccountId !== curAccountId) {
+          // If merged preserved a pending withdrawal missing from remote, clear signature so
+          // the sync effect pushes it back up to userFinancialStates immediately.
+          lastCloudFinancialSigRef.current = mergedSig === remoteSig ? remoteSig : '';
+          if (mergedSig !== localSig || targetAccountId !== curAccountId) {
             saveDepositHistory(targetAccountId, remoteDeps);
-            saveLocalWithdrawals(targetAccountId, remoteWds);
+            saveLocalWithdrawals(targetAccountId, mergedWds);
             saveDeletedHistoryIds(targetAccountId, remoteDel);
             setDepositHistory(remoteDeps);
             setDeletedHistoryIds(remoteDel);
@@ -5178,10 +5264,10 @@ function AppWorkspace() {
           return;
         }
 
-        if (remoteSig !== localSig || targetAccountId !== curAccountId) {
-          lastCloudFinancialSigRef.current = remoteSig;
+        if (mergedSig !== localSig || targetAccountId !== curAccountId) {
+          lastCloudFinancialSigRef.current = mergedSig === remoteSig ? remoteSig : '';
           saveDepositHistory(targetAccountId, remoteDeps);
-          saveLocalWithdrawals(targetAccountId, remoteWds);
+          saveLocalWithdrawals(targetAccountId, mergedWds);
           saveDeletedHistoryIds(targetAccountId, remoteDel);
           setDepositHistory(remoteDeps);
           setDeletedHistoryIds(remoteDel);
@@ -8352,6 +8438,27 @@ function AppWorkspace() {
                   onWithdraw={(amt) => {
                     setLiveBalance((b) => Math.max(0, Number((b - amt).toFixed(2))));
                     setPaymentsListTick((n) => n + 1);
+                    if (auth.currentUser?.emailVerified) {
+                      const latestWds = loadLocalWithdrawals(activeAccountIdRef.current);
+                      const latestSig = buildFinancialSyncSig(
+                        depositHistoryRef.current,
+                        latestWds,
+                        deletedHistoryIdsRef.current
+                      );
+                      if (latestSig) {
+                        lastCloudFinancialSigRef.current = latestSig;
+                      }
+                      void saveMyCloudFinancialState({
+                        accountUid: activeAccountIdRef.current,
+                        deposits: depositHistoryRef.current,
+                        withdrawals: latestWds,
+                        deletedIds: deletedHistoryIdsRef.current,
+                      }).catch(() => {
+                        if (lastCloudFinancialSigRef.current === latestSig) {
+                          lastCloudFinancialSigRef.current = '';
+                        }
+                      });
+                    }
                   }}
                   onRefundWithdrawal={(amt) => {
                     setLiveBalance((b) => Math.max(0, Number((b + amt).toFixed(2))));
@@ -8666,11 +8773,21 @@ function AppWorkspace() {
                           options?.creditLiveBalance &&
                           !req.balanceCredited
                       );
+                      const isRejectAndRefund = Boolean(
+                        nextStatus === 'failed' && options?.refundLiveBalance
+                      );
+                      const effectiveNote =
+                        options?.adminNote?.trim() ||
+                        (isRejectAndRefund ? 'Rejected & refunded' : '');
                       await superAdminReviewDepositRequest({
                         orderId: req.orderId,
                         status: nextStatus,
-                        adminNote: options?.adminNote,
-                        balanceCredited: willCredit ? true : Boolean(req.balanceCredited),
+                        adminNote: effectiveNote,
+                        balanceCredited: willCredit
+                          ? true
+                          : isRejectAndRefund
+                          ? false
+                          : Boolean(req.balanceCredited),
                         verificationSource: nextStatus === 'pending' ? 'waiting' : 'manual_admin',
                       });
                       if (willCredit) {
@@ -8692,8 +8809,10 @@ function AppWorkspace() {
                             ? `Deposit #${req.orderId} approved and credited to Live Balance.`
                             : `Deposit #${req.orderId} marked Succeeded.`
                           : nextStatus === 'failed'
-                          ? `Deposit #${req.orderId} marked Failed.`
-                          : `Deposit #${req.orderId} moved back to Waiting.`;
+                          ? isRejectAndRefund
+                            ? `Deposit #${req.orderId} marked Failed (Rejected & Refund noted; uncredited deposits do not deduct balance).`
+                            : `Deposit #${req.orderId} marked Failed.`
+                          : `Deposit #${req.orderId} moved back to Pending.`;
                       return { ok: true, message: label };
                     } catch (err) {
                       console.error('Review deposit error:', err);
@@ -8701,6 +8820,53 @@ function AppWorkspace() {
                         ok: false,
                         message:
                           'Could not save deposit review in Firestore. Ensure updated firestore.rules are deployed.',
+                      };
+                    }
+                  }}
+                  onDeleteDeposit={async (req) => {
+                    if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
+                      return {
+                        ok: false,
+                        message: 'Only Super Admin accounts can delete deposit history.',
+                      };
+                    }
+                    try {
+                      const deleted = await superAdminDeleteDepositRequest(req.orderId);
+                      if (!deleted) {
+                        return {
+                          ok: false,
+                          message:
+                            'Could not delete deposit from Firestore. Ensure updated firestore.rules are deployed.',
+                        };
+                      }
+                      setAdminDepositRequests((prev) =>
+                        prev.filter((item) => item.orderId !== req.orderId)
+                      );
+                      const isOwnDeposit =
+                        (authUid && req.ownerUid === authUid) ||
+                        (req.accountUid && req.accountUid === activeAccountId);
+                      if (isOwnDeposit) {
+                        const nextDelSet = new Set<string>(deletedHistoryIdsRef.current);
+                        nextDelSet.add(`dep:${req.orderId}`);
+                        const nextDelList = Array.from(nextDelSet).slice(-300);
+                        saveDeletedHistoryIds(activeAccountId, nextDelList);
+                        setDeletedHistoryIds(nextDelList);
+                        setDepositHistory((prev) => {
+                          const next = prev.filter((item) => item.id !== req.orderId);
+                          saveDepositHistory(activeAccountId, next);
+                          return next;
+                        });
+                        setPaymentsListTick((n) => n + 1);
+                      }
+                      return {
+                        ok: true,
+                        message: `Deposit #${req.orderId} permanently deleted.`,
+                      };
+                    } catch (err) {
+                      console.error('Delete deposit error:', err);
+                      return {
+                        ok: false,
+                        message: 'Could not delete deposit history. Please try again.',
                       };
                     }
                   }}

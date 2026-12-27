@@ -64,7 +64,7 @@ interface BinancePublicConfig {
   pollIntervalMs: number;
 }
 
-const EXPIRY_SECONDS = 3 * 60 * 60 - 1; // 02:59:59
+const EXPIRY_SECONDS = 60 * 60 - 1; // 00:59:59 (1 hour)
 
 const BinanceDiamondSvg: React.FC<{ className?: string; fill?: string }> = ({
   className = 'w-5 h-5',
@@ -218,7 +218,7 @@ export const CompletePaymentPage: React.FC<CompletePaymentPageProps> = ({
             0,
             Math.floor((Date.now() - orderCreatedAtRef.current) / 1000)
           );
-          const totalSec = Math.max(15, nextPolicy.orderExpiryMinutes) * 60;
+          const totalSec = Math.min(60, Math.max(15, nextPolicy.orderExpiryMinutes)) * 60;
           setSecondsLeft(Math.max(0, totalSec - elapsedSec));
         }
       },

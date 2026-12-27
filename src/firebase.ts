@@ -3006,6 +3006,9 @@ export function subscribeMyCloudDepositRequests(
   );
 }
 
+export const DEPOSIT_HISTORY_RETENTION_DAYS = 3;
+export const DEPOSIT_HISTORY_RETENTION_MS = DEPOSIT_HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
 export function subscribeSuperAdminDepositRequests(
   onData: (items: CloudDepositRequest[]) => void,
   onError?: (err: unknown) => void,
@@ -3016,7 +3019,7 @@ export function subscribeSuperAdminDepositRequests(
   return onSnapshot(
     q,
     (snapshot) => {
-      const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
+      const cutoffMs = Date.now() - DEPOSIT_HISTORY_RETENTION_MS;
       const list: CloudDepositRequest[] = [];
       const expiredIds: string[] = [];
       snapshot.forEach((docSnap) => {
@@ -5045,7 +5048,7 @@ export const DEFAULT_PAYMENT_POLICY: CloudPaymentPolicy = {
   qrRules: DEFAULT_BINANCE_QR_RULES,
   autoVerifyEnabled: true,
   pollIntervalSec: 6,
-  orderExpiryMinutes: 180,
+  orderExpiryMinutes: 60,
   minDepositAmount: 10,
   maxDepositAmount: 50000,
   minWithdrawalAmount: 10,
