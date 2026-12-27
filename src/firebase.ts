@@ -34,6 +34,11 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  isFirestoreQuotaExhaustedError,
+  reportFirestoreQuotaError,
+  triggerFirestoreQuotaMaintenance,
+} from './utils/firestoreQuotaMonitor';
 
 const app = initializeApp(firebaseConfig);
 let firestoreInstance: Firestore;
@@ -92,6 +97,7 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  reportFirestoreQuotaError(error);
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -126,6 +132,18 @@ async function isFirestoreRestReachable(): Promise<boolean> {
       firebaseConfig.firestoreDatabaseId
     )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
     const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    if (res.status === 429) {
+      let body = '';
+      try {
+        body = await res.text();
+      } catch {
+        body = '';
+      }
+      if (!body || isFirestoreQuotaExhaustedError(body)) {
+        triggerFirestoreQuotaMaintenance(body || 'Quota exceeded', 'read');
+      }
+      return false;
+    }
     // 200 (found) or 403 (rules denied) confirms the database & config are live (404 could mean missing database)
     return res.status === 200 || res.status === 403;
   } catch {
@@ -143,6 +161,7 @@ async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
+    if (reportFirestoreQuotaError(error)) return;
     const msg = error instanceof Error ? error.message : String(error);
     if (!msg.includes('the client is offline')) return;
 

@@ -289,7 +289,7 @@ export const PayFeeModal: React.FC<PayFeeModalProps> = ({
                     <div className="pt-[12px] flex items-end justify-between gap-3">
                       <div>
                         <div className="text-[11px] uppercase tracking-[0.04em] text-[#848CA6]">
-                          Advance Fee (10%)
+                          Advance Fee ({feeBreakdown.feePercent}%)
                         </div>
                         <button
                           type="button"

@@ -8,6 +8,11 @@ import {
 } from '../utils/financialHistory';
 import { WithdrawalFeeBadge } from './WithdrawalFeeBadge';
 import { calculateWithdrawalFee, formatCurrencyFull } from '../utils/withdrawalFee';
+import {
+  CloudPaymentPolicy,
+  DEFAULT_PAYMENT_POLICY,
+  subscribePaymentPolicy,
+} from '../firebase';
 
 interface PaymentsPageProps {
   accountCurrency: CurrencyCode;
@@ -35,6 +40,27 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   onOpenPayFee,
 }) => {
   const [page, setPage] = useState<number>(1);
+  const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
+
+  useEffect(() => {
+    const unsub = subscribePaymentPolicy(
+      (nextPolicy) => setPaymentPolicy(nextPolicy),
+      () => {
+        // Fallback cleanly to default policy
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const policyWithdrawalFeePercent = Math.max(
+    0,
+    Math.min(
+      50,
+      Number.isFinite(Number(paymentPolicy.withdrawalFeePercent))
+        ? Number(paymentPolicy.withdrawalFeePercent)
+        : 10
+    )
+  );
 
   const sortedTransactions = useMemo(
     () =>
@@ -149,7 +175,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                 const feeAmt =
                   typeof tx.feeAmount === 'number' && tx.feeAmount > 0
                     ? tx.feeAmount
-                    : calculateWithdrawalFee(tx.amount).feeAmount;
+                    : calculateWithdrawalFee(tx.amount, policyWithdrawalFeePercent).feeAmount;
 
                 return (
                   <div
@@ -203,6 +229,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                             <WithdrawalFeeBadge
                               amount={tx.amount}
                               currencySymbol={currencySymbol}
+                              feePercent={policyWithdrawalFeePercent}
                               align="right"
                             />
                           )}
@@ -244,7 +271,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           <>
                             <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
                               To receive your full withdrawal amount without deduction, please
-                              easily pay your 10% withdrawal fee (
+                              easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
                               <strong className="text-[#F8D159]">
                                 {formatCurrencyFull(feeAmt, currencySymbol)}
                               </strong>
@@ -482,7 +509,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           const feeAmt =
                             typeof tx.feeAmount === 'number' && tx.feeAmount > 0
                               ? tx.feeAmount
-                              : calculateWithdrawalFee(tx.amount).feeAmount;
+                              : calculateWithdrawalFee(tx.amount, policyWithdrawalFeePercent)
+                                  .feeAmount;
 
                           if (advStatus === 'approved') {
                             return (
@@ -516,7 +544,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                             return (
                               <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
                                 To receive your full withdrawal amount without deduction, please
-                                easily pay your 10% withdrawal fee (
+                                easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
                                 <strong className="text-[#F8D159]">
                                   {formatCurrencyFull(feeAmt, currencySymbol)}
                                 </strong>
@@ -577,6 +605,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           <WithdrawalFeeBadge
                             amount={tx.amount}
                             currencySymbol={currencySymbol}
+                            feePercent={policyWithdrawalFeePercent}
                             align="right"
                           />
                         )}

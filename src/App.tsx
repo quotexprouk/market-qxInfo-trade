@@ -1883,15 +1883,19 @@ function AppWorkspace() {
   );
 
   useEffect(() => {
-    if (
-      activeSidebarSection === 'advancedCharts' &&
-      !isCloudAdmin &&
-      !hasActiveAdvancedCharts
-    ) {
+    if (activeSidebarSection === 'advancedCharts' && !isCloudAdmin) {
       setActiveSidebarSection('trade');
-      showAdminVipNotice('Advanced Charts access has expired.');
+      setMiniAdvanceChartOpen(false);
+      try {
+        window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+      } catch {
+        // Ignore storage error
+      }
+      showAdminVipNotice(
+        'Access denied: Only Super Admin and Sub-Admin accounts can open Advanced Charts.'
+      );
     }
-  }, [activeSidebarSection, isCloudAdmin, hasActiveAdvancedCharts, showAdminVipNotice]);
+  }, [activeSidebarSection, isCloudAdmin, showAdminVipNotice]);
 
   const handleUpdateManagedUser = useCallback(
     (userId: string, updater: (prev: ManagedUserRecord) => ManagedUserRecord) => {
@@ -2689,7 +2693,15 @@ function AppWorkspace() {
       setIsCloudAdmin((prev) => {
         if (prev && !approved) {
           setVipAccessSession(null);
-          setActiveSidebarSection((cur) => (cur === 'vipAccess' ? 'trade' : cur));
+          setMiniAdvanceChartOpen(false);
+          try {
+            window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+          } catch {
+            // Ignore storage error
+          }
+          setActiveSidebarSection((cur) =>
+            cur === 'vipAccess' || cur === 'advancedCharts' ? 'trade' : cur
+          );
           showAdminVipNotice('Your Admin access was revoked by the Main Owner.');
         } else if (!prev && approved) {
           showAdminVipNotice('Admin access granted! You can now open VIP ACCESS.');
@@ -3091,11 +3103,21 @@ function AppWorkspace() {
             });
             showAdminVipNotice('VIP Indicators access granted by Admin!');
           } else {
-            clearVipIndicatorsSession();
-            setVipIndicatorsSession(null);
-            disableVipIndicatorCompletely();
-            setActiveSidebarSection((cur) => (cur === 'vipIndicators' ? 'trade' : cur));
-            showAdminVipNotice('VIP Indicators access turned off by Admin.');
+            const currentSession = loadVipIndicatorsSession();
+            const hasValidManualLicense = Boolean(
+              currentSession &&
+                (currentSession.mode === 'permanent' ||
+                  (currentSession.mode === 'demo' &&
+                    typeof currentSession.expiresAtMs === 'number' &&
+                    Date.now() < currentSession.expiresAtMs))
+            );
+            if (!hasValidManualLicense) {
+              clearVipIndicatorsSession();
+              setVipIndicatorsSession(null);
+              disableVipIndicatorCompletely();
+              setActiveSidebarSection((cur) => (cur === 'vipIndicators' ? 'trade' : cur));
+              showAdminVipNotice('VIP Indicators access turned off by Admin.');
+            }
           }
         }
 
@@ -6879,12 +6901,16 @@ function AppWorkspace() {
       personalLeaderboardResetAtMs,
       effectiveGlobalRefreshAtMs
     );
-    const settled = liveOnlyTrades.filter(
-      (t) =>
-        (t.status === 'won' || t.status === 'lost') &&
-        t.expiryTime >= cutoffMs &&
-        t.expiryTime < currentLbCycleEndMs
-    );
+    const settled = liveOnlyTrades.filter((t) => {
+      if (t.status !== 'won' && t.status !== 'lost' && t.status !== 'early_closed') {
+        return false;
+      }
+      const settledAtMs =
+        t.status === 'early_closed' && typeof t.closedAtMs === 'number' && t.closedAtMs > 0
+          ? t.closedAtMs
+          : t.expiryTime;
+      return settledAtMs >= cutoffMs && settledAtMs < currentLbCycleEndMs;
+    });
     let profitBalance = 0;
     let lossBalance = 0;
     for (const t of settled) {
@@ -6909,12 +6935,14 @@ function AppWorkspace() {
     effectiveGlobalRefreshAtMs,
   ]);
 
+  const isMyManualOverrideActive = hasManualVipOverride && Boolean(mySavedLeaderboardOverride);
+
   // Auto-sync settled Live Balance cumulative net profit to the shared Firestore leaderboard
-  // when signed in with Google and no manual VIP override is active.
+  // when signed in with Google and no active manual VIP override is saved.
   useEffect(() => {
     const user = auth.currentUser;
     if (!user || !user.emailVerified || !authUid) return;
-    if (hasManualVipOverride) return;
+    if (isMyManualOverrideActive) return;
     if (currentCycleLiveTradeStats.count <= 0) return;
 
     // Avoid overwriting a freshly published global refresh marker doc from this same account
@@ -6931,7 +6959,7 @@ function AppWorkspace() {
     if (lastAutoSyncedLbKeyRef.current === syncKey) return;
 
     const timer = window.setTimeout(() => {
-      if (!auth.currentUser || hasManualVipOverride) return;
+      if (!auth.currentUser || isMyManualOverrideActive) return;
       lastAutoSyncedLbKeyRef.current = syncKey;
       void savePublicLeaderboardOverride({
         accountUid: activeAccountId,
@@ -6953,10 +6981,11 @@ function AppWorkspace() {
   }, [
     authUid,
     authEmailVerified,
-    hasManualVipOverride,
+    isMyManualOverrideActive,
     currentLbCycleIndex,
     currentCycleLiveTradeStats,
     effectiveGlobalRefreshAtMs,
+    activeAccountId,
     accountProfile.nickname,
     accountProfile.country,
     accountProfile.avatarUrl,
@@ -7725,9 +7754,9 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'advancedCharts') {
-      if (!isSuperAdmin) {
+      if (!isCloudAdmin) {
         showAdminVipNotice(
-          'Access denied: Only Super Admin Gmail accounts can open Charts Access.'
+          'Access denied: Only Super Admin and Sub-Admin accounts can open Advanced Charts.'
         );
         return;
       }
@@ -7996,7 +8025,7 @@ function AppWorkspace() {
         onOpenVipAccess={() => handleSidebarSelect('vipAccess')}
         showVipSection={isCloudAdmin || myVipMemberGranted}
         vipSectionReadOnly={!isCloudAdmin}
-        showAdvancedCharts={isSuperAdmin}
+        showAdvancedCharts={isCloudAdmin}
         onOpenLogout={() => setModal({ type: 'logout' })}
         onClearNotifications={() => setUnreadNotifications(0)}
         onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
@@ -8436,10 +8465,14 @@ function AppWorkspace() {
                       prev.filter((t) => !(t.id === orderId && t.status === 'pending'))
                     );
                   }}
+                  utcNowMs={utcNowMs}
+                  earlyCloseWindowMs={earlyCloseWindowMs}
+                  timeframe={timeframe}
+                  onRequestEarlySell={setHistoryEarlySellTrade}
                 />
               )}
 
-              {activeSidebarSection === 'advancedCharts' && isSuperAdmin && (
+              {activeSidebarSection === 'advancedCharts' && isCloudAdmin && (
                 <AdvancedChartsPage
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
@@ -8467,9 +8500,7 @@ function AppWorkspace() {
                 />
               )}
 
-              {activeSidebarSection === 'vipIndicators' &&
-                effectiveVipIndicatorsAllowed &&
-                (isCloudAdmin || (!myVipMemberGranted && !hasActiveAdvancedCharts)) && (
+              {activeSidebarSection === 'vipIndicators' && effectiveVipIndicatorsAllowed && (
                 <VipIndicatorsPage
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
@@ -9730,8 +9761,7 @@ function AppWorkspace() {
                 setUnreadNotifications((n) => n + 1);
               }}
             />
-            {miniAdvanceChartOpen &&
-              (isCloudAdmin || (hasActiveAdvancedCharts && advancedChartsConfig.enabled)) && (
+            {miniAdvanceChartOpen && isCloudAdmin && (
                 <MiniAdvanceChartOverlay
                   pair={activePair}
                   allPairs={allPairsWithPayouts}

@@ -554,6 +554,8 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     [depositHistory, requests, cloudDeposits, cloudRequests, effectiveDeletedIds]
   );
 
+  const latestRequests = useMemo(() => combinedHistory.slice(0, 3), [combinedHistory]);
+
   const activePendingWithdrawal = useMemo(
     () =>
       combinedHistory.find(
@@ -1530,8 +1532,8 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
               )}
             </div>
 
-            {/* Deposit & withdrawal history lives exclusively on the Payments page */}
-            <div className="mt-0 lg:mt-[16px] xl:mt-[24px] py-[18px] px-[10px] sm:px-[16px] lg:pl-[4px] lg:pr-[16px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-[#343B50]">
+            {/* Latest 3 deposit & withdrawal requests preview; full history lives on the Payments page */}
+            <div className="mt-0 lg:mt-[18px] xl:mt-[24px] pt-[18px] pb-[14px] px-[10px] sm:px-[16px] lg:pl-[4px] lg:pr-[16px] border-t border-dashed border-[rgba(53,58,77,0.6)] lg:border-[#343B50]">
               <button
                 type="button"
                 onClick={() =>
@@ -1539,23 +1541,86 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                     ? onOpenAllFinancialHistory()
                     : onNavigateTab('payments')
                 }
-                className="w-full px-[16px] py-[14px] rounded-[8px] border border-[#2C3346] bg-[#1D2230] hover:bg-[#23293A] hover:border-[#3B4560] transition-colors flex items-center justify-between gap-3 cursor-pointer text-left"
+                aria-label="View all payment history"
+                className="w-full flex items-center justify-between gap-3 mb-[12px] text-left cursor-pointer group"
               >
-                <div className="min-w-0">
-                  <div className="text-[14px] font-bold text-white leading-tight">
-                    All deposit &amp; withdrawal history
-                  </div>
-                  <div className="text-[12px] text-[#7F88A3] mt-[4px] leading-snug">
-                    View your full payment records on the Payments page.
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-[8px] text-[12.5px] font-semibold text-[#026FD3] md:text-[#0088F0] whitespace-nowrap shrink-0">
-                  <span className="hidden sm:inline">Payments</span>
-                  <span className="w-[24px] h-[24px] rounded-full bg-[#026FD3] md:bg-[#0088F0] text-white flex items-center justify-center shrink-0">
-                    <ChevronRight className="w-[13px] h-[13px] stroke-[2.8]" />
-                  </span>
+                <h3 className="text-[15.5px] sm:text-[16px] font-bold text-white leading-[20px] group-hover:text-[#D5DDF0] transition-colors">
+                  Some of your latest requests:
+                </h3>
+                <span className="w-[22px] h-[22px] rounded-full bg-[#026FD3] md:bg-[#0088F0] group-hover:bg-[#1999FF] text-white flex items-center justify-center shrink-0 transition-colors">
+                  <ChevronRight className="w-[13px] h-[13px] stroke-[2.8]" />
                 </span>
               </button>
+
+              {latestRequests.length === 0 ? (
+                <div className="py-[14px] text-[13px] font-normal text-[#9BA3BC]">
+                  No requests yet.
+                </div>
+              ) : (
+                <div className="flex flex-col divide-y divide-white/[0.06]">
+                  {latestRequests.map((tx) => {
+                    const isDeposit = tx.type === 'deposit';
+                    const isCanceledWithdrawal =
+                      !isDeposit && tx.status === 'failed' && Boolean(tx.canceledByUser);
+                    const formattedAmount = tx.amount.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    });
+                    const displayDate =
+                      String(tx.dateStr || '').trim() ||
+                      formatDateParts(new Date(tx.createdAtMs || Date.now())).dateStr;
+                    const statusLabel =
+                      tx.status === 'succeeded'
+                        ? 'Succeeded'
+                        : tx.status === 'failed'
+                        ? isCanceledWithdrawal
+                          ? 'Canceled'
+                          : 'Failed'
+                        : 'Waiting confirmation';
+                    const statusColorClass =
+                      tx.status === 'succeeded'
+                        ? 'text-[#0FAF59]'
+                        : tx.status === 'failed'
+                        ? isCanceledWithdrawal
+                          ? 'text-[#9BA3BC]'
+                          : 'text-[#DB4635] sm:text-[#FF6251]'
+                        : 'text-[#9BA3BC]';
+
+                    return (
+                      <div
+                        key={`latest-${tx.type}-${tx.id}`}
+                        className="py-[12px] first:pt-[6px] last:pb-[4px] flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex flex-col gap-[3px]">
+                          <span className="text-[13.5px] font-bold text-white tabular-nums leading-[1.3] truncate">
+                            {tx.id}
+                          </span>
+                          <span className="text-[12px] font-normal text-[#9BA3BC]/75 tabular-nums leading-[1.3]">
+                            {displayDate}
+                          </span>
+                          <span className={`text-[12.5px] font-normal leading-[1.3] ${statusColorClass}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-[3px] text-right">
+                          <span
+                            className={`text-[13.5px] font-bold tabular-nums leading-[1.3] whitespace-nowrap ${
+                              isDeposit ? 'text-[#0FAF59]' : 'text-[#DB4635] sm:text-[#FF6251]'
+                            }`}
+                          >
+                            {isDeposit ? '+' : '-'}
+                            {formattedAmount} {currencySymbol}
+                          </span>
+                          <span className="text-[12.5px] font-bold text-white leading-[1.3] whitespace-nowrap max-w-[165px] truncate">
+                            {tx.method}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 

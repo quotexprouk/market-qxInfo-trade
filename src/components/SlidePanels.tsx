@@ -520,13 +520,19 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   );
 
   const userLiveStats = useMemo(() => {
-    const settled = liveCycleTrades.filter(
-      (t) =>
-        (t.accountMode ?? 'live') === 'live' &&
-        (t.status === 'won' || t.status === 'lost') &&
-        t.expiryTime >= userTradeCutoffMs &&
-        t.expiryTime < cycleInfo.cycleEndMs
-    );
+    const settled = liveCycleTrades.filter((t) => {
+      if (
+        (t.accountMode ?? 'live') !== 'live' ||
+        (t.status !== 'won' && t.status !== 'lost' && t.status !== 'early_closed')
+      ) {
+        return false;
+      }
+      const settledAtMs =
+        t.status === 'early_closed' && typeof t.closedAtMs === 'number' && t.closedAtMs > 0
+          ? t.closedAtMs
+          : t.expiryTime;
+      return settledAtMs >= userTradeCutoffMs && settledAtMs < cycleInfo.cycleEndMs;
+    });
 
     const profitTotal = settled.reduce(
       (sum, t) => ((t.profit ?? 0) > 0 ? sum + (t.profit ?? 0) : sum),

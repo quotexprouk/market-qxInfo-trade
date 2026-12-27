@@ -703,6 +703,22 @@ async function startServer() {
 
     const globalLockKey = `global:${input.tradeId}`;
     const ownerLockKey = `${ownerKey}:${input.tradeId}`;
+    const existingOwnerClose = ownerKey !== 'guest' ? closedEarlyTrades.get(ownerLockKey) : undefined;
+    if (existingOwnerClose) {
+      res.json({
+        ok: true,
+        recovered: true,
+        tradeId: input.tradeId,
+        status: 'early_closed',
+        closePrice: existingOwnerClose.closePrice,
+        closedAtMs: existingOwnerClose.closedAtMs,
+        cashoutAmount: existingOwnerClose.cashoutAmount,
+        profit: existingOwnerClose.profit,
+        windowMs: EARLY_CLOSE_WINDOW_MS,
+        serverUtcMs: Date.now(),
+      });
+      return;
+    }
     if (closedEarlyTrades.has(globalLockKey) || closedEarlyTrades.has(ownerLockKey)) {
       res.status(409).json({
         ok: false,

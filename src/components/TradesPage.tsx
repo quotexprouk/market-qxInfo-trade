@@ -10,8 +10,14 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react';
-import { AccountMode, AssetPair, CurrencyCode, TradeOrder } from '../types/trading';
+import { AccountMode, AssetPair, CurrencyCode, TimeframeKey, TradeOrder } from '../types/trading';
 import { SubNavHeader, WorkspaceSubTab } from './WorkspacePages';
+import {
+  DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  calculateEarlyCloseValue,
+  getAuthoritativeMarketPrice,
+  getEarlyCloseEligibility,
+} from '../utils/earlyClose';
 
 interface TradesPageProps {
   accountCurrency: CurrencyCode;
@@ -25,6 +31,10 @@ interface TradesPageProps {
   onOpenExchangeCurrency: () => void;
   onOpenPairChart: (pairId: string) => void;
   onCancelPendingOrder?: (orderId: string) => void;
+  utcNowMs?: number;
+  earlyCloseWindowMs?: number;
+  timeframe?: TimeframeKey;
+  onRequestEarlySell?: (trade: TradeOrder) => void;
 }
 
 type TradeSubTab = 'history' | 'pending';
@@ -142,6 +152,10 @@ export const TradesPage: React.FC<TradesPageProps> = ({
   onOpenExchangeCurrency,
   onOpenPairChart,
   onCancelPendingOrder,
+  utcNowMs,
+  earlyCloseWindowMs = DEFAULT_EARLY_CLOSE_WINDOW_MS,
+  timeframe = '1m',
+  onRequestEarlySell,
 }) => {
   const [subTab, setSubTab] = useState<TradeSubTab>('history');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>(activeAccountMode);
@@ -687,6 +701,33 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                     ? trade.profit
                     : Number(((trade.amount * trade.payoutRate) / 100).toFixed(2))
                   : 0;
+                const earlyEligibility =
+                  isOpen && typeof utcNowMs === 'number'
+                    ? getEarlyCloseEligibility(trade, utcNowMs, earlyCloseWindowMs)
+                    : null;
+                const showEarlySellBtn =
+                  Boolean(onRequestEarlySell) &&
+                  isOpen &&
+                  typeof utcNowMs === 'number' &&
+                  Boolean(pair) &&
+                  Boolean(earlyEligibility?.eligible);
+                const earlyEstimate =
+                  showEarlySellBtn && pair && typeof utcNowMs === 'number'
+                    ? calculateEarlyCloseValue({
+                        direction: trade.direction,
+                        amount: trade.amount,
+                        payoutRate: trade.payoutRate,
+                        entryPrice: trade.entryPrice,
+                        currentPrice: getAuthoritativeMarketPrice(pair, timeframe, utcNowMs),
+                        openTime: trade.openTime,
+                        expiryTime: trade.expiryTime,
+                        nowMs: utcNowMs,
+                        volatility: pair.volatility,
+                        priceStep: pair.priceStep,
+                        decimals: pair.decimals,
+                        windowMs: earlyCloseWindowMs,
+                      })
+                    : null;
 
                 return (
                   <div
@@ -750,6 +791,14 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                             className="h-[26px] px-[10px] rounded-[4px] bg-[#33394A] hover:bg-[#424A60] border border-[#454C61] text-[11.5px] font-medium text-white cursor-pointer"
                           >
                             Cancel
+                          </button>
+                        ) : showEarlySellBtn && earlyEstimate && earlyEstimate.cashoutAmount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => onRequestEarlySell?.(trade)}
+                            className="h-[26px] px-[9px] rounded-[4px] bg-[#026FD3] hover:bg-[#0D7DE3] active:bg-[#0261B8] text-[11px] font-semibold text-white cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            Sell {formatAmount(earlyEstimate.cashoutAmount, currencySymbol)}
                           </button>
                         ) : (
                           <span className="text-[13px] font-medium text-white">
@@ -947,6 +996,33 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                       ? trade.profit
                       : Number(((trade.amount * trade.payoutRate) / 100).toFixed(2))
                     : 0;
+                  const earlyEligibility =
+                    isOpen && typeof utcNowMs === 'number'
+                      ? getEarlyCloseEligibility(trade, utcNowMs, earlyCloseWindowMs)
+                      : null;
+                  const showEarlySellBtn =
+                    Boolean(onRequestEarlySell) &&
+                    isOpen &&
+                    typeof utcNowMs === 'number' &&
+                    Boolean(pair) &&
+                    Boolean(earlyEligibility?.eligible);
+                  const earlyEstimate =
+                    showEarlySellBtn && pair && typeof utcNowMs === 'number'
+                      ? calculateEarlyCloseValue({
+                          direction: trade.direction,
+                          amount: trade.amount,
+                          payoutRate: trade.payoutRate,
+                          entryPrice: trade.entryPrice,
+                          currentPrice: getAuthoritativeMarketPrice(pair, timeframe, utcNowMs),
+                          openTime: trade.openTime,
+                          expiryTime: trade.expiryTime,
+                          nowMs: utcNowMs,
+                          volatility: pair.volatility,
+                          priceStep: pair.priceStep,
+                          decimals: pair.decimals,
+                          windowMs: earlyCloseWindowMs,
+                        })
+                      : null;
 
                   return (
                     <div
@@ -1087,6 +1163,14 @@ export const TradesPage: React.FC<TradesPageProps> = ({
                             className="h-[26px] px-[10px] rounded-[4px] bg-[#33394A] hover:bg-[#424A60] border border-[#454C61] text-[11.5px] font-medium text-white cursor-pointer"
                           >
                             Cancel
+                          </button>
+                        ) : showEarlySellBtn && earlyEstimate && earlyEstimate.cashoutAmount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => onRequestEarlySell?.(trade)}
+                            className="h-[26px] px-[9px] rounded-[4px] bg-[#026FD3] hover:bg-[#0D7DE3] active:bg-[#0261B8] text-[11px] font-semibold text-white cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            Sell {formatAmount(earlyEstimate.cashoutAmount, currencySymbol)}
                           </button>
                         ) : (
                           <span className="text-[12.5px] font-medium text-[#F5B041]">
