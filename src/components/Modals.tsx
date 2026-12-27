@@ -69,7 +69,12 @@ interface ModalsProps {
   onOpenDeposit?: () => void;
   onSelectPair: (pair: AssetPair) => void;
   onToggleFavorite: (pairId: string) => void;
-  onDeposit: (amount: number, methodName?: string, orderId?: string) => void;
+  onDeposit: (
+    amount: number,
+    methodName?: string,
+    orderId?: string,
+    authoritativeLiveBalance?: number
+  ) => void;
   onCreatePendingDeposit?: (order: {
     orderId: string;
     amount: number;

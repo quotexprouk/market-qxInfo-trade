@@ -2025,16 +2025,6 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
           {/* Minimal Demo Top Bar */}
           <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
-                  alt="QUOTEX PRO Logo"
-                  className="w-[28px] h-[28px] object-contain shrink-0 theme-invert-icon"
-                />
-                <span className="text-[18px] font-extrabold tracking-[0.05em] text-white leading-none">
-                  QUOTEX PRO
-                </span>
-              </div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] bg-[#0095FF]/15 border border-[#0095FF]/45 text-[#4DB8FF] text-[11px] font-extrabold tracking-[0.05em] uppercase">
                 <Clock className="w-3.5 h-3.5" />
                 <span>{isBn ? 'ডেমো প্র্যাকটিস' : 'Demo Practice'}</span>
@@ -2246,79 +2236,6 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
   return (
     <div className="flex-1 bg-[#1C1F2D] overflow-y-auto dark-scroll p-4 sm:p-6 select-none">
       <div className="max-w-[1280px] mx-auto flex flex-col gap-5">
-        {/* Top Corner Brand + VIP Indicators Identity Header (Same as VIP Members) */}
-        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-4 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          {/* Top Left Corner: QUOTEX PRO Brand Name + Logo + VIP Indicators Badge */}
-          <div className="flex flex-wrap items-center gap-3.5">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
-                alt="QUOTEX PRO Logo"
-                className="w-[30px] h-[30px] object-contain shrink-0 theme-invert-icon"
-              />
-              <span className="text-[19px] font-extrabold tracking-[0.05em] text-white leading-none">
-                QUOTEX PRO
-              </span>
-            </div>
-
-            <span className="h-5 w-[1px] bg-[#323A52] hidden sm:inline-block" />
-
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[5px] bg-[#28203D] border border-[#8E4DFF]/45">
-              <img
-                src="/assets/icons/icon_tool_indicators.png"
-                alt="Indicators Icon"
-                className="w-[17px] h-[17px] object-contain shrink-0"
-              />
-              <img
-                src="/assets/icons/icon_live_vip.png"
-                alt="VIP Badge"
-                className="w-[16px] h-[16px] object-contain shrink-0"
-              />
-              <span className="text-[11.5px] font-extrabold tracking-[0.05em] text-[#D7B6FF] uppercase">
-                {isBn ? 'ভিআইপি ইন্ডিকেটর' : 'VIP Indicators'}
-              </span>
-            </div>
-          </div>
-
-          {/* Account Profile Picture, Email & UID + Back to Trade + Corner Language Switcher */}
-          <div className="flex flex-wrap items-center gap-3 sm:gap-3.5">
-            <div className="flex items-center gap-3 bg-[#181C29] border border-[#2B3246] rounded-[6px] px-3.5 py-2">
-              {profile.avatarUrl ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt="Profile Avatar"
-                  className="w-[36px] h-[36px] rounded-full object-cover border border-[#3E4661] shrink-0"
-                />
-              ) : (
-                <img
-                  src="/assets/icons/acc_avatar.png"
-                  alt="Avatar"
-                  className="w-[32px] h-[34px] object-contain shrink-0"
-                />
-              )}
-              <div className="leading-tight min-w-0">
-                <div className="text-[13px] font-bold text-white truncate">{accountEmail}</div>
-                <div className="mt-1">
-                  <span className="inline-block px-1.5 py-[2px] rounded-[3px] bg-[#262C3E] text-[10.5px] font-mono-num font-bold text-[#9BA3BC]">
-                    UID: {accountId}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onBackToTrade}
-              className="h-[38px] px-3.5 rounded-[6px] bg-[#2B3040] hover:bg-[#363E54] text-white text-[12.5px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{isBn ? 'ট্রেড টার্মিনাল' : 'Trade Terminal'}</span>
-            </button>
-
-            <VipLangSwitcher lang={lang} onChange={setLang} />
-          </div>
-        </div>
-
         {/* Main Indicator Controls + VIP License Info Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-5">
           {/* Left Panel: All Candlestick BUY/SELL Indicator Controls */}

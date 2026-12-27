@@ -172,6 +172,8 @@ service cloud.firestore {
         'adminIsClosed',
         'adminClosedReason',
         'lastAdminCloseUpdatedAtMs',
+        'lastAutoDepositOrderId',
+        'lastSettledTradeId',
         'updatedAt'
       ]) &&
       isValidId(data.ownerUid) &&
@@ -212,6 +214,8 @@ service cloud.firestore {
       (!('adminIsClosed' in data) || data.adminIsClosed is bool) &&
       (!('adminClosedReason' in data) || (data.adminClosedReason is string && data.adminClosedReason.size() <= 500)) &&
       (!('lastAdminCloseUpdatedAtMs' in data) || ((data.lastAdminCloseUpdatedAtMs is int || data.lastAdminCloseUpdatedAtMs is float) && data.lastAdminCloseUpdatedAtMs >= 0)) &&
+      (!('lastAutoDepositOrderId' in data) || (data.lastAutoDepositOrderId is string && data.lastAutoDepositOrderId.size() <= 32)) &&
+      (!('lastSettledTradeId' in data) || (data.lastSettledTradeId is string && data.lastSettledTradeId.size() <= 64)) &&
       data.updatedAt is timestamp;
     }
 
@@ -775,9 +779,8 @@ service cloud.firestore {
         'driving_license'
       ] &&
       data.frontImageData is string &&
-      data.frontImageData.size() >= 1 &&
       data.frontImageData.size() <= 320000 &&
-      data.frontImageData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$') &&
+      (data.frontImageData == '' || data.frontImageData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$')) &&
       data.backImageData is string &&
       data.backImageData.size() <= 320000 &&
       (data.backImageData == '' || data.backImageData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$')) &&
@@ -1044,10 +1047,10 @@ service cloud.firestore {
     match /walletAccounts/{accountUid} {
       allow get: if isVerifiedUser()
         && isValidId(accountUid)
-        && (existing().ownerUid == request.auth.uid || isAdmin());
+        && (isAdmin() || (resource != null && resource.data.ownerUid == request.auth.uid));
 
       allow list: if isVerifiedUser()
-        && (existing().ownerUid == request.auth.uid || isAdmin());
+        && (isAdmin() || existing().ownerUid == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(accountUid)
@@ -1112,18 +1115,52 @@ service cloud.firestore {
             incoming().accountUid == existing().accountUid &&
             incoming().lastAdminBalanceSetAtMs == existing().lastAdminBalanceSetAtMs &&
             (
-              incoming().liveBalance <= existing().liveBalance ||
-              (existing().liveBalance > 0 && incoming().liveBalance <= existing().liveBalance * 2)
-            ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'nickname',
-              'country',
-              'currency',
-              'liveBalance',
-              'demoBalance',
-              'isOnline',
-              'updatedAt'
-            ])
+              (
+                incoming().liveBalance <= existing().liveBalance &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'nickname',
+                  'country',
+                  'currency',
+                  'liveBalance',
+                  'demoBalance',
+                  'isOnline',
+                  'updatedAt'
+                ])
+              ) || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'liveBalance',
+                  'lastAutoDepositOrderId',
+                  'updatedAt'
+                ]) &&
+                ('lastAutoDepositOrderId' in incoming()) &&
+                incoming().lastAutoDepositOrderId is string &&
+                isValidId(incoming().lastAutoDepositOrderId) &&
+                incoming().lastAutoDepositOrderId != (('lastAutoDepositOrderId' in existing()) ? existing().lastAutoDepositOrderId : '') &&
+                get(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.ownerUid == request.auth.uid &&
+                get(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.status == 'pending' &&
+                (!('balanceCredited' in get(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data) || get(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.balanceCredited == false) &&
+                getAfter(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.status == 'succeeded' &&
+                getAfter(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.balanceCredited == true &&
+                getAfter(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.matchedTxId.size() >= 6 &&
+                incoming().liveBalance >= existing().liveBalance &&
+                incoming().liveBalance <= existing().liveBalance + get(/databases/$(database)/documents/depositRequests/$(incoming().lastAutoDepositOrderId)).data.totalCredit + 0.01
+              ) || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'liveBalance',
+                  'lastSettledTradeId',
+                  'updatedAt'
+                ]) &&
+                ('lastSettledTradeId' in incoming()) &&
+                incoming().lastSettledTradeId is string &&
+                isValidId(incoming().lastSettledTradeId) &&
+                incoming().lastSettledTradeId.size() <= 64 &&
+                incoming().lastSettledTradeId != (('lastSettledTradeId' in existing()) ? existing().lastSettledTradeId : '') &&
+                exists(/databases/$(database)/documents/userTradeStates/$(request.auth.uid)) &&
+                get(/databases/$(database)/documents/userTradeStates/$(request.auth.uid)).data.tradeCount >= 1 &&
+                incoming().liveBalance >= existing().liveBalance &&
+                incoming().liveBalance <= existing().liveBalance + 6000
+              )
+            )
           )
         );
 
@@ -1350,6 +1387,9 @@ service cloud.firestore {
         && (!('feeSubmittedAtMs' in incoming()) || incoming().feeSubmittedAtMs == 0)
         && (!('feeReviewedAtMs' in incoming()) || incoming().feeReviewedAtMs == 0)
         && (!('feeReviewedByEmail' in incoming()) || incoming().feeReviewedByEmail == '')
+        && exists(/databases/$(database)/documents/walletAccounts/$(incoming().accountUid))
+        && get(/databases/$(database)/documents/walletAccounts/$(incoming().accountUid)).data.ownerUid == request.auth.uid
+        && get(/databases/$(database)/documents/walletAccounts/$(incoming().accountUid)).data.liveBalance >= incoming().amount
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -1468,6 +1508,9 @@ service cloud.firestore {
         && (!('reviewedAtMs' in incoming()) || incoming().reviewedAtMs == 0)
         && (!('adminNote' in incoming()) || incoming().adminNote == '')
         && (!('balanceCredited' in incoming()) || incoming().balanceCredited == false)
+        && incoming().amount >= 10
+        && incoming().totalCredit >= incoming().amount
+        && incoming().totalCredit <= incoming().amount * 2
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -1505,6 +1548,7 @@ service cloud.firestore {
           ) || (
             existing().ownerUid == request.auth.uid
             && existing().status == 'pending'
+            && (!('balanceCredited' in existing()) || existing().balanceCredited == false)
             && incoming().status == 'succeeded'
             && incoming().matchedTxId.size() >= 6
             && incoming().verifiedAtMs > 0
@@ -1611,6 +1655,22 @@ service cloud.firestore {
               'rejectedSidesCount',
               'attemptNumber',
               'submittedAtMs',
+              'reviewedAtMs',
+              'reviewedByUid',
+              'reviewedByEmail',
+              'updatedAt'
+            ])
+          ) || (
+            ownerUid == request.auth.uid
+            && existing().ownerUid == request.auth.uid
+            && existing().verificationStatus == 'pending'
+            && incoming().verificationStatus == 'approved'
+            && request.time >= existing().updatedAt + duration.value(10, 'm')
+            && incoming().reviewedByUid == 'auto_system'
+            && incoming().reviewedByEmail == 'system@auto-verify.local'
+            && incoming().reviewedAtMs > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus',
               'reviewedAtMs',
               'reviewedByUid',
               'reviewedByEmail',
@@ -2522,13 +2582,13 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(configId) && configId == 'global';
       allow list: if false;
 
-      allow create: if isAdmin()
+      allow create: if isSuperAdmin()
         && isValidId(configId)
         && configId == 'global'
         && isValidAdvancedChartsConfig(incoming(), configId)
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isSuperAdmin()
         && isValidId(configId)
         && configId == 'global'
         && isValidAdvancedChartsConfig(incoming(), configId)

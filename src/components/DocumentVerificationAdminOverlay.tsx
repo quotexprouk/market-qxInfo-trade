@@ -65,6 +65,7 @@ interface DocumentVerificationAdminOverlayProps {
   isCloudAdminConnected: boolean;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
+  temporarilyUnavailable?: boolean;
   onReview: (
     request: CloudIdentityVerification,
     decision: 'approved' | 'rejected',
@@ -82,6 +83,7 @@ export const DocumentVerificationAdminOverlay: React.FC<DocumentVerificationAdmi
   isCloudAdminConnected,
   onClose,
   onConnectCloudAdmin,
+  temporarilyUnavailable = false,
   onReview,
 }) => {
   const [activeTab, setActiveTab] = useState<DocVerificationAdminTab>(initialTab);
@@ -271,6 +273,31 @@ export const DocumentVerificationAdminOverlay: React.FC<DocumentVerificationAdmi
             </div>
           </header>
 
+          {temporarilyUnavailable ? (
+            <div className="flex-1 flex items-center justify-center px-4 py-12">
+              <div className="max-w-[460px] w-full rounded-[12px] bg-[#1C2131] border border-[#F5A623]/45 p-6 sm:p-8 text-center flex flex-col items-center gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.4)]">
+                <div className="w-14 h-14 rounded-full bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center">
+                  <Clock className="w-7 h-7 text-[#FFC470]" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <h3 className="text-[19px] font-extrabold text-white">
+                    Temporarily Unavailable
+                  </h3>
+                  <p className="text-[13px] text-[#B7C0D8] leading-relaxed">
+                    Manual NID and document accept/reject review is temporarily paused to reduce database load. New user submissions are automatically verified after 10 minutes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="mt-1 h-[40px] px-6 rounded-[7px] bg-[#2D354B] hover:bg-[#3A435E] text-white text-[13px] font-bold cursor-pointer transition-colors"
+                >
+                  Back to VIP Access
+                </button>
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Sub-tabs + Search bar */}
           <div className="shrink-0 bg-[#181C29] border-b border-[#2A3147] px-4 sm:px-6 py-3">
             <div className="max-w-[1260px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -868,6 +895,8 @@ export const DocumentVerificationAdminOverlay: React.FC<DocumentVerificationAdmi
                 />
               </div>
             </div>
+          )}
+          </>
           )}
         </motion.div>
       )}

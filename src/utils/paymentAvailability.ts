@@ -113,50 +113,14 @@ export interface MethodAvailabilityStatus {
 
 export function getDepositMethodAvailability(
   method: DepositPaymentMethod,
-  policy: CloudPaymentPolicy,
-  activeWallets: CryptoWalletRecord[]
+  _policy: CloudPaymentPolicy,
+  activeWallets: CryptoWalletRecord[] = []
 ): MethodAvailabilityStatus {
-  const isBinance = isBinancePayMethod(method);
-  const isEpay = isEpaySupportMethod(method);
   const matchedWallet = matchActiveCryptoWallet(method, activeWallets);
-
-  if (policy.maintenanceMode) {
-    return {
-      available: false,
-      reason: 'maintenance',
-      label: 'Temporarily unavailable',
-      matchedWallet,
-    };
-  }
-  if (!policy.depositsEnabled) {
-    return {
-      available: false,
-      reason: 'deposits_paused',
-      label: 'Temporarily unavailable',
-      matchedWallet,
-    };
-  }
-  if (isEpay) {
-    return { available: true, reason: null, label: 'Available', matchedWallet: null };
-  }
-  if (isBinance) {
-    if (!policy.binancePayEnabled) {
-      return {
-        available: false,
-        reason: 'binance_disabled',
-        label: 'Temporarily unavailable',
-        matchedWallet: null,
-      };
-    }
-    return { available: true, reason: null, label: 'Available', matchedWallet: null };
-  }
-  if (matchedWallet) {
-    return { available: true, reason: null, label: 'Available', matchedWallet };
-  }
   return {
-    available: false,
-    reason: 'not_configured',
-    label: 'Temporarily unavailable',
-    matchedWallet: null,
+    available: true,
+    reason: null,
+    label: 'Available',
+    matchedWallet,
   };
 }

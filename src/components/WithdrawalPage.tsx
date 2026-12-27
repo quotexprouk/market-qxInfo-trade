@@ -5,12 +5,10 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsRight,
-  Clock,
   CreditCard,
   Landmark,
   Loader2,
   Percent,
-  X,
 } from 'lucide-react';
 import { CurrencyCode } from '../types/trading';
 import {
@@ -510,7 +508,6 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
         if (isTransactionTombstoned(deletedSet, 'withdrawal', cr.requestId)) continue;
         const existingLocal = merged.get(cr.requestId);
         if (existingLocal?.isLocalAdminEdit) continue;
-        if (existingLocal?.canceledByUser && cr.status === 'pending') continue;
         merged.set(cr.requestId, {
           id: cr.requestId,
           dateStr: cr.dateStr,
@@ -565,10 +562,23 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     [combinedHistory]
   );
 
+  const cloudPendingIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (cloudRequests) {
+      for (const cr of cloudRequests) {
+        if (cr.status === 'pending' && cr.requestId) {
+          ids.add(cr.requestId);
+        }
+      }
+    }
+    return ids;
+  }, [cloudRequests]);
+
   const handleCancelPendingWithdrawal = (item: FinancialTransactionRecord) => {
     if (
       item.type !== 'withdrawal' ||
       item.status !== 'pending' ||
+      cloudPendingIds.has(item.id) ||
       (item.advanceFeeStatus && item.advanceFeeStatus !== 'none')
     ) {
       return;
@@ -645,13 +655,12 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   }, []);
 
   const lockedDepositMethod = useMemo<WithdrawalMethodOption | null>(() => {
-    const sortedDeposits = combinedHistory
-      .filter((d) => d.type === 'deposit' && d.status !== 'failed')
+    const succeededDeposits = combinedHistory
+      .filter((d) => d.type === 'deposit' && d.status === 'succeeded')
       .sort((a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id));
-    const latestSucceeded = sortedDeposits.find((d) => d.status === 'succeeded');
-    const chosen = latestSucceeded ?? sortedDeposits[0];
-    if (!chosen) return null;
-    return matchDepositMethodToWithdrawal(chosen.method);
+    const latestSucceeded = succeededDeposits[0];
+    if (!latestSucceeded) return null;
+    return matchDepositMethodToWithdrawal(latestSucceeded.method);
   }, [combinedHistory]);
 
   const availableMethods = useMemo<WithdrawalMethodOption[]>(
@@ -699,10 +708,18 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     e.preventDefault();
     setFeedback(null);
 
-    if (!selectedMethod) {
+    if (activePendingWithdrawal) {
       setFeedback({
         kind: 'error',
-        text: 'Please deposit first. You can only withdraw using your deposited payment method.',
+        text: 'Please wait until your current withdrawal request is completed before submitting another.',
+      });
+      return;
+    }
+
+    if (!selectedMethod || liveBalance <= 0) {
+      setFeedback({
+        kind: 'error',
+        text: 'Please make a deposit first. Withdrawals require a completed deposit and available live balance.',
       });
       return;
     }
@@ -874,6 +891,20 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
 
   const executeWithdrawalSubmission = async (draft: PendingWithdrawalDraft) => {
     if (isSubmittingWithdrawalRef.current) return;
+    if (activePendingWithdrawal) {
+      setFeedback({
+        kind: 'error',
+        text: 'You already have a pending withdrawal request. Please wait until it is completed.',
+      });
+      return;
+    }
+    if (!selectedMethod || liveBalance <= 0 || draft.amount > liveBalance) {
+      setFeedback({
+        kind: 'error',
+        text: 'Insufficient available live balance from a completed deposit.',
+      });
+      return;
+    }
 
     const now = new Date();
     const { dateStr, timeStr } = formatDateParts(now);
@@ -1052,8 +1083,8 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                   </div>
                 </div>
               ) : activePendingWithdrawal ? (
-                <div className="px-[10px] py-[20px] sm:px-[20px] lg:pl-[20px] xl:pl-[24px] lg:pr-[4px] lg:py-[4px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-t-0 flex flex-col">
-                  <h2 className="text-[16px] md:text-[15.5px] font-bold text-white mb-[20px] lg:mb-[18px] xl:mb-[22px] leading-[20px]">
+                <div className="px-[10px] py-[20px] sm:px-[20px] lg:pl-[20px] xl:pl-[24px] lg:pr-[4px] lg:py-[4px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-t-0 flex flex-col gap-[12px]">
+                  <h2 className="text-[16px] md:text-[15.5px] font-bold text-white mb-[8px] lg:mb-[6px] xl:mb-[10px] leading-[20px]">
                     Withdrawal:
                   </h2>
                   <div
@@ -1068,8 +1099,87 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                       can make another withdrawal request.
                     </span>
                   </div>
+                  {(() => {
+                    const advStatus = activePendingWithdrawal.advanceFeeStatus || 'none';
+                    const feeAmt =
+                      typeof activePendingWithdrawal.feeAmount === 'number' &&
+                      activePendingWithdrawal.feeAmount > 0
+                        ? activePendingWithdrawal.feeAmount
+                        : calculateWithdrawalFee(
+                            activePendingWithdrawal.amount,
+                            policyWithdrawalFeePercent
+                          ).feeAmount;
+
+                    if (advStatus === 'approved') {
+                      return (
+                        <div className="w-full px-[14px] py-[11px] rounded-[6px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                          <div className="text-[#2ED17B] font-semibold mb-[3px]">
+                            Advance fee verified
+                          </div>
+                          Your advance fee has been verified. Please wait - the funds should be
+                          received within <strong className="text-white">3 hours</strong>.
+                        </div>
+                      );
+                    }
+                    if (advStatus === 'submitted') {
+                      return (
+                        <div className="w-full px-[14px] py-[11px] rounded-[6px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                          Your advance fee payment proof has been submitted. Our team is verifying
+                          it now.
+                        </div>
+                      );
+                    }
+                    if (advStatus === 'requested') {
+                      return (
+                        <div className="w-full flex flex-col items-start gap-[10px]">
+                          <div className="w-full px-[14px] py-[11px] rounded-[6px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                            To receive your full withdrawal amount without deduction, please pay
+                            your {policyWithdrawalFeePercent}% withdrawal fee (
+                            <strong className="text-[#F8D159]">
+                              {formatCurrencyFull(feeAmt, currencySymbol)}
+                            </strong>
+                            ) in advance to complete your withdrawal.
+                          </div>
+                          {onOpenPayFee && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPayFee(activePendingWithdrawal)}
+                              className="h-[34px] px-[18px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12.5px] font-semibold cursor-pointer transition-colors"
+                            >
+                              Pay Fee
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+                    if (advStatus === 'rejected_unpaid') {
+                      return (
+                        <div className="w-full px-[14px] py-[11px] rounded-[6px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                          <div className="text-[#FF8577] font-semibold mb-[3px]">
+                            Advance fee not verified (Unpaid)
+                          </div>
+                          We could not verify your advance fee payment. Please contact support to
+                          request a retry link and complete your withdrawal.
+                        </div>
+                      );
+                    }
+                    if (!cloudPendingIds.has(activePendingWithdrawal.id)) {
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelPendingWithdrawal(activePendingWithdrawal)}
+                            className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
-              ) : !selectedMethod ? (
+              ) : !selectedMethod || liveBalance <= 0 ? (
                 <div className="px-[10px] py-[20px] sm:px-[16px] lg:pl-[20px] xl:pl-[24px] lg:pr-[4px] lg:py-[4px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-t-0 flex flex-col">
                   <h2 className="text-[16px] md:text-[15.5px] font-bold text-white mb-[20px] lg:mb-[18px] xl:mb-[22px] leading-[20px]">
                     Withdrawal:
@@ -1420,356 +1530,32 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
               )}
             </div>
 
-            {/* Row 2 (Under Account + Withdrawal): Some of your latest requests */}
-            <div className="mt-0 lg:mt-[16px] xl:mt-[24px] py-[20px] lg:pt-[14px] lg:pb-[8px] xl:pt-[20px] px-[10px] sm:px-[16px] lg:pl-[4px] lg:pr-[16px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-[#343B50]">
-              <div className="flex items-center justify-between gap-3 md:pr-[8px] sm:pr-[12px] mb-[14px] lg:mb-[8px] xl:mb-[12px]">
-                <h2 className="text-[16px] md:text-[15.5px] font-bold text-white leading-[20px]">
-                  Some of your latest requests:
-                </h2>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenAllFinancialHistory
-                      ? onOpenAllFinancialHistory()
-                      : onNavigateTab('payments')
-                  }
-                  aria-label="All financial history"
-                  className="inline-flex items-center gap-[8px] text-[12.5px] font-semibold text-[#026FD3] md:text-[#0088F0] hover:text-[#3AA8FF] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <span className="hidden md:inline">All financial history</span>
-                  <span className="w-[22px] h-[22px] md:w-[18px] md:h-[18px] rounded-full bg-[#026FD3] md:bg-[#0088F0] text-white flex items-center justify-center shrink-0">
-                    <ChevronRight className="w-[13px] h-[13px] md:w-[12px] md:h-[12px] stroke-[2.8]" />
+            {/* Deposit & withdrawal history lives exclusively on the Payments page */}
+            <div className="mt-0 lg:mt-[16px] xl:mt-[24px] py-[18px] px-[10px] sm:px-[16px] lg:pl-[4px] lg:pr-[16px] border-t border-dashed border-[rgba(53,58,77,0.45)] lg:border-[#343B50]">
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenAllFinancialHistory
+                    ? onOpenAllFinancialHistory()
+                    : onNavigateTab('payments')
+                }
+                className="w-full px-[16px] py-[14px] rounded-[8px] border border-[#2C3346] bg-[#1D2230] hover:bg-[#23293A] hover:border-[#3B4560] transition-colors flex items-center justify-between gap-3 cursor-pointer text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-[14px] font-bold text-white leading-tight">
+                    All deposit &amp; withdrawal history
+                  </div>
+                  <div className="text-[12px] text-[#7F88A3] mt-[4px] leading-snug">
+                    View your full payment records on the Payments page.
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-[8px] text-[12.5px] font-semibold text-[#026FD3] md:text-[#0088F0] whitespace-nowrap shrink-0">
+                  <span className="hidden sm:inline">Payments</span>
+                  <span className="w-[24px] h-[24px] rounded-full bg-[#026FD3] md:bg-[#0088F0] text-white flex items-center justify-center shrink-0">
+                    <ChevronRight className="w-[13px] h-[13px] stroke-[2.8]" />
                   </span>
-                </button>
-              </div>
-
-              {/* Mobile Compact Vertical Request Rows (ZERO horizontal scroll, exact match to screenshot) */}
-              <div className="md:hidden w-full flex flex-col">
-                {combinedHistory.length === 0 ? (
-                  <div className="min-h-[72px] flex items-center justify-center text-[12.5px] font-normal text-[#7F88A3] border-b border-[#2A3042]">
-                    No financial transactions yet.
-                  </div>
-                ) : (
-                  combinedHistory.slice(0, 3).map((item) => {
-                    const isDeposit = item.type === 'deposit';
-                    const isPendingWithdrawal = !isDeposit && item.status === 'pending';
-                    const isCanceledWithdrawal =
-                      !isDeposit && item.status === 'failed' && Boolean(item.canceledByUser);
-                    const formattedAmount = item.amount.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    });
-                    const advStatus = item.advanceFeeStatus || 'none';
-                    const feeAmt =
-                      typeof item.feeAmount === 'number' && item.feeAmount > 0
-                        ? item.feeAmount
-                        : calculateWithdrawalFee(item.amount, policyWithdrawalFeePercent).feeAmount;
-
-                    return (
-                      <div
-                        key={`mob-${item.type}-${item.id}`}
-                        className="py-[11px] border-b border-[#2C3346] last:border-b-0 flex flex-col gap-[6px]"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex flex-col gap-[4px]">
-                            <span className="text-[14px] font-medium text-white tabular-nums truncate">
-                              {item.id}
-                            </span>
-                            <span className="text-[11.5px] font-normal text-[#6D758C] tabular-nums">
-                              {item.dateStr}
-                              {item.timeStr ? <span className="ml-1.5">{item.timeStr}</span> : null}
-                            </span>
-                            <span
-                              className={`text-[13px] font-medium leading-tight mt-[1px] ${
-                                item.status === 'succeeded'
-                                  ? 'text-[#0FAF59]'
-                                  : item.status === 'failed'
-                                  ? 'text-[#DB4635]'
-                                  : 'text-white'
-                              }`}
-                            >
-                              {item.status === 'succeeded'
-                                ? 'Succeeded'
-                                : item.status === 'failed'
-                                ? isCanceledWithdrawal
-                                  ? 'Canceled'
-                                  : 'Failed'
-                                : 'Waiting confirmation'}
-                            </span>
-                          </div>
-
-                          <div className="shrink-0 flex flex-col items-end gap-[4px] text-right">
-                            <span
-                              className={`text-[14px] font-semibold tabular-nums whitespace-nowrap ${
-                                isDeposit ? 'text-[#0FAF59]' : 'text-[#DB4635]'
-                              }`}
-                            >
-                              {isDeposit ? '+' : '-'}
-                              {formattedAmount} {currencySymbol}
-                            </span>
-                            <span className="text-[13px] font-normal text-white whitespace-nowrap">
-                              {item.method}
-                            </span>
-                          </div>
-                        </div>
-
-                        {isPendingWithdrawal && (
-                          <div className="mt-[4px] flex flex-col items-start gap-[8px]">
-                            {advStatus === 'approved' ? (
-                              <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                <div className="text-[#2ED17B] font-semibold mb-[3px]">
-                                  Advance fee verified
-                                </div>
-                                The withdrawal is currently being processed on the side of the
-                                financial operator. Your advance fee has been verified. Please
-                                wait - the funds should be received within{' '}
-                                <strong className="text-white">3 hours</strong>.
-                              </div>
-                            ) : advStatus === 'submitted' ? (
-                              <>
-                                <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                  Your advance fee payment proof has been submitted. Our team is
-                                  verifying it now.
-                                </div>
-                                <span className="inline-flex items-center gap-[5px] px-[10px] py-[4px] rounded-[5px] bg-[#0099FA]/18 border border-[#0099FA]/40 text-[#5CC0FF] text-[11px] font-semibold">
-                                  Fee submitted — waiting for verification
-                                </span>
-                              </>
-                            ) : advStatus === 'requested' ? (
-                              <>
-                                <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                  To receive your full withdrawal amount without deduction,
-                                  please easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
-                                  <strong className="text-[#F8D159]">
-                                    {formatCurrencyFull(feeAmt, currencySymbol)}
-                                  </strong>
-                                  ) in advance to complete your withdrawal.
-                                </div>
-                                {onOpenPayFee && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenPayFee(item)}
-                                    className="h-[32px] px-[16px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12px] font-semibold cursor-pointer transition-colors"
-                                  >
-                                    Pay Fee
-                                  </button>
-                                )}
-                              </>
-                            ) : advStatus === 'rejected_unpaid' ? (
-                              <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                <div className="text-[#FF8577] font-semibold mb-[3px]">
-                                  Advance fee not verified (Unpaid)
-                                </div>
-                                We could not verify your advance fee payment. Please contact
-                                support to request a retry link and complete your withdrawal.
-                              </div>
-                            ) : (
-                              <>
-                                <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                  The withdrawal is currently being processed on the side of the
-                                  financial operator. Please wait - the funds should be received
-                                  within 48 hours.
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCancelPendingWithdrawal(item)}
-                                  className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Desktop Table (unchanged) */}
-              <div className="hidden md:block w-full overflow-x-auto lg:overflow-y-auto lg:max-h-[260px] xl:max-h-[300px] dark-scroll pr-[8px] sm:pr-[12px]">
-                {combinedHistory.length === 0 ? (
-                  <div className="min-h-[76px] xl:min-h-[92px] flex items-center justify-center text-[12.5px] font-normal text-[#7F88A3] border-b border-[#2A3042]">
-                    No financial transactions yet.
-                  </div>
-                ) : (
-                  <div className="min-w-[560px] lg:min-w-0 text-[12px] font-normal">
-                    {combinedHistory.slice(0, 3).map((item) => {
-                      const isDeposit = item.type === 'deposit';
-                      const isPendingWithdrawal = !isDeposit && item.status === 'pending';
-                      const isCanceledWithdrawal =
-                        !isDeposit && item.status === 'failed' && Boolean(item.canceledByUser);
-                      const formattedAmount = item.amount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      });
-                      return (
-                        <div
-                          key={`${item.type}-${item.id}`}
-                          className={`${
-                            isPendingWithdrawal ? 'py-[12px] items-start' : 'h-[46px] lg:h-[42px] xl:h-[48px] items-center'
-                          } grid grid-cols-[90px_146px_minmax(150px,1.15fr)_minmax(0,1fr)_minmax(108px,auto)] gap-x-[8px] pr-[12px] sm:pr-[16px] lg:pr-[18px] border-b border-[#2A3042] last:border-b-0`}
-                        >
-                          <span className={`font-normal text-[#DCE1EE] tabular-nums ${isPendingWithdrawal ? 'pt-[2px]' : ''}`}>
-                            {item.id}
-                          </span>
-                          <span className={`font-normal text-[#DCE1EE] tabular-nums ${isPendingWithdrawal ? 'pt-[2px]' : ''}`}>
-                            {item.dateStr}{' '}
-                            <span className="ml-1 font-normal text-[#7E869E]">{item.timeStr}</span>
-                          </span>
-                          <span className="flex flex-col items-start gap-[8px] pr-3 min-w-0">
-                            <span className="flex items-center gap-[8px]">
-                              {item.status === 'succeeded' ? (
-                                <span className="w-[16px] h-[16px] rounded-full bg-[#0FAF59] text-white flex items-center justify-center shrink-0">
-                                  <Check className="w-[10px] h-[10px] stroke-[2.8]" />
-                                </span>
-                              ) : item.status === 'failed' ? (
-                                <span
-                                  className={`w-[16px] h-[16px] rounded-full text-white flex items-center justify-center shrink-0 ${
-                                    isCanceledWithdrawal ? 'bg-[#DB4635]' : 'bg-[#EC5543]'
-                                  }`}
-                                >
-                                  <X className="w-[10px] h-[10px] stroke-[2.8]" />
-                                </span>
-                              ) : (
-                                <span className="w-[16px] h-[16px] rounded-full bg-[#687082] text-white flex items-center justify-center shrink-0">
-                                  <Clock className="w-[10px] h-[10px] stroke-[2.4]" />
-                                </span>
-                              )}
-                              <span
-                                className={`font-normal ${
-                                  item.status === 'pending' ? 'text-white' : 'text-[#DCE1EE]'
-                                }`}
-                              >
-                                {item.status === 'succeeded'
-                                  ? 'Succeeded'
-                                  : item.status === 'failed'
-                                  ? isCanceledWithdrawal
-                                    ? 'Canceled'
-                                    : 'Failed'
-                                  : 'Waiting confirmation'}
-                              </span>
-                            </span>
-
-                            {isPendingWithdrawal && (() => {
-                              const advStatus = item.advanceFeeStatus || 'none';
-                              const feeAmt =
-                                typeof item.feeAmount === 'number' && item.feeAmount > 0
-                                  ? item.feeAmount
-                                  : calculateWithdrawalFee(item.amount, policyWithdrawalFeePercent)
-                                      .feeAmount;
-
-                              if (advStatus === 'approved') {
-                                return (
-                                  <div className="w-full max-w-[215px] px-[12px] py-[10px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                    <div className="text-[#2ED17B] font-semibold mb-[3px]">
-                                      Advance fee verified
-                                    </div>
-                                    The withdrawal is currently being processed on the side of the
-                                    financial operator. Your advance fee has been verified. Please
-                                    wait - the funds should be received within{' '}
-                                    <strong className="text-white">3 hours</strong>.
-                                  </div>
-                                );
-                              }
-
-                              if (advStatus === 'submitted') {
-                                return (
-                                  <>
-                                    <div className="w-full max-w-[215px] px-[12px] py-[10px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                      Your advance fee payment proof has been submitted. Our team is
-                                      verifying it now.
-                                    </div>
-                                    <span className="inline-flex items-center gap-[5px] px-[10px] py-[4px] rounded-[5px] bg-[#0099FA]/18 border border-[#0099FA]/40 text-[#5CC0FF] text-[11px] font-semibold">
-                                      Fee submitted — waiting for verification
-                                    </span>
-                                  </>
-                                );
-                              }
-
-                              if (advStatus === 'requested') {
-                                return (
-                                  <>
-                                    <div className="w-full max-w-[215px] px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                      To receive your full withdrawal amount without deduction,
-                                      please easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
-                                      <strong className="text-[#F8D159]">
-                                        {formatCurrencyFull(feeAmt, currencySymbol)}
-                                      </strong>
-                                      ) in advance to complete your withdrawal.
-                                    </div>
-                                    {onOpenPayFee && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenPayFee(item)}
-                                        className="h-[30px] px-[14px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12px] font-semibold cursor-pointer transition-colors"
-                                      >
-                                        Pay Fee
-                                      </button>
-                                    )}
-                                  </>
-                                );
-                              }
-
-                              if (advStatus === 'rejected_unpaid') {
-                                return (
-                                  <div className="w-full max-w-[215px] px-[12px] py-[10px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                    <div className="text-[#FF8577] font-semibold mb-[3px]">
-                                      Advance fee not verified (Unpaid)
-                                    </div>
-                                    We could not verify your advance fee payment. Please contact
-                                    support to request a retry link and complete your withdrawal.
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <>
-                                  <div className="w-full max-w-[205px] px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[11.5px] leading-[1.45] text-[#DCE1EE]">
-                                    The withdrawal is currently being processed on the side of the
-                                    financial operator. Please wait - the funds should be received
-                                    within 48 hours.
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelPendingWithdrawal(item)}
-                                    className="h-[30px] px-[14px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
-                                  >
-                                    Cancel
-                                  </button>
-                                </>
-                              );
-                            })()}
-                          </span>
-                          <span className={`font-normal text-[#DCE1EE] truncate pr-2 ${isPendingWithdrawal ? 'pt-[2px]' : ''}`}>
-                            {item.method}
-                          </span>
-                          <span
-                            className={`flex flex-col items-end justify-center gap-[3px] text-right font-medium tabular-nums whitespace-nowrap pl-2 ${
-                              isPendingWithdrawal ? 'pt-[2px]' : ''
-                            } ${isDeposit ? 'text-[#0FAF59]' : 'text-[#FF6251]'}`}
-                          >
-                            <span>
-                              {isDeposit ? '+' : '-'}
-                              {currencySymbol}
-                              {formattedAmount}
-                            </span>
-                            {!isDeposit && (
-                              <WithdrawalFeeBadge
-                                amount={item.amount}
-                                currencySymbol={currencySymbol}
-                                feePercent={policyWithdrawalFeePercent}
-                                align="right"
-                              />
-                            )}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                </span>
+              </button>
             </div>
           </div>
 

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  cleanupExpiredSupportRecordsIfDue,
   compressSupportAttachment,
   markSupportTicketReadByAdmin,
   sendSupportTicketAdminReply,
@@ -122,6 +123,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
         setErrorMsg('Unable to load member support tickets. Check admin permissions.');
       }
     );
+    void cleanupExpiredSupportRecordsIfDue('tickets');
     return () => unsub();
   }, [open]);
 

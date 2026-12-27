@@ -463,24 +463,16 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                 ['VIP Indicators', 'vipIndicators'],
                 ...(showAdvancedCharts ? ([['Advanced Charts', 'advancedCharts']] as const) : []),
               ] as const
-            ).map(([label, act]) => {
-              const isLockedVipItem = vipSectionReadOnly && act === 'vipIndicators';
-              return (
-                <button
-                  key={act}
-                  type="button"
-                  onClick={isLockedVipItem ? undefined : () => onNavAction(act)}
-                  aria-disabled={isLockedVipItem || undefined}
-                  className={`text-left text-[12px] font-semibold text-[#E8ECF7] transition-colors ${
-                    isLockedVipItem
-                      ? 'cursor-default select-none'
-                      : 'hover:text-white cursor-pointer'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+            ).map(([label, act]) => (
+              <button
+                key={act}
+                type="button"
+                onClick={() => onNavAction(act)}
+                className="text-left text-[12px] font-semibold text-[#E8ECF7] hover:text-white cursor-pointer transition-colors"
+              >
+                {label}
+              </button>
+            ))}
 
             {/* VIP ACCESS button at bottom of dark menu (read-only for VIP Members, full access for Admins/Sub-Admins) */}
             <button
@@ -678,7 +670,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       | 'vipAccess'
       | 'logout'
   ) => {
-    if (vipSectionReadOnly && (act === 'vipIndicators' || act === 'vipAccess')) {
+    if (vipSectionReadOnly && act === 'vipAccess') {
       return;
     }
     setAccountDropdownOpen(false);

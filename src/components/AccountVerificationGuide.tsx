@@ -1853,11 +1853,6 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
 
     if (!allRequiredUploaded || !selectedDocType) return;
 
-    if (!isCloudSignedIn) {
-      setSubmitError(copy.signInRequiredMsg);
-      return;
-    }
-
     if (!onSubmitVerification) {
       setSubmitError(copy.submitFailedMsg);
       return;
@@ -1865,21 +1860,10 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
 
     setIsSubmittingContinue(true);
     try {
-      const frontImageData = isPassportSelected
-        ? await compressImageForFirestore(
-            passportFile?.rawFile ?? null,
-            passportFile?.existingDataUrl
-          )
-        : await compressImageForFirestore(frontFile?.rawFile ?? null, frontFile?.existingDataUrl);
-
-      const backImageData = isPassportSelected
-        ? ''
-        : await compressImageForFirestore(backFile?.rawFile ?? null, backFile?.existingDataUrl);
-
       await onSubmitVerification({
         documentType: selectedDocType,
-        frontImageData,
-        backImageData,
+        frontImageData: '',
+        backImageData: '',
         frontFileName: isPassportSelected
           ? passportFile?.name || 'passport.jpg'
           : frontFile?.name || 'front.jpg',

@@ -486,7 +486,7 @@ const TradeSuccessPreview: React.FC<{
 
 export const TradingOnboardingTutorial: React.FC<TradingOnboardingTutorialProps> = ({
   step,
-  platformName = 'QUOTEX.AI',
+  platformName = 'QUOTEX',
   demoBalance,
   liveBalance,
   currencySymbol,

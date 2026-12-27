@@ -325,6 +325,9 @@ interface BinancePayTransaction {
   transactionTime?: number;
   amount?: string | number;
   currency?: string;
+  note?: string;
+  memo?: string;
+  remark?: string;
   fundsDetail?: Array<{ currency?: string; amount?: string | number }>;
   payerInfo?: { name?: string; type?: string };
 }
@@ -923,11 +926,101 @@ async function startServer() {
       }
     }
 
-    // Query Binance Pay incoming history starting 60s before order creation
+    // Verify authoritative depositRequests/{orderId} in Firestore before scanning Binance
+    if (!firebaseProjectId || !firebaseDatabaseId) {
+      res.status(503).json({
+        status: 'error',
+        configured: true,
+        matched: false,
+        message: 'Verification storage is not configured.',
+      });
+      return;
+    }
+
+    let authExpectedAmount = expectedAmount;
+    let authTotalCredit = expectedAmount;
+    try {
+      const depUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseProjectId
+      )}/databases/${encodeURIComponent(
+        firebaseDatabaseId
+      )}/documents/depositRequests/${encodeURIComponent(orderId)}${
+        firebaseApiKey ? `?key=${encodeURIComponent(firebaseApiKey)}` : ''
+      }`;
+      const depRes = await fetch(depUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!depRes.ok) {
+        res.json({
+          status: 'pending',
+          configured: true,
+          matched: false,
+          message: 'Waiting for deposit order registration...',
+        });
+        return;
+      }
+      const depDoc = (await depRes.json()) as { fields?: Record<string, unknown> };
+      const df = depDoc.fields && typeof depDoc.fields === 'object' ? depDoc.fields : {};
+      const docOwner = readFsString(df, 'ownerUid');
+      const docStatus = readFsString(df, 'status');
+      const docCredited = readFsBool(df, 'balanceCredited', false);
+      const docCurrency = readFsString(df, 'currency').toUpperCase();
+      const docAmount = readFsNumber(df, 'amount', 0, 0, 1_000_000);
+      const docTotalCredit = readFsNumber(df, 'totalCredit', docAmount, 0, 2_000_000);
+
+      if (docOwner !== verifiedUser.uid) {
+        res.status(403).json({
+          status: 'error',
+          configured: true,
+          matched: false,
+          message: 'Deposit order ownership mismatch.',
+        });
+        return;
+      }
+      if (docStatus !== 'pending' || docCredited) {
+        res.json({
+          status: 'pending',
+          configured: true,
+          matched: false,
+          alreadyProcessed: true,
+        });
+        return;
+      }
+      if (docCurrency && docCurrency !== currencyRaw) {
+        res.status(400).json({
+          status: 'error',
+          configured: true,
+          matched: false,
+          message: 'Deposit currency mismatch.',
+        });
+        return;
+      }
+      if (docAmount <= 0 || Math.abs(docAmount - expectedAmount) >= 0.005) {
+        res.status(400).json({
+          status: 'error',
+          configured: true,
+          matched: false,
+          message: 'Deposit amount mismatch.',
+        });
+        return;
+      }
+      authExpectedAmount = docAmount;
+      authTotalCredit = docTotalCredit >= docAmount ? docTotalCredit : docAmount;
+    } catch {
+      res.status(503).json({
+        status: 'error',
+        configured: true,
+        matched: false,
+        message: 'Could not verify deposit order right now. Retrying...',
+      });
+      return;
+    }
+
+    // Query Binance Pay incoming history strictly from order creation time
     const result = await fetchBinancePayHistory(
       cfg.apiKey,
       cfg.apiSecret,
-      createdAtMs - 60 * 1000
+      createdAtMs
     );
 
     if (!result.ok) {
@@ -946,7 +1039,7 @@ async function startServer() {
       amt: number
     ): Promise<'claimed' | 'duplicate' | 'error'> => {
       if (!firebaseProjectId || !firebaseDatabaseId) {
-        return 'claimed';
+        return 'error';
       }
       const txHash = crypto.createHash('sha256').update(txId).digest('hex');
       const docName = `projects/${firebaseProjectId}/databases/${firebaseDatabaseId}/documents/consumedDeposits/${txHash}`;
@@ -1001,8 +1094,9 @@ async function startServer() {
       }
     };
 
-    // Look for exact incoming amount match after order creation timestamp
-    const windowStartMs = createdAtMs - 15 * 1000;
+    const ALLOWED_INCOMING_ORDER_TYPES = new Set(['', 'PAY', 'C2C', 'MERCHANT_PAYMENT']);
+    // Strictly require payment timestamp at or after order creation (no pre-order matching)
+    const windowStartMs = createdAtMs;
     let matchedTx: BinancePayTransaction | null = null;
     let matchedTxId = '';
     let matchedAmount = 0;
@@ -1011,17 +1105,32 @@ async function startServer() {
       const txId = typeof tx.transactionId === 'string' ? tx.transactionId.trim() : '';
       if (!txId || consumedTxIds.has(txId) || excludeSet.has(txId)) continue;
 
+      const orderType = typeof tx.orderType === 'string' ? tx.orderType.trim().toUpperCase() : '';
+      if (!ALLOWED_INCOMING_ORDER_TYPES.has(orderType)) continue;
+
       const txTime = Number(tx.transactionTime);
       if (!Number.isFinite(txTime) || txTime < windowStartMs) continue;
 
+      // Positive amount strictly represents incoming funds on Binance Pay history
       const txAmount = Number(tx.amount);
       if (!Number.isFinite(txAmount) || txAmount <= 0) continue;
 
       const txCurrency = typeof tx.currency === 'string' ? tx.currency.trim().toUpperCase() : '';
       if (txCurrency !== currencyRaw) continue;
 
-      // Exact amount match (allow tiny float rounding tolerance < 0.005)
-      if (Math.abs(txAmount - expectedAmount) < 0.005) {
+      // If payer added a note/memo referencing a different 8-10 digit order ID, never cross-match it
+      const txNote = [tx.note, tx.memo, tx.remark]
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .join(' ');
+      if (txNote) {
+        const mentionedIds = txNote.match(/\b\d{8,10}\b/g);
+        if (mentionedIds && mentionedIds.length > 0 && !mentionedIds.includes(orderId)) {
+          continue;
+        }
+      }
+
+      // Exact authoritative amount match (tiny float rounding tolerance < 0.005)
+      if (Math.abs(txAmount - authExpectedAmount) < 0.005) {
         const claimStatus = await claimTxAtomic(txId, txAmount);
         if (claimStatus === 'duplicate') {
           consumedTxIds.set(txId, now);
@@ -1060,6 +1169,7 @@ async function startServer() {
       orderId,
       txId: matchedTxId,
       paidAmount: matchedAmount,
+      creditAmount: Number(authTotalCredit.toFixed(2)),
       currency: currencyRaw,
       transactionTime: Number(matchedTx.transactionTime) || now,
     });

@@ -193,6 +193,16 @@
           "type": "number",
           "description": "Epoch ms written strictly by admins when closing or reactivating an account."
         },
+        "lastAutoDepositOrderId": {
+          "type": "string",
+          "description": "Last deposit order ID atomically credited to this wallet upon verified payment.",
+          "maxLength": 32
+        },
+        "lastSettledTradeId": {
+          "type": "string",
+          "description": "Last live trade ID whose winning, draw, or early-close payout was synced to this wallet.",
+          "maxLength": 64
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -1103,8 +1113,7 @@
         },
         "frontImageData": {
           "type": "string",
-          "description": "Compressed JPEG data URI of the front side or passport photo page.",
-          "minLength": 1,
+          "description": "Compressed JPEG data URI of the front side or passport photo page (empty string for metadata-only auto-verification).",
           "maxLength": 320000
         },
         "backImageData": {

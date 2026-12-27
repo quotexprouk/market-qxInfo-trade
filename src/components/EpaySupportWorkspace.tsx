@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  cleanupExpiredSupportRecordsIfDue,
   markSupportChatReadByAdmin,
   sendAdminSupportReply,
   setSupportChatStatus,
@@ -111,6 +112,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
         setErrorMsg('Unable to load live support chats. Please verify admin permissions.');
       }
     );
+    void cleanupExpiredSupportRecordsIfDue('chats');
     return () => unsub();
   }, [open]);
 

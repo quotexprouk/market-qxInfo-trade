@@ -20,6 +20,7 @@ import {
 import { User } from 'firebase/auth';
 import { CURRENCIES, CurrencyCode } from '../data/currencies';
 import {
+  deriveUniqueAccountUid,
   getMyCloudWallet,
   loginWithEmailPassword,
   registerWithEmailPassword,
@@ -148,10 +149,6 @@ function generateSixDigitCode(): string {
     return String(100000 + (arr[0] % 900000));
   }
   return String(Math.floor(100000 + Math.random() * 900000));
-}
-
-function generateUid(): string {
-  return String(Math.floor(10000000 + Math.random() * 89999999));
 }
 
 export function loadDemoAuthUsers(): DemoAuthUserRecord[] {
@@ -876,10 +873,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     );
 
     const now = Date.now();
-    const safeLocalUid =
-      localMatch?.uid && localMatch.uid !== '91973015' ? localMatch.uid : '';
-    const uid = existingWallet?.accountUid || safeLocalUid || generateUid();
-    const id = localMatch?.id || `fb-user-${uid}`;
+    const uid = existingWallet?.accountUid || deriveUniqueAccountUid(fbUser.uid);
+    const id = localMatch?.id || `user-${uid}`;
     const displayParts = (fbUser.displayName || '').trim().split(/\s+/);
     const firstName = localMatch?.firstName || displayParts[0] || '';
     const lastName = localMatch?.lastName || displayParts.slice(1).join(' ') || '';
@@ -1168,10 +1163,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       );
 
       const now = Date.now();
-      const safeLocalUid =
-        localMatch?.uid && localMatch.uid !== '91973015' ? localMatch.uid : '';
-      const uid = existingWallet?.accountUid || safeLocalUid || generateUid();
-      const id = localMatch?.id || `google-user-${uid}`;
+      const uid = existingWallet?.accountUid || deriveUniqueAccountUid(fbUser.uid);
+      const id = localMatch?.id || `user-${uid}`;
       const displayParts = (fbUser.displayName || '').trim().split(/\s+/);
       const firstName = localMatch?.firstName || displayParts[0] || '';
       const lastName = localMatch?.lastName || displayParts.slice(1).join(' ') || '';

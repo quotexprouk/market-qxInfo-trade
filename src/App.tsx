@@ -88,11 +88,7 @@ import {
   saveDemoAuthSession,
   touchDemoAuthSession,
 } from './components/AuthPage';
-import {
-  VerifiedWelcomeModal,
-  hasSeenWelcomeForUser,
-  markWelcomeSeenForUser,
-} from './components/VerifiedWelcomeModal';
+
 import {
   TradingOnboardingTutorial,
   TutorialStep,
@@ -159,6 +155,7 @@ import {
   CloudWalletAccount,
   CloudWithdrawalRequest,
   createCloudWithdrawalRequest,
+  hasCloudPendingWithdrawal,
   deleteGlobalNotification,
   deletePublicLeaderboardOverride,
   GLOBAL_REFRESH_ACCOUNT_MARKER,
@@ -185,7 +182,14 @@ import {
   saveAdvancedChartsConfig,
   signInWithGooglePopup,
   signOutFirebaseAuth,
-  submitMyIdentityVerification,
+  AUTO_VERIFY_DURATION_MS,
+  AUTO_VERIFY_SYSTEM_EMAIL,
+  AUTO_VERIFY_SYSTEM_UID,
+  buildAutoVerificationViewRecord,
+  finalizeMyAutoVerification,
+  LocalAutoVerificationRecord,
+  readLocalAutoVerification,
+  submitMyAutoIdentityVerification,
   subscribeAdminCloudProfiles,
   subscribeAdminCloudWallets,
   subscribeAdminIdentityVerificationLogs,
@@ -209,6 +213,8 @@ import {
   subscribeSuperAdminWithdrawalRequests,
   subscribeVipAdminsList,
   VaultCaseStatus,
+  HISTORY_RETENTION_MS,
+  superAdminDeleteDepositRequest,
   superAdminDeleteWithdrawalRequest,
   superAdminEditDepositRequest,
   superAdminEditWithdrawalRequest,
@@ -219,6 +225,8 @@ import {
   SuperAdminEditDepositInput,
   SuperAdminEditWithdrawalInput,
   syncMyCloudWalletAndProfile,
+  syncMyLiveTradePayoutToCloudWallet,
+  syncMyLiveTradeStakeToCloudWallet,
   VALID_CHART_STYLES,
   VALID_CHART_TIMEFRAMES,
   VipAdminRecord,
@@ -230,6 +238,21 @@ const getOfficialUtcNow = () => getSyncedUtcNow();
 const INITIAL_BOOT_UTC_MS = getOfficialUtcNow();
 
 const CHART_STATE_STORAGE_KEY = 'qx_chart_state_v1';
+
+function pruneExpiredTrades(list: TradeOrder[], nowMs = Date.now()): TradeOrder[] {
+  const cutoffMs = nowMs - HISTORY_RETENTION_MS;
+  return list.filter((t) => {
+    if (!t) return false;
+    if (t.status === 'open' || t.status === 'pending') return true;
+    const settledAt =
+      typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs) && t.closedAtMs > 0
+        ? t.closedAtMs
+        : Number.isFinite(t.expiryTime) && t.expiryTime > 0
+        ? t.expiryTime
+        : t.openTime;
+    return !Number.isFinite(settledAt) || settledAt >= cutoffMs;
+  });
+}
 
 interface LocalChartState {
   timeframe: TimeframeKey;
@@ -1113,6 +1136,7 @@ function AppWorkspace() {
   const [vipAccessGateOpen, setVipAccessGateOpen] = useState(false);
   const [vipAccessDemoCode, setVipAccessDemoCode] = useState<string | null>(null);
   const [vipAccessNotifVisible, setVipAccessNotifVisible] = useState(false);
+  const [vipFinancialControlActive, setVipFinancialControlActive] = useState(false);
   const vipAccessNotifTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -1447,8 +1471,11 @@ function AppWorkspace() {
   const [notifRulesPending, setNotifRulesPending] = useState<boolean>(false);
   const [cloudWallets, setCloudWallets] = useState<CloudWalletAccount[]>([]);
   const [cloudProfiles, setCloudProfiles] = useState<CloudUserProfile[]>([]);
-  const [myIdentityVerification, setMyIdentityVerification] =
+  const [activeCloudAccountUid, setActiveCloudAccountUid] = useState<string | null>(null);
+  const [cloudIdentityVerification, setCloudIdentityVerification] =
     useState<CloudIdentityVerification | null>(null);
+  const [autoVerifyLocal, setAutoVerifyLocal] = useState<LocalAutoVerificationRecord | null>(null);
+  const [autoVerifyNowMs, setAutoVerifyNowMs] = useState<number>(() => Date.now());
   const [adminIdentityVerifications, setAdminIdentityVerifications] = useState<
     CloudIdentityVerification[]
   >([]);
@@ -1458,8 +1485,9 @@ function AppWorkspace() {
   const [adminVerifiedVaultRecords, setAdminVerifiedVaultRecords] = useState<
     CloudVerifiedDocumentVault[]
   >([]);
-  const [showVerifiedWelcome, setShowVerifiedWelcome] = useState<boolean>(false);
-  const [welcomeUserKey, setWelcomeUserKey] = useState<string>('');
+  const [pendingNewAccountTutorialKey, setPendingNewAccountTutorialKey] = useState<string | null>(
+    null
+  );
   const lastAppliedAdminBalanceSetAtMsRef = useRef<number>(0);
   const lastAppliedAdminVipUpdatedAtMsRef = useRef<number>(0);
   const lastAppliedAdminMessageAtMsRef = useRef<number>(0);
@@ -1491,6 +1519,9 @@ function AppWorkspace() {
   const demoBalanceRef = useRef<number>(demoBalance);
   demoBalanceRef.current = demoBalance;
   const settledTradeIdsRef = useRef<Set<string>>(new Set());
+  const pendingLivePayoutCountRef = useRef<number>(0);
+  const cleanedExpiredWithdrawalsRef = useRef<boolean>(false);
+  const cleanedExpiredDepositsRef = useRef<boolean>(false);
   const [earlyCloseWindowMs, setEarlyCloseWindowMs] = useState<number>(DEFAULT_EARLY_CLOSE_WINDOW_MS);
   const [historyEarlySellTrade, setHistoryEarlySellTrade] = useState<TradeOrder | null>(null);
 
@@ -1547,15 +1578,37 @@ function AppWorkspace() {
     }
 
     const walletByUid = new Map<string, CloudWalletAccount>();
+    const hasWalletState = (w: CloudWalletAccount): number =>
+      w.liveBalance > 0 ||
+      w.vipMemberGranted ||
+      w.vipIndicatorsGranted ||
+      w.advancedChartsGranted ||
+      w.adminIsClosed ||
+      (w.lastAdminBalanceSetAtMs ?? 0) > 0 ||
+      (w.lastAdminLockUpdatedAtMs ?? 0) > 0
+        ? 1
+        : 0;
+    const canonicalWalletByOwner = new Map<string, CloudWalletAccount>();
     for (const w of cloudWallets) {
       walletByUid.set(w.accountUid, w);
+      const prev = canonicalWalletByOwner.get(w.ownerUid);
+      if (!prev) {
+        canonicalWalletByOwner.set(w.ownerUid, w);
+      } else {
+        const diff = hasWalletState(w) - hasWalletState(prev);
+        if (diff > 0 || (diff === 0 && w.accountUid.localeCompare(prev.accountUid) < 0)) {
+          canonicalWalletByOwner.set(w.ownerUid, w);
+        }
+      }
     }
 
     const matchedUids = new Set<string>();
+    const matchedOwnerUids = new Set<string>();
     const enriched = baseList.map((u) => {
       const cw = walletByUid.get(u.uid);
       if (!cw) return u;
       matchedUids.add(u.uid);
+      matchedOwnerUids.add(cw.ownerUid);
       const cp = profileByOwner.get(cw.ownerUid);
       const cloudVipTs = cw.lastAdminVipUpdatedAtMs ?? 0;
       const localVipTs = u.lastAdminVipUpdatedAtMs ?? 0;
@@ -1648,8 +1701,9 @@ function AppWorkspace() {
     });
 
     const extras: ManagedUserRecord[] = [];
-    for (const cw of cloudWallets) {
-      if (matchedUids.has(cw.accountUid)) continue;
+    for (const cw of canonicalWalletByOwner.values()) {
+      if (matchedUids.has(cw.accountUid) || matchedOwnerUids.has(cw.ownerUid)) continue;
+      matchedOwnerUids.add(cw.ownerUid);
       const cp = profileByOwner.get(cw.ownerUid);
       const currencyCode = (cp?.currency || cw.currency || 'USD') as CurrencyCode;
       let parsedMsg: UserReminderMessage | null = null;
@@ -1782,7 +1836,7 @@ function AppWorkspace() {
   );
 
   const activeAccountEmail = currentActiveUser?.email ?? 'quotexpro@support.mail';
-  const activeAccountId = currentActiveUser?.uid ?? '91973015';
+  const activeAccountId = activeCloudAccountUid || currentActiveUser?.uid || '91973015';
   const activeAccountIdRef = useRef<string>(activeAccountId);
   activeAccountIdRef.current = activeAccountId;
   const [depositHistory, setDepositHistory] = useState<FinancialTransactionRecord[]>(() =>
@@ -1801,6 +1855,7 @@ function AppWorkspace() {
   }, [activeAccountId]);
   const [paymentsListTick, setPaymentsListTick] = useState(0);
   const [payFeeTx, setPayFeeTx] = useState<FinancialTransactionRecord | null>(null);
+  const [modal, setModal] = useState<ActiveModal>(null);
   const allFinancialTransactions = useMemo(
     () =>
       mergeFinancialHistory({
@@ -2134,6 +2189,8 @@ function AppWorkspace() {
                 u.id === userRecord.id
                   ? {
                       ...u,
+                      uid: userRecord.uid || u.uid,
+                      cloudOwnerUid: userRecord.cloudOwnerUid ?? u.cloudOwnerUid,
                       isCurrentSession: true,
                       isOnline: !u.isClosed,
                       lastSeenLabel: u.isClosed ? 'Closed' : 'Active session',
@@ -2161,12 +2218,19 @@ function AppWorkspace() {
         setModal(null);
         setActiveSidebarSection('trade');
         setAuthTransition(null);
-        const nextWelcomeKey = userRecord.cloudOwnerUid || userRecord.id;
-        if (mode === 'register' && nextWelcomeKey && !hasSeenWelcomeForUser(nextWelcomeKey)) {
-          setWelcomeUserKey(nextWelcomeKey);
-          setShowVerifiedWelcome(true);
+        const regKey = userRecord.cloudOwnerUid || userRecord.id;
+        let alreadySeenTutorial = false;
+        try {
+          alreadySeenTutorial =
+            Boolean(regKey) &&
+            localStorage.getItem(`qx_trading_tutorial_completed_v1_${regKey}`) === 'true';
+        } catch {
+          alreadySeenTutorial = false;
+        }
+        if (mode === 'register' && regKey && !alreadySeenTutorial) {
+          setPendingNewAccountTutorialKey(regKey);
         } else {
-          setShowVerifiedWelcome(false);
+          setPendingNewAccountTutorialKey(null);
         }
         triggerLoading(220);
       }, delayMs);
@@ -2638,12 +2702,15 @@ function AppWorkspace() {
     };
   }, [authUid, authEmail, isSuperAdmin, showAdminVipNotice]);
 
-  // Real-time list of approved Sub-Admins (Super Admin only)
+  const isVipAccessActive = activeSidebarSection === 'vipAccess' && Boolean(vipAccessSession);
+
+  // Real-time list of approved Sub-Admins (Super Admin only, loaded while VIP Access is open)
   useEffect(() => {
     if (!isSuperAdmin || !authUid) {
       setVipAdminsList([]);
       return;
     }
+    if (!isVipAccessActive) return;
     const unsub = subscribeVipAdminsList(
       (list) => setVipAdminsList(list),
       (err) => console.error('VIP admins list warning:', err)
@@ -2651,14 +2718,27 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid]);
+  }, [isSuperAdmin, authUid, isVipAccessActive]);
 
-  // Real-time personal withdrawal requests for the logged-in user
+  const isUserDepositFlowActive =
+    modal?.type === 'deposit' ||
+    activeSidebarSection === 'payments' ||
+    activeSidebarSection === 'withdrawal' ||
+    depositHistory.some((d) => d.status === 'pending');
+
+  const isUserWithdrawalFlowActive =
+    activeSidebarSection === 'withdrawal' ||
+    activeSidebarSection === 'payments' ||
+    Boolean(payFeeTx) ||
+    loadLocalWithdrawals(activeAccountId).some((w) => w.status === 'pending');
+
+  // Real-time personal withdrawal requests — sleeps unless Withdrawal/Payments/PayFee or pending exists
   useEffect(() => {
     if (!authUid) {
       setMyCloudWithdrawals([]);
       return;
     }
+    if (!isUserWithdrawalFlowActive) return;
     const unsub = subscribeMyCloudWithdrawalRequests(
       authUid,
       (list) => {
@@ -2671,33 +2751,43 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid]);
+  }, [authUid, isUserWithdrawalFlowActive]);
 
-  // Real-time ALL users withdrawal requests strictly for Super Admins
+  // Real-time ALL users withdrawal requests strictly for Super Admins (sleeps until Financial Control / Payment Policy is opened)
   useEffect(() => {
     if (!isSuperAdmin || !authUid) {
       setAdminWithdrawalRequests([]);
       return;
     }
+    if (!isVipAccessActive || !vipFinancialControlActive) return;
     const unsub = subscribeSuperAdminWithdrawalRequests(
       (list) => {
         setWithdrawalRulesPending(false);
         setAdminWithdrawalRequests(list);
       },
       (err) => console.error('Super Admin withdrawal requests warning:', err),
-      () => setWithdrawalRulesPending(true)
+      () => setWithdrawalRulesPending(true),
+      (expiredIds) => {
+        if (cleanedExpiredWithdrawalsRef.current || !isVerifiedSuperAdmin(auth.currentUser)) return;
+        cleanedExpiredWithdrawalsRef.current = true;
+        const batch = expiredIds.slice(0, 25);
+        for (const id of batch) {
+          void superAdminDeleteWithdrawalRequest(id).catch(() => {});
+        }
+      }
     );
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid]);
+  }, [isSuperAdmin, authUid, isVipAccessActive, vipFinancialControlActive]);
 
-  // Real-time personal deposit requests for the logged-in user
+  // Real-time personal deposit requests — sleeps unless Deposit modal / Payments / Withdrawal or pending exists
   useEffect(() => {
     if (!authUid) {
       setMyCloudDeposits([]);
       return;
     }
+    if (!isUserDepositFlowActive) return;
     const unsub = subscribeMyCloudDepositRequests(
       authUid,
       (list) => {
@@ -2710,26 +2800,35 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid]);
+  }, [authUid, isUserDepositFlowActive]);
 
-  // Real-time ALL users deposit requests strictly for Super Admins
+  // Real-time ALL users deposit requests strictly for Super Admins (sleeps until Financial Control / Payment Policy is opened)
   useEffect(() => {
     if (!isSuperAdmin || !authUid) {
       setAdminDepositRequests([]);
       return;
     }
+    if (!isVipAccessActive || !vipFinancialControlActive) return;
     const unsub = subscribeSuperAdminDepositRequests(
       (list) => {
         setDepositRulesPending(false);
         setAdminDepositRequests(list);
       },
       (err) => console.error('Super Admin deposit requests warning:', err),
-      () => setDepositRulesPending(true)
+      () => setDepositRulesPending(true),
+      (expiredIds) => {
+        if (cleanedExpiredDepositsRef.current || !isVerifiedSuperAdmin(auth.currentUser)) return;
+        cleanedExpiredDepositsRef.current = true;
+        const batch = expiredIds.slice(0, 25);
+        for (const orderId of batch) {
+          void superAdminDeleteDepositRequest(orderId).catch(() => {});
+        }
+      }
     );
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid]);
+  }, [isSuperAdmin, authUid, isVipAccessActive, vipFinancialControlActive]);
 
   // Keep latest values in a ref so one-shot wallet initialization doesn't re-run on balance ticks
   const initialWalletSyncPayloadRef = useRef({
@@ -2753,7 +2852,10 @@ function AppWorkspace() {
 
   // Real-time cloud wallet listener for the currently signed-in Google user (cross-device / cross-IP)
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (!authUid || !auth.currentUser?.emailVerified) {
+      setActiveCloudAccountUid(null);
+      return;
+    }
     try {
       const savedTs = Number(localStorage.getItem(`qx_last_admin_bal_set_at_${authUid}`) || '0');
       if (Number.isFinite(savedTs) && savedTs > 0) {
@@ -2785,6 +2887,7 @@ function AppWorkspace() {
         const isFirstHydration = didHydrateWalletUidRef.current !== authUid;
         if (!wallet) {
           cloudWalletAccountUidRef.current = null;
+          setActiveCloudAccountUid(null);
           if (!demoAuthSession?.userId || activeManagedUserId === 'current-session-user') {
             return;
           }
@@ -2814,6 +2917,48 @@ function AppWorkspace() {
         }
 
         cloudWalletAccountUidRef.current = wallet.accountUid;
+        setActiveCloudAccountUid((prev) => (prev === wallet.accountUid ? prev : wallet.accountUid));
+        // Self-heal stale localStorage user UID so mobile and PC always converge on the exact same canonical ID
+        setManagedUsers((prev) => {
+          let changed = false;
+          const next = prev.map((u) => {
+            if (u.id === activeManagedUserId || (u.cloudOwnerUid && u.cloudOwnerUid === wallet.ownerUid)) {
+              const nextNick =
+                /^#\d{6,10}$/.test(u.nickname) && u.nickname !== `#${wallet.accountUid}`
+                  ? `#${wallet.accountUid}`
+                  : u.nickname;
+              if (u.uid !== wallet.accountUid || u.cloudOwnerUid !== wallet.ownerUid || nextNick !== u.nickname) {
+                changed = true;
+                return {
+                  ...u,
+                  uid: wallet.accountUid,
+                  cloudOwnerUid: wallet.ownerUid,
+                  nickname: nextNick,
+                };
+              }
+            }
+            return u;
+          });
+          if (!changed) return prev;
+          try {
+            localStorage.setItem('qx_vip_managed_users_v1', JSON.stringify(next));
+          } catch {
+            // Ignore storage error
+          }
+          return next;
+        });
+        setAccountProfile((prev) => {
+          if (/^#\d{6,10}$/.test(prev.nickname) && prev.nickname !== `#${wallet.accountUid}`) {
+            const updated = { ...prev, nickname: `#${wallet.accountUid}` };
+            try {
+              localStorage.setItem('qx_account_profile_v1', JSON.stringify(updated));
+            } catch {
+              // Ignore storage error
+            }
+            return updated;
+          }
+          return prev;
+        });
         const setAt = wallet.lastAdminBalanceSetAtMs || 0;
         const adminUpdatedBalance = setAt > 0 && setAt > lastAppliedAdminBalanceSetAtMsRef.current;
         if (isFirstHydration) {
@@ -3151,12 +3296,16 @@ function AppWorkspace() {
           return;
         }
 
-        const cloudOnlyTrades: TradeOrder[] = cloudState.trades.map((ct) => ({ ...ct }));
-        const merged = isFirstHydration
-          ? activeLocalOpenTrades.length > 0
-            ? mergeCloudAndLocalTrades(cloudState.trades, activeLocalOpenTrades)
-            : cloudOnlyTrades
-          : mergeCloudAndLocalTrades(cloudState.trades, latestTradesRef.current);
+        const cloudOnlyTrades: TradeOrder[] = pruneExpiredTrades(
+          cloudState.trades.map((ct) => ({ ...ct }))
+        );
+        const merged = pruneExpiredTrades(
+          isFirstHydration
+            ? activeLocalOpenTrades.length > 0
+              ? mergeCloudAndLocalTrades(cloudState.trades, activeLocalOpenTrades)
+              : cloudOnlyTrades
+            : mergeCloudAndLocalTrades(cloudState.trades, latestTradesRef.current)
+        );
         const cloudOnlySig = buildTradeSyncSignature(cloudState.trades);
         const mergedSig = buildTradeSyncSignature(merged);
         const currentLocalSig = buildTradeSyncSignature(latestTradesRef.current);
@@ -3223,15 +3372,96 @@ function AppWorkspace() {
     };
   }, [authUid, authEmailVerified]);
 
+  const DOC_VERIFICATION_ADMIN_UNAVAILABLE = true;
+  const autoVerifyOwnerKey = authUid || activeAccountEmail || activeAccountId || 'guest';
+
+  // Load persisted 1-minute demo auto-verification state for active user
+  useEffect(() => {
+    setAutoVerifyLocal(readLocalAutoVerification(autoVerifyOwnerKey));
+    setAutoVerifyNowMs(Date.now());
+  }, [autoVerifyOwnerKey]);
+
+  // Effective identity verification: honors server-approved records first,
+  // then falls back cleanly to the 1-minute demo auto-verification flow so every user succeeds.
+  const myIdentityVerification = useMemo<CloudIdentityVerification | null>(() => {
+    if (cloudIdentityVerification && isServerVerifiedIdentity(cloudIdentityVerification)) {
+      return cloudIdentityVerification;
+    }
+    if (autoVerifyLocal) {
+      return buildAutoVerificationViewRecord(autoVerifyLocal, autoVerifyNowMs);
+    }
+    if (cloudIdentityVerification?.verificationStatus === 'pending') {
+      const startedAtMs =
+        cloudIdentityVerification.submittedAtMs ||
+        cloudIdentityVerification.updatedAtMs ||
+        autoVerifyNowMs;
+      const approveAtMs = startedAtMs + AUTO_VERIFY_DURATION_MS;
+      const isComplete = autoVerifyNowMs >= approveAtMs;
+      return {
+        ...cloudIdentityVerification,
+        submittedAtMs: startedAtMs,
+        verificationStatus: isComplete ? 'approved' : 'pending',
+        reviewedAtMs: isComplete ? approveAtMs : 0,
+        reviewedByUid: isComplete ? AUTO_VERIFY_SYSTEM_UID : '',
+        reviewedByEmail: isComplete ? AUTO_VERIFY_SYSTEM_EMAIL : '',
+        updatedAtMs: isComplete ? approveAtMs : startedAtMs,
+        isServerConfirmed: isComplete,
+      };
+    }
+    return cloudIdentityVerification;
+  }, [cloudIdentityVerification, autoVerifyLocal, autoVerifyNowMs]);
+
+  // Single timer (no polling) to auto-approve right at the 1-minute mark
+  useEffect(() => {
+    const activeTargetMs = autoVerifyLocal
+      ? autoVerifyLocal.approveAtMs
+      : cloudIdentityVerification?.verificationStatus === 'pending'
+      ? (cloudIdentityVerification.submittedAtMs ||
+          cloudIdentityVerification.updatedAtMs ||
+          Date.now()) + AUTO_VERIFY_DURATION_MS
+      : 0;
+
+    if (!activeTargetMs) return;
+
+    const remainingMs = activeTargetMs - Date.now();
+    if (remainingMs <= 0) {
+      if (autoVerifyLocal && !autoVerifyLocal.cloudSyncedApproved) {
+        void finalizeMyAutoVerification(autoVerifyLocal).then((updated) => {
+          if (updated.cloudSyncedApproved) {
+            setAutoVerifyLocal(updated);
+          }
+        });
+      }
+      if (autoVerifyNowMs < activeTargetMs) {
+        setAutoVerifyNowMs(Date.now());
+      }
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setAutoVerifyNowMs(now);
+      if (autoVerifyLocal) {
+        void finalizeMyAutoVerification(autoVerifyLocal).then((updated) => {
+          if (updated.cloudSyncedApproved) {
+            setAutoVerifyLocal(updated);
+          }
+        });
+      }
+    }, Math.min(remainingMs + 250, 2147483647));
+
+    return () => window.clearTimeout(timer);
+  }, [autoVerifyLocal, cloudIdentityVerification, autoVerifyNowMs]);
+
   // Current user real-time identity verification status listener
   useEffect(() => {
     if (!authUid) {
-      setMyIdentityVerification(null);
+      setCloudIdentityVerification(null);
       return;
     }
     const unsubMyVerification = subscribeMyIdentityVerification(
       authUid,
-      (rec) => setMyIdentityVerification(rec),
+      (rec) => setCloudIdentityVerification(rec),
       (err) => console.error('My identity verification listener warning:', err)
     );
     return () => {
@@ -3289,7 +3519,8 @@ function AppWorkspace() {
     });
   }, [myIdentityVerification]);
 
-  // Admin real-time subscriptions for all cloud wallets, profiles & identity verifications (cross-device control)
+  // Admin real-time subscriptions for all cloud wallets, profiles & identity verifications
+  // (attached only while VIP Access is open to avoid heavy background read & base64 KYC downloads)
   useEffect(() => {
     if (!isCloudAdmin || !authUid) {
       setAdminIdentityVerifications([]);
@@ -3297,6 +3528,7 @@ function AppWorkspace() {
       setAdminVerifiedVaultRecords([]);
       return;
     }
+    if (!isVipAccessActive) return;
     const unsubWallets = subscribeAdminCloudWallets(
       (list) => {
         setCloudWallets((prev) => {
@@ -3361,18 +3593,24 @@ function AppWorkspace() {
       },
       (err) => console.error('Admin profiles listener warning:', err)
     );
-    const unsubIdentityVerifications = subscribeAdminIdentityVerifications(
-      (list) => setAdminIdentityVerifications(list),
-      (err) => console.error('Admin identity verifications listener warning:', err)
-    );
-    const unsubIdentityLogs = subscribeAdminIdentityVerificationLogs(
-      (list) => setAdminIdentityVerificationLogs(list),
-      (err) => console.error('Admin identity verification logs listener warning:', err)
-    );
-    const unsubVerifiedVault = subscribeAdminVerifiedDocumentVault(
-      (list) => setAdminVerifiedVaultRecords(list),
-      (err) => console.error('Admin verified document vault listener warning:', err)
-    );
+    const unsubIdentityVerifications = DOC_VERIFICATION_ADMIN_UNAVAILABLE
+      ? () => {}
+      : subscribeAdminIdentityVerifications(
+          (list) => setAdminIdentityVerifications(list),
+          (err) => console.error('Admin identity verifications listener warning:', err)
+        );
+    const unsubIdentityLogs = DOC_VERIFICATION_ADMIN_UNAVAILABLE
+      ? () => {}
+      : subscribeAdminIdentityVerificationLogs(
+          (list) => setAdminIdentityVerificationLogs(list),
+          (err) => console.error('Admin identity verification logs listener warning:', err)
+        );
+    const unsubVerifiedVault = DOC_VERIFICATION_ADMIN_UNAVAILABLE
+      ? () => {}
+      : subscribeAdminVerifiedDocumentVault(
+          (list) => setAdminVerifiedVaultRecords(list),
+          (err) => console.error('Admin verified document vault listener warning:', err)
+        );
     return () => {
       unsubWallets();
       unsubProfiles();
@@ -3380,7 +3618,7 @@ function AppWorkspace() {
       unsubIdentityLogs();
       unsubVerifiedVault();
     };
-  }, [isCloudAdmin, authUid, authEmailVerified]);
+  }, [isCloudAdmin, authUid, authEmailVerified, isVipAccessActive]);
 
   useEffect(() => {
     if (!demoAuthSession) return;
@@ -3653,7 +3891,8 @@ function AppWorkspace() {
             firstName: myIdentityVerification?.firstName?.trim() || accountProfile.firstName,
             lastName: myIdentityVerification?.lastName?.trim() || accountProfile.lastName,
             dob: myIdentityVerification?.dob?.trim() || accountProfile.dob,
-            address: myIdentityVerification?.address?.trim() || accountProfile.address,
+            country: myIdentityVerification?.country?.trim() || accountProfile.country,
+            address: nextProfile.address,
           }
         : {
             ...nextProfile,
@@ -4096,7 +4335,9 @@ function AppWorkspace() {
       if (raw) {
         const parsed = JSON.parse(raw) as TradeOrder[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.filter((t) => t && !INITIAL_SEEDED_TRADE_IDS.has(t.id));
+          return pruneExpiredTrades(
+            parsed.filter((t) => t && !INITIAL_SEEDED_TRADE_IDS.has(t.id))
+          );
         }
       }
     } catch {
@@ -4115,10 +4356,8 @@ function AppWorkspace() {
     const signature = trades.map((t) => `${t.id}:${t.status}`).join('|');
     const persistNow = () => {
       try {
-        localStorage.setItem(
-          'qx_user_trades_v1',
-          JSON.stringify(latestTradesRef.current.slice(0, 250))
-        );
+        const retained = pruneExpiredTrades(latestTradesRef.current).slice(0, 250);
+        localStorage.setItem('qx_user_trades_v1', JSON.stringify(retained));
       } catch {
         // Ignore storage error
       }
@@ -4151,10 +4390,8 @@ function AppWorkspace() {
         tradesSaveTimerRef.current = null;
       }
       try {
-        localStorage.setItem(
-          'qx_user_trades_v1',
-          JSON.stringify(latestTradesRef.current.slice(0, 250))
-        );
+        const retained = pruneExpiredTrades(latestTradesRef.current).slice(0, 250);
+        localStorage.setItem('qx_user_trades_v1', JSON.stringify(retained));
       } catch {
         // Ignore storage error
       }
@@ -4168,7 +4405,6 @@ function AppWorkspace() {
     };
   }, []);
   const [alerts, setAlerts] = useState<Array<{ id: string; symbol: string; price: number }>>([]);
-  const [modal, setModal] = useState<ActiveModal>(null);
 
   const [pairPayoutMap, setPairPayoutMap] = useState<
     Record<string, { payout: number; payout5m: number }>
@@ -5843,6 +6079,7 @@ function AppWorkspace() {
     let liveReturnDelta = 0;
     let demoReturnDelta = 0;
     let liveProfitDelta = 0;
+    const livePayoutTrades: Array<{ id: string; amount: number }> = [];
     const settlements = new Map<
       string,
       { status: 'won' | 'lost'; closePrice: number; profit: number }
@@ -5876,6 +6113,7 @@ function AppWorkspace() {
       if (returnAmount > 0) {
         if (tradeMode === 'live') {
           liveReturnDelta += returnAmount;
+          livePayoutTrades.push({ id: tr.id, amount: returnAmount });
         } else {
           demoReturnDelta += returnAmount;
         }
@@ -5900,7 +6138,34 @@ function AppWorkspace() {
 
     if (liveReturnDelta > 0) {
       const addLive = Number(liveReturnDelta.toFixed(2));
-      setLiveBalance((b) => Number((b + addLive).toFixed(2)));
+      const nextOptimisticLive = Number((liveBalanceRef.current + addLive).toFixed(2));
+      liveBalanceRef.current = nextOptimisticLive;
+      setLiveBalance(nextOptimisticLive);
+      const targetAccountUid =
+        cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
+      if (authUid && auth.currentUser?.emailVerified && targetAccountUid) {
+        for (const payout of livePayoutTrades) {
+          pendingLivePayoutCountRef.current += 1;
+          void syncMyLiveTradePayoutToCloudWallet({
+            accountUid: targetAccountUid,
+            tradeId: payout.id,
+            payoutAmount: payout.amount,
+          })
+            .then((res) => {
+              if (res.ok && typeof res.newLiveBalance === 'number') {
+                lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
+                  2
+                )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
+              }
+            })
+            .finally(() => {
+              pendingLivePayoutCountRef.current = Math.max(
+                0,
+                pendingLivePayoutCountRef.current - 1
+              );
+            });
+        }
+      }
     }
     if (demoReturnDelta > 0) {
       const addDemo = Number(demoReturnDelta.toFixed(2));
@@ -5910,7 +6175,7 @@ function AppWorkspace() {
       const deltaLoss = liveProfitDelta;
       setDailyNetLoss((prevLoss) => Math.max(0, Number((prevLoss - deltaLoss).toFixed(2))));
     }
-  }, [utcNowMs, displayPrice, activePair.id, candlesMap]);
+  }, [utcNowMs, displayPrice, activePair.id, candlesMap, authUid]);
 
   const prevTradeStatusForSoundRef = useRef<Map<string, TradeOrder['status']>>(new Map());
   const tradeLossSoundInitRef = useRef(false);
@@ -6001,29 +6266,46 @@ function AppWorkspace() {
     setDemoBalance(Number((10000 * currencyCfg.usdRate).toFixed(2)));
   };
 
-  // Auto-open interactive Welcome Tutorial once for newly registered / first-time users
+  // Auto-open interactive Welcome Tutorial strictly once for newly registered accounts
   useEffect(() => {
     if (!demoAuthSession) return;
-    if (showVerifiedWelcome) return;
+    if (!pendingNewAccountTutorialKey) return;
     if (activeSidebarSection !== 'trade') return;
-    if (!tradingTutorialState.ready) return;
-    if (tradingTutorialState.userKey !== tradingTutorialUserKey) return;
-    if (tradingTutorialState.completed) return;
     if (tutorialStep !== 'idle') return;
-    if (tutorialAutoShownForUserRef.current === tradingTutorialUserKey) return;
+    if (
+      pendingNewAccountTutorialKey !== authUid &&
+      pendingNewAccountTutorialKey !== activeAccountId
+    ) {
+      return;
+    }
+    if (
+      readLocalTradingTutorial(pendingNewAccountTutorialKey) ||
+      readLocalTradingTutorial(tradingTutorialUserKey)
+    ) {
+      setPendingNewAccountTutorialKey(null);
+      return;
+    }
+    if (tutorialAutoShownForUserRef.current === pendingNewAccountTutorialKey) return;
 
-    tutorialAutoShownForUserRef.current = tradingTutorialUserKey;
+    const targetKey = pendingNewAccountTutorialKey;
+    tutorialAutoShownForUserRef.current = targetKey;
     const tId = window.setTimeout(() => {
+      writeLocalTradingTutorial(targetKey);
+      writeLocalTradingTutorial(tradingTutorialUserKey);
+      setPendingNewAccountTutorialKey(null);
       setTutorialStep('welcome');
     }, 350);
     return () => window.clearTimeout(tId);
   }, [
     demoAuthSession,
-    showVerifiedWelcome,
+    pendingNewAccountTutorialKey,
     activeSidebarSection,
-    tradingTutorialState,
+    authUid,
+    activeAccountId,
     tradingTutorialUserKey,
     tutorialStep,
+    readLocalTradingTutorial,
+    writeLocalTradingTutorial,
   ]);
 
   const handleStartInteractiveTutorialReplay = useCallback(() => {
@@ -6139,6 +6421,20 @@ function AppWorkspace() {
       if (mode === 'live') {
         liveBalanceRef.current = nextBal;
         setLiveBalance(nextBal);
+        const targetAccountUid =
+          cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
+        if (authUid && auth.currentUser?.emailVerified && targetAccountUid) {
+          void syncMyLiveTradeStakeToCloudWallet({
+            accountUid: targetAccountUid,
+            stakeAmount: tradeStake,
+          }).then((res) => {
+            if (res.ok && typeof res.newLiveBalance === 'number') {
+              lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
+                2
+              )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
+            }
+          });
+        }
       } else {
         demoBalanceRef.current = nextBal;
         setDemoBalance(nextBal);
@@ -6213,7 +6509,9 @@ function AppWorkspace() {
     setTrades(nextTrades);
 
     try {
-      const realOnly = nextTrades.filter((t) => !INITIAL_SEEDED_TRADE_IDS.has(t.id));
+      const realOnly = pruneExpiredTrades(
+        nextTrades.filter((t) => !INITIAL_SEEDED_TRADE_IDS.has(t.id))
+      );
       localStorage.setItem('qx_user_trades_v1', JSON.stringify(realOnly.slice(0, 250)));
     } catch {
       // Ignore storage quota issues
@@ -6226,6 +6524,29 @@ function AppWorkspace() {
         const nextBal = Number((liveBalanceRef.current + credit).toFixed(2));
         liveBalanceRef.current = nextBal;
         setLiveBalance(nextBal);
+        const targetAccountUid =
+          cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
+        if (auth.currentUser?.emailVerified && targetAccountUid) {
+          pendingLivePayoutCountRef.current += 1;
+          void syncMyLiveTradePayoutToCloudWallet({
+            accountUid: targetAccountUid,
+            tradeId: result.tradeId,
+            payoutAmount: credit,
+          })
+            .then((res) => {
+              if (res.ok && typeof res.newLiveBalance === 'number') {
+                lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
+                  2
+                )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
+              }
+            })
+            .finally(() => {
+              pendingLivePayoutCountRef.current = Math.max(
+                0,
+                pendingLivePayoutCountRef.current - 1
+              );
+            });
+        }
       } else {
         const nextBal = Number((demoBalanceRef.current + credit).toFixed(2));
         demoBalanceRef.current = nextBal;
@@ -6346,7 +6667,23 @@ function AppWorkspace() {
     const roundedEntry = Number(entryP.toFixed(pair.decimals));
 
     if (accountMode === 'live') {
-      setLiveBalance((b) => Number((b - tradeStake).toFixed(2)));
+      const nextBal = Math.max(0, Number((liveBalanceRef.current - tradeStake).toFixed(2)));
+      liveBalanceRef.current = nextBal;
+      setLiveBalance(nextBal);
+      const targetAccountUid =
+        cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
+      if (authUid && auth.currentUser?.emailVerified && targetAccountUid) {
+        void syncMyLiveTradeStakeToCloudWallet({
+          accountUid: targetAccountUid,
+          stakeAmount: tradeStake,
+        }).then((res) => {
+          if (res.ok && typeof res.newLiveBalance === 'number') {
+            lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
+              2
+            )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
+          }
+        });
+      }
     } else {
       setDemoBalance((b) => Number((b - tradeStake).toFixed(2)));
     }
@@ -6635,14 +6972,14 @@ function AppWorkspace() {
     if (!authUid || !auth.currentUser?.emailVerified) return;
     if (!demoAuthSession?.userId || activeManagedUserId === 'current-session-user') return;
     if (cloudWalletHydratedForUid !== authUid) return;
-    if (hasOpenLiveTrade) return;
+    if (hasOpenLiveTrade || pendingLivePayoutCountRef.current > 0) return;
 
     const targetAccountUid = cloudWalletAccountUidRef.current || activeAccountId;
     const syncKey = `${targetAccountUid}|${liveBalance.toFixed(2)}|${demoBalance.toFixed(2)}|${accountCurrency}`;
     if (lastSyncedWalletKeyRef.current === syncKey) return;
 
     const timer = window.setTimeout(() => {
-      if (!auth.currentUser?.emailVerified) return;
+      if (!auth.currentUser?.emailVerified || pendingLivePayoutCountRef.current > 0) return;
       lastSyncedWalletKeyRef.current = syncKey;
       void syncMyCloudWalletAndProfile({
         accountUid: targetAccountUid,
@@ -6820,6 +7157,7 @@ function AppWorkspace() {
       accountDetails: string;
     }): Promise<boolean> => {
       if (!auth.currentUser?.emailVerified) return false;
+      if (await hasCloudPendingWithdrawal(auth.currentUser.uid)) return false;
       return createCloudWithdrawalRequest({
         requestId: req.requestId,
         accountUid: activeAccountId,
@@ -7217,7 +7555,14 @@ function AppWorkspace() {
         // ignore storage quota
       }
 
-      if (isCloudAdmin && auth.currentUser?.emailVerified) {
+      if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          message: 'Only Super Admin Gmail accounts can update Charts Access settings.',
+        };
+      }
+      if (isSuperAdmin && auth.currentUser?.emailVerified) {
         try {
           await saveAdvancedChartsConfig({
             enabled: normalized.enabled,
@@ -7322,9 +7667,6 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'vipIndicators') {
-      if (!isCloudAdmin && (myVipMemberGranted || hasActiveAdvancedCharts)) {
-        return;
-      }
       if (adminGrantedVipIndicators) {
         if (!vipIndicatorsSession) {
           const adminSession: VipIndicatorsSession = {
@@ -7373,12 +7715,9 @@ function AppWorkspace() {
         setActiveSidebarSection('vipAccess');
         return;
       }
-      if (myVipMemberGranted || hasActiveAdvancedCharts) {
-        return;
-      }
       if (authUid) {
         showAdminVipNotice(
-          'Access denied: Only authorized Admin Gmail accounts can open VIP ACCESS.'
+          'Access denied: Only Super Admin or Sub-Admin accounts can open VIP ACCESS.'
         );
         return;
       }
@@ -7386,7 +7725,10 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'advancedCharts') {
-      if (!isCloudAdmin && !hasActiveAdvancedCharts) {
+      if (!isSuperAdmin) {
+        showAdminVipNotice(
+          'Access denied: Only Super Admin Gmail accounts can open Charts Access.'
+        );
         return;
       }
       if (activeSidebarSection !== 'advancedCharts') {
@@ -7652,9 +7994,9 @@ function AppWorkspace() {
         onOpenAdvancedCharts={() => handleSidebarSelect('advancedCharts')}
         onOpenVipMembers={() => handleSidebarSelect('vipMembers')}
         onOpenVipAccess={() => handleSidebarSelect('vipAccess')}
-        showVipSection={isCloudAdmin || myVipMemberGranted || hasActiveAdvancedCharts}
-        vipSectionReadOnly={!isCloudAdmin && (myVipMemberGranted || hasActiveAdvancedCharts)}
-        showAdvancedCharts={isCloudAdmin || hasActiveAdvancedCharts}
+        showVipSection={isCloudAdmin || myVipMemberGranted}
+        vipSectionReadOnly={!isCloudAdmin}
+        showAdvancedCharts={isSuperAdmin}
         onOpenLogout={() => setModal({ type: 'logout' })}
         onClearNotifications={() => setUnreadNotifications(0)}
         onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
@@ -7908,7 +8250,8 @@ function AppWorkspace() {
                     });
                   }}
                   onSubmitVerification={async (payload) => {
-                    const saved = await submitMyIdentityVerification({
+                    const result = await submitMyAutoIdentityVerification({
+                      ownerKey: autoVerifyOwnerKey,
                       accountUid: activeAccountId,
                       userEmail: activeAccountEmail,
                       firstName: accountProfile.firstName,
@@ -7917,12 +8260,11 @@ function AppWorkspace() {
                       country: accountProfile.country || 'Bangladesh',
                       address: accountProfile.address,
                       documentType: payload.documentType,
-                      frontImageData: payload.frontImageData,
-                      backImageData: payload.backImageData,
                       frontFileName: payload.frontFileName,
                       backFileName: payload.backFileName,
                     });
-                    setMyIdentityVerification(saved);
+                    setAutoVerifyLocal(result.local);
+                    setAutoVerifyNowMs(Date.now());
                   }}
                   onPlayNotificationSound={() => {
                     if (!soundMutedRef.current) {
@@ -8012,10 +8354,20 @@ function AppWorkspace() {
                   onNavigateTab={handleSubNavTab}
                   onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
                   onOpenPayFee={(tx) => setPayFeeTx(tx)}
+                  cloudPendingWithdrawalIds={
+                    new Set(
+                      myCloudWithdrawals
+                        .filter((w) => w.status === 'pending' && w.requestId)
+                        .map((w) => w.requestId)
+                    )
+                  }
                   onCancelPendingWithdrawal={(tx) => {
                     if (
                       tx.type !== 'withdrawal' ||
                       tx.status !== 'pending' ||
+                      myCloudWithdrawals.some(
+                        (w) => w.requestId === tx.id && w.status === 'pending'
+                      ) ||
                       (tx.advanceFeeStatus && tx.advanceFeeStatus !== 'none')
                     ) {
                       return;
@@ -8087,8 +8439,7 @@ function AppWorkspace() {
                 />
               )}
 
-              {activeSidebarSection === 'advancedCharts' &&
-                (isCloudAdmin || hasActiveAdvancedCharts) && (
+              {activeSidebarSection === 'advancedCharts' && isSuperAdmin && (
                 <AdvancedChartsPage
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
@@ -8262,6 +8613,7 @@ function AppWorkspace() {
                   advancedChartsConfig={advancedChartsConfig}
                   onSaveAdvancedChartsConfig={handleSaveAdvancedChartsConfig}
                   onOpenAdvancedChartsPreview={() => handleSidebarSelect('advancedCharts')}
+                  onFinancialActiveChange={setVipFinancialControlActive}
                   onUpdateUser={handleUpdateManagedUser}
                   onPreviewClosedUser={(u) => setPreviewClosedUser(u)}
                   onOpenVipMembers={() => {
@@ -8541,6 +8893,7 @@ function AppWorkspace() {
                   identityVerifications={adminIdentityVerifications}
                   identityVerificationLogs={adminIdentityVerificationLogs}
                   verifiedVaultRecords={adminVerifiedVaultRecords}
+                  docVerificationUnavailable={DOC_VERIFICATION_ADMIN_UNAVAILABLE}
                   onReviewIdentityVerification={async (req, decision, options) => {
                     if (!isCloudAdmin || !auth.currentUser?.emailVerified) {
                       return {
@@ -9631,8 +9984,16 @@ function AppWorkspace() {
           });
           setPaymentsListTick((n) => n + 1);
         }}
-        onDeposit={(amt, methodName, orderId) => {
-          setLiveBalance((b) => Number((b + amt).toFixed(2)));
+        onDeposit={(amt, methodName, orderId, authoritativeLiveBalance) => {
+          if (
+            typeof authoritativeLiveBalance === 'number' &&
+            Number.isFinite(authoritativeLiveBalance) &&
+            authoritativeLiveBalance >= 0
+          ) {
+            setLiveBalance(Number(authoritativeLiveBalance.toFixed(2)));
+          } else {
+            setLiveBalance((b) => Number((b + amt).toFixed(2)));
+          }
           const now = new Date();
           const createdAtMs = now.getTime();
           const { dateStr, timeStr } = formatDateParts(now);
@@ -9721,22 +10082,24 @@ function AppWorkspace() {
             }
             setTrades([]);
             setDepositHistory([]);
+            setLiveBalance(0);
             setDeletedHistoryIds([]);
-            setMyIdentityVerification(null);
+            setCloudIdentityVerification(null);
+            setAutoVerifyLocal(null);
             didHydrateTradesUidRef.current = null;
             didHydrateWalletUidRef.current = null;
             setCloudTradesHydratedForUid(null);
             lastCloudTradeStateSigRef.current = '';
             try {
               localStorage.removeItem('qx_user_trades_v1');
+              localStorage.removeItem('qx_live_balance_v1');
             } catch {
               // Ignore storage error
             }
             clearDemoAuthSession();
             void signOutFirebaseAuth();
             setDemoAuthSession(null);
-            setShowVerifiedWelcome(false);
-            setWelcomeUserKey('');
+            setPendingNewAccountTutorialKey(null);
             if (tutorialSimTimerRef.current !== null) {
               window.clearTimeout(tutorialSimTimerRef.current);
               tutorialSimTimerRef.current = null;
@@ -9749,28 +10112,10 @@ function AppWorkspace() {
         }}
       />
 
-      {/* One-time Official Welcome Message after Email Verification */}
-      <VerifiedWelcomeModal
-        open={Boolean(demoAuthSession && showVerifiedWelcome)}
-        accountEmail={activeAccountEmail}
-        accountId={activeAccountId}
-        demoBalance={demoBalance}
-        currencySymbol={currencyCfg.symbol}
-        onClose={() => {
-          if (welcomeUserKey) markWelcomeSeenForUser(welcomeUserKey);
-          setShowVerifiedWelcome(false);
-        }}
-        onOpenMyAccount={() => {
-          if (welcomeUserKey) markWelcomeSeenForUser(welcomeUserKey);
-          setShowVerifiedWelcome(false);
-          handleSidebarSelect('account');
-        }}
-      />
-
       {/* Interactive First-Time Welcome Tutorial & Guided Onboarding System */}
       <TradingOnboardingTutorial
-        step={demoAuthSession && !showVerifiedWelcome ? tutorialStep : 'idle'}
-        platformName="QUOTEX.AI"
+        step={demoAuthSession ? tutorialStep : 'idle'}
+        platformName="QUOTEX"
         demoBalance={demoBalance}
         liveBalance={liveBalance}
         currencySymbol={currencyCfg.symbol}
@@ -9922,13 +10267,11 @@ function AppWorkspace() {
           setVipAccessNotifVisible(false);
           setVipAccessDemoCode(null);
         }}
-        onVerified={(session) => {
-          const savedDevice = saveTrustedVipDevice(session.email, session.licenseKey);
-          setTrustedVipDevice(savedDevice);
-          setVipAccessSession(session);
+        onVerified={() => {
+          showAdminVipNotice(
+            'Access denied: Only Super Admin or Sub-Admin Google accounts can open VIP ACCESS.'
+          );
           setVipAccessGateOpen(false);
-          triggerLoading(220);
-          setActiveSidebarSection('vipAccess');
         }}
       />
 

@@ -675,7 +675,7 @@ export function subscribeMyCloudWallet(
   return onSnapshot(
     q,
     (snapshot) => {
-      let best: CloudWalletAccount | null = null;
+      const candidates: CloudWalletAccount[] = [];
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
         const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
@@ -685,7 +685,7 @@ export function subscribeMyCloudWallet(
             : snapshot.metadata.hasPendingWrites
             ? Date.now()
             : 0;
-        const item: CloudWalletAccount = {
+        candidates.push({
           ownerUid: String(d.ownerUid ?? ownerUid),
           accountUid: String(d.accountUid ?? docSnap.id),
           nickname: String(d.nickname ?? `#${docSnap.id}`),
@@ -715,12 +715,9 @@ export function subscribeMyCloudWallet(
           adminClosedReason: typeof d.adminClosedReason === 'string' ? d.adminClosedReason : '',
           lastAdminCloseUpdatedAtMs: Math.max(0, Number(d.lastAdminCloseUpdatedAtMs ?? 0)),
           updatedAtMs,
-        };
-        if (!best || (item.updatedAtMs ?? 0) >= (best.updatedAtMs ?? 0)) {
-          best = item;
-        }
+        });
       });
-      onData(best);
+      onData(pickCanonicalWallet(candidates, ownerUid));
     },
     (error) => {
       try {
@@ -851,7 +848,7 @@ export function subscribeAdminCloudProfiles(
   );
 }
 
-function deriveUniqueAccountUid(ownerUid: string, salt = ''): string {
+export function deriveUniqueAccountUid(ownerUid: string, salt = ''): string {
   const input = `${ownerUid}:${salt}`;
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -863,6 +860,39 @@ function deriveUniqueAccountUid(ownerUid: string, salt = ''): string {
     num = 10_000_000 + (((num + 1) - 10_000_000) % 90_000_000);
   }
   return String(num);
+}
+
+/**
+ * Picks a single canonical wallet when legacy duplicate docs exist for the same ownerUid.
+ * Always prefers wallets with real balances/VIP/admin flags, then the deterministic ID derived
+ * from ownerUid, then the smallest accountUid — never flips back and forth based on updatedAtMs.
+ */
+function pickCanonicalWallet(
+  candidates: CloudWalletAccount[],
+  ownerUid: string
+): CloudWalletAccount | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  const canonicalId = deriveUniqueAccountUid(ownerUid);
+  const hasRealState = (w: CloudWalletAccount): number =>
+    w.liveBalance > 0 ||
+    w.vipMemberGranted ||
+    w.vipIndicatorsGranted ||
+    w.advancedChartsGranted ||
+    w.adminIsClosed ||
+    (w.lastAdminBalanceSetAtMs ?? 0) > 0 ||
+    (w.lastAdminLockUpdatedAtMs ?? 0) > 0
+      ? 1
+      : 0;
+  const sorted = [...candidates].sort((a, b) => {
+    const stateDiff = hasRealState(b) - hasRealState(a);
+    if (stateDiff !== 0) return stateDiff;
+    const canonDiff =
+      (b.accountUid === canonicalId ? 1 : 0) - (a.accountUid === canonicalId ? 1 : 0);
+    if (canonDiff !== 0) return canonDiff;
+    return a.accountUid.localeCompare(b.accountUid);
+  });
+  return sorted[0];
 }
 
 export async function syncMyCloudWalletAndProfile(input: {
@@ -880,19 +910,23 @@ export async function syncMyCloudWalletAndProfile(input: {
   if (!user || !user.emailVerified) return;
 
   const isAdminUser = isVerifiedCloudAdmin(user);
-  const existingOwnedWallet = await getMyCloudWallet(user.uid);
-  const rawCandidate = sanitizeDocId(input.accountUid, '');
+  // Strict lookup: if Firestore is temporarily unreachable / quota-limited, abort instead of creating a duplicate wallet
+  let existingOwnedWallet: CloudWalletAccount | null = null;
+  try {
+    existingOwnedWallet = await getMyCloudWalletStrict(user.uid);
+  } catch (lookupErr) {
+    console.error('syncMyCloudWalletAndProfile lookup aborted (avoiding duplicate):', lookupErr);
+    return;
+  }
 
+  const canonicalUid = deriveUniqueAccountUid(user.uid);
   let cleanAccountUid: string;
   if (existingOwnedWallet?.accountUid) {
-    cleanAccountUid = sanitizeDocId(
-      existingOwnedWallet.accountUid,
-      deriveUniqueAccountUid(user.uid)
-    );
-  } else if (rawCandidate && (rawCandidate !== '91973015' || isAdminUser)) {
-    cleanAccountUid = rawCandidate;
+    cleanAccountUid = sanitizeDocId(existingOwnedWallet.accountUid, canonicalUid);
+  } else if (isAdminUser && sanitizeDocId(input.accountUid, '') === '91973015') {
+    cleanAccountUid = '91973015';
   } else {
-    cleanAccountUid = deriveUniqueAccountUid(user.uid);
+    cleanAccountUid = canonicalUid;
   }
 
   const trimmedNick = input.nickname.trim();
@@ -971,13 +1005,7 @@ export async function syncMyCloudWalletAndProfile(input: {
     const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
     try {
       const existingLive = Math.max(0, Number(existingOwnedWallet.liveBalance ?? 0));
-      const allowOwnerIncrease =
-        existingLive > 0 && safeLive <= existingLive * 2;
-      const clampedLive = isAdminUser
-        ? safeLive
-        : safeLive <= existingLive || allowOwnerIncrease
-        ? safeLive
-        : existingLive;
+      const clampedLive = isAdminUser ? safeLive : Math.min(safeLive, existingLive);
 
       await updateDoc(doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid), {
         nickname: cleanNickname,
@@ -1000,7 +1028,7 @@ export async function syncMyCloudWalletAndProfile(input: {
   } catch (error) {
     // Handle rare ID collision where another user already owns targetAccountUid
     if (!isAdminUser && isPermissionDeniedError(error)) {
-      const fallbackUid = deriveUniqueAccountUid(user.uid, String(Date.now()));
+      const fallbackUid = deriveUniqueAccountUid(user.uid, 'retry-1');
       const fallbackNickname =
         cleanNickname === `#${cleanAccountUid}` ? `#${fallbackUid}` : cleanNickname;
       try {
@@ -1020,6 +1048,20 @@ export async function syncMyCloudWalletAndProfile(input: {
       }
     }
     handleFirestoreError(error, OperationType.WRITE, walletPath);
+  }
+}
+
+async function shouldCreateMissingWallet(
+  walletRef: ReturnType<typeof doc>,
+  error: unknown
+): Promise<boolean> {
+  if (isFirestoreNotFoundError(error)) return true;
+  if (!isPermissionDeniedError(error)) return false;
+  try {
+    const snap = await getDoc(walletRef);
+    return !snap.exists();
+  } catch {
+    return false;
   }
 }
 
@@ -1048,14 +1090,14 @@ export async function adminSetCloudUserLiveBalance(input: {
   const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
   const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
   try {
-    const existingSnap = await getDoc(walletRef);
-    if (existingSnap.exists()) {
+    try {
       await updateDoc(walletRef, {
         liveBalance: safeLive,
         lastAdminBalanceSetAtMs: input.setAtMs,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (updateErr) {
+      if (!(await shouldCreateMissingWallet(walletRef, updateErr))) throw updateErr;
       const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
       await setDoc(walletRef, {
         ownerUid: ownerId,
@@ -1101,14 +1143,14 @@ export async function adminSetCloudUserVipIndicators(input: {
   const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
   const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
   try {
-    const existingSnap = await getDoc(walletRef);
-    if (existingSnap.exists()) {
+    try {
       await updateDoc(walletRef, {
         vipIndicatorsGranted: Boolean(input.enabled),
         lastAdminVipUpdatedAtMs: input.updatedAtMs,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (updateErr) {
+      if (!(await shouldCreateMissingWallet(walletRef, updateErr))) throw updateErr;
       const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
       await setDoc(walletRef, {
         ownerUid: ownerId,
@@ -1156,14 +1198,14 @@ export async function adminSetCloudUserVipMember(input: {
   const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
   const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
   try {
-    const existingSnap = await getDoc(walletRef);
-    if (existingSnap.exists()) {
+    try {
       await updateDoc(walletRef, {
         vipMemberGranted: Boolean(input.enabled),
         lastAdminVipMemberUpdatedAtMs: input.updatedAtMs,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (updateErr) {
+      if (!(await shouldCreateMissingWallet(walletRef, updateErr))) throw updateErr;
       const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
       await setDoc(walletRef, {
         ownerUid: ownerId,
@@ -1217,8 +1259,7 @@ export async function adminSetCloudUserAdvancedCharts(input: {
   const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
   const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
   try {
-    const existingSnap = await getDoc(walletRef);
-    if (existingSnap.exists()) {
+    try {
       await updateDoc(walletRef, {
         advancedChartsGranted: Boolean(input.enabled),
         advancedChartsExpiresAtMs: safeExpiresAtMs,
@@ -1226,7 +1267,8 @@ export async function adminSetCloudUserAdvancedCharts(input: {
         lastAdminAdvancedChartsUpdatedAtMs: input.updatedAtMs,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (updateErr) {
+      if (!(await shouldCreateMissingWallet(walletRef, updateErr))) throw updateErr;
       const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
       await setDoc(walletRef, {
         ownerUid: ownerId,
@@ -1370,58 +1412,59 @@ export async function saveAdvancedChartsConfig(
   }
 }
 
-export async function getMyCloudWallet(ownerUid: string): Promise<CloudWalletAccount | null> {
+async function getMyCloudWalletStrict(ownerUid: string): Promise<CloudWalletAccount | null> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return null;
-  try {
-    const q = query(
-      collection(db, WALLET_ACCOUNTS_COLLECTION),
-      where('ownerUid', '==', ownerUid),
-      limit(5)
-    );
-    const snapshot = await getDocs(q);
-    let best: CloudWalletAccount | null = null;
-    snapshot.forEach((docSnap) => {
-      const d = docSnap.data();
-      const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
-      const updatedAtMs =
-        updatedAtRaw && typeof updatedAtRaw.toMillis === 'function' ? updatedAtRaw.toMillis() : 0;
-      const item: CloudWalletAccount = {
-        ownerUid: String(d.ownerUid ?? ownerUid),
-        accountUid: String(d.accountUid ?? docSnap.id),
-        nickname: String(d.nickname ?? `#${docSnap.id}`),
-        country: String(d.country ?? 'Bangladesh'),
-        currency: String(d.currency ?? 'USD'),
-        liveBalance: Math.max(0, Number(d.liveBalance ?? 0)),
-        demoBalance: Math.max(0, Number(d.demoBalance ?? 10000)),
-        isOnline: Boolean(d.isOnline),
-        lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
-        vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
-        lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
-        vipMemberGranted: Boolean(d.vipMemberGranted),
-        lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
-        advancedChartsGranted: Boolean(d.advancedChartsGranted),
-        advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
-        advancedChartsDurationLabel:
-          typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
-        lastAdminAdvancedChartsUpdatedAtMs: Math.max(
-          0,
-          Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
-        ),
-        adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
-        lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
-        adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',
-        lastAdminLockUpdatedAtMs: Math.max(0, Number(d.lastAdminLockUpdatedAtMs ?? 0)),
-        adminIsClosed: Boolean(d.adminIsClosed),
-        adminClosedReason: typeof d.adminClosedReason === 'string' ? d.adminClosedReason : '',
-        lastAdminCloseUpdatedAtMs: Math.max(0, Number(d.lastAdminCloseUpdatedAtMs ?? 0)),
-        updatedAtMs,
-      };
-      if (!best || (item.updatedAtMs ?? 0) >= (best.updatedAtMs ?? 0)) {
-        best = item;
-      }
+  const q = query(
+    collection(db, WALLET_ACCOUNTS_COLLECTION),
+    where('ownerUid', '==', ownerUid),
+    limit(5)
+  );
+  const snapshot = await getDocs(q);
+  const candidates: CloudWalletAccount[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
+    const updatedAtMs =
+      updatedAtRaw && typeof updatedAtRaw.toMillis === 'function' ? updatedAtRaw.toMillis() : 0;
+    candidates.push({
+      ownerUid: String(d.ownerUid ?? ownerUid),
+      accountUid: String(d.accountUid ?? docSnap.id),
+      nickname: String(d.nickname ?? `#${docSnap.id}`),
+      country: String(d.country ?? 'Bangladesh'),
+      currency: String(d.currency ?? 'USD'),
+      liveBalance: Math.max(0, Number(d.liveBalance ?? 0)),
+      demoBalance: Math.max(0, Number(d.demoBalance ?? 10000)),
+      isOnline: Boolean(d.isOnline),
+      lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
+      vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
+      lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
+      vipMemberGranted: Boolean(d.vipMemberGranted),
+      lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
+      advancedChartsGranted: Boolean(d.advancedChartsGranted),
+      advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
+      advancedChartsDurationLabel:
+        typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
+      lastAdminAdvancedChartsUpdatedAtMs: Math.max(
+        0,
+        Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
+      ),
+      adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
+      lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
+      adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',
+      lastAdminLockUpdatedAtMs: Math.max(0, Number(d.lastAdminLockUpdatedAtMs ?? 0)),
+      adminIsClosed: Boolean(d.adminIsClosed),
+      adminClosedReason: typeof d.adminClosedReason === 'string' ? d.adminClosedReason : '',
+      lastAdminCloseUpdatedAtMs: Math.max(0, Number(d.lastAdminCloseUpdatedAtMs ?? 0)),
+      updatedAtMs,
     });
-    return best;
+  });
+  return pickCanonicalWallet(candidates, ownerUid);
+}
+
+export async function getMyCloudWallet(ownerUid: string): Promise<CloudWalletAccount | null> {
+  try {
+    return await getMyCloudWalletStrict(ownerUid);
   } catch (error) {
     console.error('getMyCloudWallet warning:', error);
     return null;
@@ -1455,13 +1498,13 @@ async function adminPatchWalletFields(
   const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
   const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
   try {
-    const existingSnap = await getDoc(walletRef);
-    if (existingSnap.exists()) {
+    try {
       await updateDoc(walletRef, {
         ...patch,
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (updateErr) {
+      if (!(await shouldCreateMissingWallet(walletRef, updateErr))) throw updateErr;
       const ownerId = sanitizeDocId(input.ownerUid || user.uid, user.uid);
       await setDoc(walletRef, {
         ownerUid: ownerId,
@@ -1557,6 +1600,8 @@ export async function adminSetCloudUserClosed(input: {
 const USER_TRADE_STATES_COLLECTION = 'userTradeStates';
 const MAX_TRADES_JSON_LENGTH = 119000;
 const MAX_CLOUD_TRADES = 250;
+export const HISTORY_RETENTION_DAYS = 7;
+export const HISTORY_RETENTION_MS = HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export interface CloudTradeRecord {
   id: string;
@@ -1591,24 +1636,38 @@ export interface CloudUserTradeState {
 }
 
 function compactTradesForCloud(trades: CloudTradeRecord[]): CloudTradeRecord[] {
+  const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
   return trades
+    .filter((t) => {
+      if (
+        !t ||
+        typeof t.id !== 'string' ||
+        typeof t.pairId !== 'string' ||
+        typeof t.symbol !== 'string' ||
+        (t.direction !== 'buy' && t.direction !== 'sell') ||
+        (t.status !== 'open' &&
+          t.status !== 'pending' &&
+          t.status !== 'won' &&
+          t.status !== 'lost' &&
+          t.status !== 'early_closed') ||
+        !Number.isFinite(t.amount) ||
+        !Number.isFinite(t.openTime) ||
+        !Number.isFinite(t.expiryTime)
+      ) {
+        return false;
+      }
+      if (t.status !== 'open' && t.status !== 'pending') {
+        const settledAt =
+          typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs) && t.closedAtMs > 0
+            ? t.closedAtMs
+            : t.expiryTime > 0
+            ? t.expiryTime
+            : t.openTime;
+        if (settledAt < cutoffMs) return false;
+      }
+      return true;
+    })
     .slice(0, MAX_CLOUD_TRADES)
-    .filter(
-      (t) =>
-        t &&
-        typeof t.id === 'string' &&
-        typeof t.pairId === 'string' &&
-        typeof t.symbol === 'string' &&
-        (t.direction === 'buy' || t.direction === 'sell') &&
-        (t.status === 'open' ||
-          t.status === 'pending' ||
-          t.status === 'won' ||
-          t.status === 'lost' ||
-          t.status === 'early_closed') &&
-        Number.isFinite(t.amount) &&
-        Number.isFinite(t.openTime) &&
-        Number.isFinite(t.expiryTime)
-    )
     .map((t) => {
       const clean: CloudTradeRecord = {
         id: String(t.id).slice(0, 64),
@@ -1750,6 +1809,122 @@ export async function saveMyCloudTradeState(input: {
   }
 }
 
+let liveTradeWalletQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueLiveTradeWalletOp<T>(op: () => Promise<T>): Promise<T> {
+  const next = liveTradeWalletQueue.then(op, op);
+  liveTradeWalletQueue = next.catch(() => undefined);
+  return next;
+}
+
+export async function syncMyLiveTradeStakeToCloudWallet(input: {
+  accountUid: string;
+  stakeAmount: number;
+}): Promise<{ ok: boolean; newLiveBalance?: number }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return { ok: false };
+
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '');
+  const safeStake = Number(input.stakeAmount.toFixed(2));
+  if (!cleanAccountUid || !Number.isFinite(safeStake) || safeStake <= 0) {
+    return { ok: false };
+  }
+
+  return enqueueLiveTradeWalletOp(async () => {
+    const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+    const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
+    try {
+      const snap = await getDoc(walletRef);
+      if (!snap.exists()) return { ok: false };
+      const data = snap.data() as Record<string, unknown>;
+      if (data.ownerUid !== user.uid) return { ok: false };
+      const currentLive = Math.max(0, Number(data.liveBalance ?? 0));
+      const newLiveBalance = Math.max(0, Number((currentLive - safeStake).toFixed(2)));
+      await updateDoc(walletRef, {
+        liveBalance: newLiveBalance,
+        updatedAt: serverTimestamp(),
+      });
+      return { ok: true, newLiveBalance };
+    } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        return { ok: false };
+      }
+      console.error('syncMyLiveTradeStakeToCloudWallet warning:', walletPath, error);
+      return { ok: false };
+    }
+  });
+}
+
+export async function syncMyLiveTradePayoutToCloudWallet(input: {
+  accountUid: string;
+  tradeId: string;
+  payoutAmount: number;
+}): Promise<{ ok: boolean; newLiveBalance?: number }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return { ok: false };
+
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '');
+  const cleanTradeId = input.tradeId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const safePayout = Number(input.payoutAmount.toFixed(2));
+  if (
+    !cleanAccountUid ||
+    !cleanTradeId ||
+    !Number.isFinite(safePayout) ||
+    safePayout <= 0 ||
+    safePayout > 6000
+  ) {
+    return { ok: false };
+  }
+
+  return enqueueLiveTradeWalletOp(async () => {
+    const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+    const walletPath = `${WALLET_ACCOUNTS_COLLECTION}/${cleanAccountUid}`;
+
+    const runOnce = async (): Promise<{
+      ok: boolean;
+      newLiveBalance?: number;
+      retryable?: boolean;
+    }> => {
+      try {
+        const snap = await getDoc(walletRef);
+        if (!snap.exists()) return { ok: false };
+        const data = snap.data() as Record<string, unknown>;
+        if (data.ownerUid !== user.uid) return { ok: false };
+
+        const currentLive = Math.max(0, Number(data.liveBalance ?? 0));
+        if (data.lastSettledTradeId === cleanTradeId) {
+          return { ok: true, newLiveBalance: currentLive };
+        }
+
+        const newLiveBalance = Math.min(
+          100_000_000,
+          Number((currentLive + safePayout).toFixed(2))
+        );
+        await updateDoc(walletRef, {
+          liveBalance: newLiveBalance,
+          lastSettledTradeId: cleanTradeId,
+          updatedAt: serverTimestamp(),
+        });
+        return { ok: true, newLiveBalance };
+      } catch (error) {
+        if (isPermissionDeniedError(error)) {
+          return { ok: false, retryable: true };
+        }
+        console.error('syncMyLiveTradePayoutToCloudWallet warning:', walletPath, error);
+        return { ok: false };
+      }
+    };
+
+    const first = await runOnce();
+    if (first.ok || !first.retryable) {
+      return { ok: first.ok, newLiveBalance: first.newLiveBalance };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const second = await runOnce();
+    return { ok: second.ok, newLiveBalance: second.newLiveBalance };
+  });
+}
+
 /* ============================================================================
    CROSS-DEVICE WITHDRAWAL REQUESTS & SUPER ADMIN MANUAL VERIFICATION SYNC
    ============================================================================ */
@@ -1866,6 +2041,35 @@ function isPermissionDeniedError(error: unknown): boolean {
   return false;
 }
 
+function isFirestoreNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (e.code === 'not-found') return true;
+  if (typeof e.message === 'string' && e.message.includes('No document to update')) {
+    return true;
+  }
+  return false;
+}
+
+export async function hasCloudPendingWithdrawal(ownerUid: string): Promise<boolean> {
+  const cleanUid = ownerUid.trim();
+  if (!cleanUid) return false;
+  try {
+    const q = query(
+      collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+      where('ownerUid', '==', cleanUid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.some((docSnap) => docSnap.data()?.status === 'pending');
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return false;
+    }
+    return false;
+  }
+}
+
 export async function createCloudWithdrawalRequest(input: {
   requestId: string;
   accountUid: string;
@@ -1899,6 +2103,10 @@ export async function createCloudWithdrawalRequest(input: {
   const cleanDate = (input.dateStr.trim() || '01.01.2026').slice(0, 16);
   const cleanTime = (input.timeStr.trim() || '00:00:00').slice(0, 16);
   const safeCreatedAtMs = Math.max(0, Math.round(input.createdAtMs || Date.now()));
+
+  if (await hasCloudPendingWithdrawal(user.uid)) {
+    return false;
+  }
 
   const path = `${WITHDRAWAL_REQUESTS_COLLECTION}/${cleanRequestId}`;
   try {
@@ -1989,24 +2197,37 @@ export function subscribeMyCloudWithdrawalRequests(
 export function subscribeSuperAdminWithdrawalRequests(
   onData: (items: CloudWithdrawalRequest[]) => void,
   onError?: (err: unknown) => void,
-  onRulesNotDeployed?: () => void
+  onRulesNotDeployed?: () => void,
+  onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
-  const q = query(collection(db, WITHDRAWAL_REQUESTS_COLLECTION), limit(250));
+  const q = query(collection(db, WITHDRAWAL_REQUESTS_COLLECTION), limit(100));
   return onSnapshot(
     q,
     (snapshot) => {
+      const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
       const list: CloudWithdrawalRequest[] = [];
+      const expiredIds: string[] = [];
       snapshot.forEach((docSnap) => {
-        list.push(
-          mapWithdrawalDoc(
-            docSnap.id,
-            docSnap.data() as Record<string, unknown>,
-            snapshot.metadata.hasPendingWrites
-          )
+        const mapped = mapWithdrawalDoc(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>,
+          snapshot.metadata.hasPendingWrites
         );
+        if (
+          mapped.status !== 'pending' &&
+          mapped.createdAtMs > 0 &&
+          mapped.createdAtMs < cutoffMs
+        ) {
+          expiredIds.push(mapped.requestId);
+        } else {
+          list.push(mapped);
+        }
       });
       list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onData(list);
+      if (expiredIds.length > 0 && onExpiredIds) {
+        onExpiredIds(expiredIds);
+      }
     },
     (error) => {
       if (isPermissionDeniedError(error)) {
@@ -2601,6 +2822,105 @@ export async function createDepositRequestInCloud(input: {
   }
 }
 
+export async function completeAutoVerifiedDepositInCloud(input: {
+  orderId: string;
+  matchedTxId: string;
+  accountUid: string;
+  expectedCreditAmount?: number;
+}): Promise<{ ok: boolean; newLiveBalance?: number; creditAmount?: number }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return { ok: false };
+
+  const cleanOrderId = input.orderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  const cleanTx = input.matchedTxId.trim().slice(0, 128);
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '');
+  if (!cleanOrderId || cleanTx.length < 6 || !cleanAccountUid) {
+    return { ok: false };
+  }
+
+  try {
+    const depositRef = doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanOrderId);
+    const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+    const [depositSnap, walletSnap] = await Promise.all([
+      getDoc(depositRef),
+      getDoc(walletRef),
+    ]);
+
+    if (!depositSnap.exists() || !walletSnap.exists()) {
+      return { ok: false };
+    }
+
+    const depData = depositSnap.data() as Record<string, unknown>;
+    const walData = walletSnap.data() as Record<string, unknown>;
+
+    if (depData.ownerUid !== user.uid || walData.ownerUid !== user.uid) {
+      return { ok: false };
+    }
+
+    // If this exact order and transaction were already credited, treat as idempotent success without re-adding
+    if (
+      depData.status === 'succeeded' &&
+      depData.balanceCredited === true &&
+      depData.matchedTxId === cleanTx
+    ) {
+      return {
+        ok: true,
+        newLiveBalance: Math.max(0, Number(walData.liveBalance ?? 0)),
+        creditAmount: Number(depData.totalCredit ?? depData.amount ?? 0),
+      };
+    }
+
+    if (depData.status !== 'pending' || depData.balanceCredited === true) {
+      return { ok: false };
+    }
+
+    const rawDepositAmt = Number(depData.amount ?? 0);
+    const rawTotalCredit = Number(depData.totalCredit ?? rawDepositAmt);
+    if (!Number.isFinite(rawDepositAmt) || rawDepositAmt < 10) {
+      return { ok: false };
+    }
+    const maxAllowedCredit = Number((rawDepositAmt * 2).toFixed(2));
+    let safeCredit = Math.max(
+      rawDepositAmt,
+      Math.min(maxAllowedCredit, Number.isFinite(rawTotalCredit) ? rawTotalCredit : rawDepositAmt)
+    );
+    if (
+      typeof input.expectedCreditAmount === 'number' &&
+      Number.isFinite(input.expectedCreditAmount) &&
+      input.expectedCreditAmount > 0 &&
+      input.expectedCreditAmount < safeCredit
+    ) {
+      safeCredit = Number(input.expectedCreditAmount.toFixed(2));
+    } else {
+      safeCredit = Number(safeCredit.toFixed(2));
+    }
+
+    const currentLive = Math.max(0, Number(walData.liveBalance ?? 0));
+    const newLiveBalance = Number((currentLive + safeCredit).toFixed(2));
+
+    const batch = writeBatch(db);
+    batch.update(depositRef, {
+      status: 'succeeded',
+      matchedTxId: cleanTx,
+      verifiedAtMs: Date.now(),
+      verificationSource: 'binance_auto',
+      balanceCredited: true,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(walletRef, {
+      liveBalance: newLiveBalance,
+      lastAutoDepositOrderId: cleanOrderId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    return { ok: true, newLiveBalance, creditAmount: safeCredit };
+  } catch (err) {
+    console.error('completeAutoVerifiedDepositInCloud failed:', err);
+    return { ok: false };
+  }
+}
+
 export async function markDepositRequestSucceeded(
   orderId: string,
   matchedTxId: string
@@ -2670,24 +2990,37 @@ export function subscribeMyCloudDepositRequests(
 export function subscribeSuperAdminDepositRequests(
   onData: (items: CloudDepositRequest[]) => void,
   onError?: (err: unknown) => void,
-  onRulesNotDeployed?: () => void
+  onRulesNotDeployed?: () => void,
+  onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
-  const q = query(collection(db, DEPOSIT_REQUESTS_COLLECTION), limit(250));
+  const q = query(collection(db, DEPOSIT_REQUESTS_COLLECTION), limit(100));
   return onSnapshot(
     q,
     (snapshot) => {
+      const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
       const list: CloudDepositRequest[] = [];
+      const expiredIds: string[] = [];
       snapshot.forEach((docSnap) => {
-        list.push(
-          mapDepositDoc(
-            docSnap.id,
-            docSnap.data() as Record<string, unknown>,
-            snapshot.metadata.hasPendingWrites
-          )
+        const mapped = mapDepositDoc(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>,
+          snapshot.metadata.hasPendingWrites
         );
+        if (
+          mapped.status !== 'pending' &&
+          mapped.createdAtMs > 0 &&
+          mapped.createdAtMs < cutoffMs
+        ) {
+          expiredIds.push(mapped.orderId);
+        } else {
+          list.push(mapped);
+        }
       });
       list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onData(list);
+      if (expiredIds.length > 0 && onExpiredIds) {
+        onExpiredIds(expiredIds);
+      }
     },
     (error) => {
       if (isPermissionDeniedError(error)) {
@@ -3111,6 +3444,20 @@ export async function superAdminDeleteWithdrawalRequest(requestId: string): Prom
   if (!cleanId) return false;
   try {
     await deleteDoc(doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanId));
+    return true;
+  } catch (error) {
+    if (isPermissionDeniedError(error)) return false;
+    return false;
+  }
+}
+
+export async function superAdminDeleteDepositRequest(orderId: string): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedSuperAdmin(user)) return false;
+  const cleanId = sanitizeDocId(orderId, '');
+  if (!cleanId) return false;
+  try {
+    await deleteDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanId));
     return true;
   } catch (error) {
     if (isPermissionDeniedError(error)) return false;
@@ -4017,6 +4364,282 @@ export async function submitMyIdentityVerification(input: {
     updatedAtMs: nowMs,
     isServerConfirmed: false,
   };
+}
+
+export const AUTO_VERIFY_DURATION_MS = 60 * 1000; // 1 minute demo auto-verification
+export const AUTO_VERIFY_SYSTEM_UID = 'auto_system';
+export const AUTO_VERIFY_SYSTEM_EMAIL = 'system@auto-verify.local';
+const AUTO_VERIFY_STORAGE_PREFIX = 'qx_auto_kyc_v1:';
+
+export interface LocalAutoVerificationRecord {
+  ownerKey: string;
+  ownerUid: string;
+  accountUid: string;
+  userEmail: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  dob: string;
+  country: string;
+  address: string;
+  documentType: IdentityDocumentType;
+  frontFileName: string;
+  backFileName: string;
+  startedAtMs: number;
+  approveAtMs: number;
+  cloudSyncedPending: boolean;
+  cloudSyncedApproved: boolean;
+}
+
+function makeAutoVerifyStorageKey(ownerKey: string): string {
+  const clean = ownerKey.trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '_').slice(0, 128);
+  return `${AUTO_VERIFY_STORAGE_PREFIX}${clean || 'guest'}`;
+}
+
+export function readLocalAutoVerification(ownerKey: string): LocalAutoVerificationRecord | null {
+  if (typeof window === 'undefined' || !ownerKey.trim()) return null;
+  try {
+    const raw = window.localStorage.getItem(makeAutoVerifyStorageKey(ownerKey));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalAutoVerificationRecord>;
+    if (!parsed || typeof parsed.startedAtMs !== 'number' || typeof parsed.approveAtMs !== 'number') {
+      return null;
+    }
+    const rawDocType = String(parsed.documentType ?? 'national_id') as IdentityDocumentType;
+    const documentType: IdentityDocumentType = VALID_IDENTITY_DOC_TYPES.has(rawDocType)
+      ? rawDocType
+      : 'national_id';
+    return {
+      ownerKey: String(parsed.ownerKey ?? ownerKey),
+      ownerUid: String(parsed.ownerUid ?? ''),
+      accountUid: String(parsed.accountUid ?? ''),
+      userEmail: String(parsed.userEmail ?? ''),
+      fullName: String(parsed.fullName ?? ''),
+      firstName: String(parsed.firstName ?? ''),
+      lastName: String(parsed.lastName ?? ''),
+      dob: String(parsed.dob ?? ''),
+      country: String(parsed.country ?? 'Bangladesh'),
+      address: String(parsed.address ?? ''),
+      documentType,
+      frontFileName: String(parsed.frontFileName ?? ''),
+      backFileName: String(parsed.backFileName ?? ''),
+      startedAtMs: Math.max(0, parsed.startedAtMs),
+      approveAtMs: Math.max(0, parsed.approveAtMs),
+      cloudSyncedPending: Boolean(parsed.cloudSyncedPending),
+      cloudSyncedApproved: Boolean(parsed.cloudSyncedApproved),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalAutoVerification(rec: LocalAutoVerificationRecord): void {
+  if (typeof window === 'undefined' || !rec.ownerKey.trim()) return;
+  try {
+    window.localStorage.setItem(makeAutoVerifyStorageKey(rec.ownerKey), JSON.stringify(rec));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function buildAutoVerificationViewRecord(
+  localRec: LocalAutoVerificationRecord,
+  nowMs: number = Date.now()
+): CloudIdentityVerification {
+  const isComplete = nowMs >= localRec.approveAtMs;
+  const approvedAtMs = isComplete ? localRec.approveAtMs : 0;
+  return {
+    ownerUid: localRec.ownerUid || localRec.ownerKey,
+    accountUid: localRec.accountUid,
+    userEmail: localRec.userEmail,
+    fullName: localRec.fullName,
+    firstName: localRec.firstName,
+    lastName: localRec.lastName,
+    dob: localRec.dob,
+    country: localRec.country,
+    address: localRec.address,
+    documentType: localRec.documentType,
+    frontImageData: '',
+    backImageData: '',
+    frontFileName: localRec.frontFileName,
+    backFileName: localRec.backFileName,
+    verificationStatus: isComplete ? 'approved' : 'pending',
+    rejectionReason: '',
+    rejectedSides: [],
+    attemptNumber: 1,
+    submittedAtMs: localRec.startedAtMs,
+    reviewedAtMs: approvedAtMs,
+    reviewedByUid: isComplete ? AUTO_VERIFY_SYSTEM_UID : '',
+    reviewedByEmail: isComplete ? AUTO_VERIFY_SYSTEM_EMAIL : '',
+    updatedAtMs: isComplete ? approvedAtMs : localRec.startedAtMs,
+    isServerConfirmed: isComplete,
+  };
+}
+
+/**
+ * Starts a guaranteed 1-minute demo automatic identity verification flow.
+ * Always persists locally without heavy base64 images so submissions never fail
+ * (even during Firestore quota exhaustion or offline sessions).
+ * Also performs a lightweight best-effort Firestore sync without storing image blobs.
+ */
+export async function submitMyAutoIdentityVerification(input: {
+  ownerKey: string;
+  accountUid: string;
+  userEmail: string;
+  firstName: string;
+  lastName: string;
+  dob: string;
+  country: string;
+  address: string;
+  documentType: IdentityDocumentType;
+  frontFileName: string;
+  backFileName: string;
+}): Promise<{ local: LocalAutoVerificationRecord; view: CloudIdentityVerification }> {
+  const user = auth.currentUser;
+  const ownerUid = user?.uid || '';
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015');
+  const cleanEmail = (user?.email || input.userEmail || 'user@quotex.local')
+    .trim()
+    .toLowerCase()
+    .slice(0, 160);
+  const cleanFirst = input.firstName.trim().slice(0, 60);
+  const cleanLast = input.lastName.trim().slice(0, 60);
+  const cleanFull = (
+    `${cleanFirst} ${cleanLast}`.trim() ||
+    cleanEmail.split('@')[0] ||
+    'Trader'
+  ).slice(0, 120);
+  const cleanDob = input.dob.trim().slice(0, 16);
+  const cleanCountry = (input.country.trim().length >= 2 ? input.country.trim() : 'Bangladesh').slice(
+    0,
+    64
+  );
+  const cleanAddress = input.address.trim().slice(0, 200);
+  const cleanDocType: IdentityDocumentType = VALID_IDENTITY_DOC_TYPES.has(input.documentType)
+    ? input.documentType
+    : 'national_id';
+  const frontFileName = input.frontFileName.trim().slice(0, 160);
+  const backFileName = cleanDocType === 'passport' ? '' : input.backFileName.trim().slice(0, 160);
+
+  const nowMs = Date.now();
+  const localRec: LocalAutoVerificationRecord = {
+    ownerKey: input.ownerKey,
+    ownerUid,
+    accountUid: cleanAccountUid,
+    userEmail: cleanEmail,
+    fullName: cleanFull,
+    firstName: cleanFirst,
+    lastName: cleanLast,
+    dob: cleanDob,
+    country: cleanCountry,
+    address: cleanAddress,
+    documentType: cleanDocType,
+    frontFileName,
+    backFileName,
+    startedAtMs: nowMs,
+    approveAtMs: nowMs + AUTO_VERIFY_DURATION_MS,
+    cloudSyncedPending: false,
+    cloudSyncedApproved: false,
+  };
+
+  // Persist immediately so reload/tab close never loses the 1-minute timer
+  writeLocalAutoVerification(localRec);
+
+  // Best-effort lightweight Firestore record (metadata only, zero base64 blobs)
+  if (user && user.emailVerified && ownerUid) {
+    try {
+      const verRef = doc(db, IDENTITY_VERIFICATIONS_COLLECTION, ownerUid);
+      const existingSnap = await getDoc(verRef);
+      const payload = {
+        ownerUid,
+        accountUid: cleanAccountUid,
+        userEmail: cleanEmail,
+        fullName: cleanFull,
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        dob: cleanDob,
+        country: cleanCountry,
+        address: cleanAddress,
+        documentType: cleanDocType,
+        frontImageData: '',
+        backImageData: '',
+        frontFileName,
+        backFileName,
+        verificationStatus: 'pending' as IdentityVerificationStatus,
+        rejectionReason: '',
+        rejectedSides: [] as IdentityRejectedSide[],
+        rejectedSidesCount: 0,
+        attemptNumber: existingSnap.exists()
+          ? Math.min(50, Math.max(1, Math.round(Number(existingSnap.data()?.attemptNumber ?? 1))) + 1)
+          : 1,
+        submittedAtMs: nowMs,
+        reviewedAtMs: 0,
+        reviewedByUid: '',
+        reviewedByEmail: '',
+        updatedAt: serverTimestamp(),
+      };
+      if (!existingSnap.exists()) {
+        await setDoc(verRef, payload);
+        localRec.cloudSyncedPending = true;
+        writeLocalAutoVerification(localRec);
+      } else if (String(existingSnap.data()?.verificationStatus ?? '') === 'rejected') {
+        await updateDoc(verRef, payload);
+        localRec.cloudSyncedPending = true;
+        writeLocalAutoVerification(localRec);
+      } else if (String(existingSnap.data()?.verificationStatus ?? '') === 'approved') {
+        localRec.cloudSyncedPending = true;
+        localRec.cloudSyncedApproved = true;
+        localRec.approveAtMs = Math.min(
+          localRec.approveAtMs,
+          Number(existingSnap.data()?.reviewedAtMs ?? nowMs) || nowMs
+        );
+        writeLocalAutoVerification(localRec);
+      }
+    } catch {
+      // Never block or fail user verification when Firestore quota/rules/network are unavailable
+    }
+  }
+
+  return {
+    local: localRec,
+    view: buildAutoVerificationViewRecord(localRec, nowMs),
+  };
+}
+
+/**
+ * Best-effort Firestore approval finalization once the 1-minute demo auto-verification timer elapses.
+ * Never throws so the user's account always transitions smoothly to Verified.
+ */
+export async function finalizeMyAutoVerification(
+  localRec: LocalAutoVerificationRecord
+): Promise<LocalAutoVerificationRecord> {
+  if (Date.now() < localRec.approveAtMs || localRec.cloudSyncedApproved) {
+    return localRec;
+  }
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !localRec.ownerUid || user.uid !== localRec.ownerUid) {
+    return localRec;
+  }
+  try {
+    const verRef = doc(db, IDENTITY_VERIFICATIONS_COLLECTION, localRec.ownerUid);
+    await updateDoc(verRef, {
+      verificationStatus: 'approved',
+      reviewedAtMs: localRec.approveAtMs,
+      reviewedByUid: AUTO_VERIFY_SYSTEM_UID,
+      reviewedByEmail: AUTO_VERIFY_SYSTEM_EMAIL,
+      updatedAt: serverTimestamp(),
+    });
+    const updated: LocalAutoVerificationRecord = {
+      ...localRec,
+      cloudSyncedPending: true,
+      cloudSyncedApproved: true,
+    };
+    writeLocalAutoVerification(updated);
+    return updated;
+  } catch {
+    // Firestore rule/quota/network may defer sync; local verified status remains intact
+    return localRec;
+  }
 }
 
 export async function adminReviewIdentityVerification(input: {
@@ -5048,14 +5671,25 @@ export function subscribeMySupportChat(
   );
 }
 
+const SUPPORT_RETENTION_DAYS = 7;
+const SUPPORT_RETENTION_MS = SUPPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const SUPPORT_CLEANUP_LAST_RUN_KEY = 'qx_support_7d_cleanup_last_ms_v1';
+const SUPPORT_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function getSupportCutoffMs(): number {
+  return Date.now() - SUPPORT_RETENTION_MS;
+}
+
 export function subscribeAllSupportChats(
   onData: (chats: SupportChatRecord[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
+  const cutoffMs = getSupportCutoffMs();
   const q = query(
     collection(db, SUPPORT_CHATS_COLLECTION),
+    where('lastMessageAtMs', '>=', cutoffMs),
     orderBy('lastMessageAtMs', 'desc'),
-    limit(150)
+    limit(35)
   );
   return onSnapshot(
     q,
@@ -5083,10 +5717,12 @@ export function subscribeSupportMessages(
     onData([]);
     return () => {};
   }
+  const cutoffMs = getSupportCutoffMs();
   const q = query(
     collection(db, SUPPORT_CHATS_COLLECTION, safeChatId, SUPPORT_MESSAGES_SUBCOLLECTION),
-    orderBy('createdAtMs', 'asc'),
-    limit(200)
+    where('createdAtMs', '>=', cutoffMs),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
   );
   return onSnapshot(
     q,
@@ -5095,6 +5731,7 @@ export function subscribeSupportMessages(
       snap.forEach((docSnap) => {
         list.push(parseSupportMessageDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
       });
+      list.reverse();
       onData(list);
     },
     (err) => {
@@ -5503,8 +6140,10 @@ export function subscribeMySupportTickets(
   return onSnapshot(
     q,
     (snap) => {
+      const cutoffMs = getSupportCutoffMs();
       const list = snap.docs
         .map((d) => parseSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((t) => t.lastMessageAtMs >= cutoffMs)
         .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
       onData(list);
     },
@@ -5522,7 +6161,13 @@ export function subscribeAllSupportTickets(
     onData([]);
     return () => {};
   }
-  const q = query(collection(db, SUPPORT_TICKETS_COLLECTION), limit(150));
+  const cutoffMs = getSupportCutoffMs();
+  const q = query(
+    collection(db, SUPPORT_TICKETS_COLLECTION),
+    where('lastMessageAtMs', '>=', cutoffMs),
+    orderBy('lastMessageAtMs', 'desc'),
+    limit(35)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -5547,9 +6192,12 @@ export function subscribeSupportTicketMessages(
     onData([]);
     return () => {};
   }
+  const cutoffMs = getSupportCutoffMs();
   const q = query(
     collection(db, SUPPORT_TICKETS_COLLECTION, safeId, SUPPORT_TICKET_MESSAGES_SUBCOLLECTION),
-    limit(120)
+    where('createdAtMs', '>=', cutoffMs),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
   );
   return onSnapshot(
     q,
@@ -5563,6 +6211,62 @@ export function subscribeSupportTicketMessages(
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * Guarded once-per-24h cleanup for Super Admins to delete expired (>7 days)
+ * parent support ticket and support chat documents in small batches.
+ * Fails silently when non-super-admin, offline, or quota-limited.
+ */
+export async function cleanupExpiredSupportRecordsIfDue(
+  target: 'tickets' | 'chats' | 'both' = 'both'
+): Promise<number> {
+  const user = auth.currentUser;
+  if (!user || !isVerifiedSuperAdmin(user)) return 0;
+
+  const storageKey = `${SUPPORT_CLEANUP_LAST_RUN_KEY}_${target}`;
+  const now = Date.now();
+  try {
+    const lastRun = Number(window.localStorage.getItem(storageKey) || '0');
+    if (Number.isFinite(lastRun) && lastRun > 0 && now - lastRun < SUPPORT_CLEANUP_INTERVAL_MS) {
+      return 0;
+    }
+    window.localStorage.setItem(storageKey, String(now));
+  } catch {
+    // Ignore storage error and proceed cautiously
+  }
+
+  const cutoffMs = now - SUPPORT_RETENTION_MS;
+  let deleted = 0;
+
+  const deleteExpiredIn = async (colName: string) => {
+    const q = query(
+      collection(db, colName),
+      where('lastMessageAtMs', '<', cutoffMs),
+      limit(20)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach((docSnap) => {
+      batch.delete(docSnap.ref);
+    });
+    await batch.commit();
+    deleted += snap.size;
+  };
+
+  try {
+    if (target === 'tickets' || target === 'both') {
+      await deleteExpiredIn(SUPPORT_TICKETS_COLLECTION);
+    }
+    if (target === 'chats' || target === 'both') {
+      await deleteExpiredIn(SUPPORT_CHATS_COLLECTION);
+    }
+  } catch {
+    // Fail silently if offline, rules deny, or daily quota exhausted
+  }
+
+  return deleted;
 }
 
 export async function createSupportTicket(params: {

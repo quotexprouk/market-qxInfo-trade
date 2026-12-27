@@ -373,6 +373,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   }, [profile]);
   const [savedToast, setSavedToast] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [firstNameError, setFirstNameError] = useState<string | null>(null);
+  const [lastNameError, setLastNameError] = useState<string | null>(null);
   const [dobError, setDobError] = useState<string | null>(null);
   const [step2Hint, setStep2Hint] = useState<string | null>(null);
   const [docExpanded, setDocExpanded] = useState(true);
@@ -384,12 +386,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const savedToastTimerRef = useRef<number | null>(null);
 
   const isServerApproved = isServerVerifiedIdentity(verificationRecord);
+  const isPersonalFieldsLocked = isServerApproved;
   const isDobLocked = isServerApproved;
   const lockedFirstName = verificationRecord?.firstName?.trim() || profile.firstName;
   const lockedLastName = verificationRecord?.lastName?.trim() || profile.lastName;
   const lockedDob =
     verificationRecord?.dob?.trim() || profile.dob.trim() || draft.dob.trim() || '';
-  const lockedAddress = verificationRecord?.address?.trim() || profile.address;
+  const lockedCountry = verificationRecord?.country?.trim() || profile.country || draft.country;
+  const lockedAddress = profile.address || verificationRecord?.address?.trim() || '';
   const formattedLockedDob = formatDobForDisplay(lockedDob);
   const prevServerApprovedRef = useRef<boolean>(isServerApproved);
   const prevStatusForBadgeRef = useRef<string | null>(
@@ -432,14 +436,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const isIdentitySaved = Boolean(
     profile.firstName.trim() &&
       profile.lastName.trim() &&
-      profile.dob.trim() &&
-      profile.address.trim()
+      profile.dob.trim()
   );
   const isDraftIdentityComplete = Boolean(
     draft.firstName.trim() &&
       draft.lastName.trim() &&
-      draft.dob.trim() &&
-      draft.address.trim()
+      draft.dob.trim()
   );
 
   // One-time My Account onboarding state (never replays once completed for this user)
@@ -605,28 +607,60 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     e.preventDefault();
     if (isSaving) return;
 
+    setFirstNameError(null);
+    setLastNameError(null);
     setDobError(null);
     setStep2Hint(null);
 
+    let nextFirst = lockedFirstName;
+    let nextLast = lockedLastName;
     let nextDob = lockedDob;
-    if (!isDobLocked) {
-      const parsedDob = parseTypedMmDdYyyy(dobDraft);
-      if (!parsedDob.valid) {
-        setDobError(parsedDob.error || 'Please enter a valid date (MM/DD/YYYY).');
-        return;
+    let nextCountry = lockedCountry || 'Bangladesh';
+    const nextAddress = draft.address.trim();
+
+    if (!isPersonalFieldsLocked) {
+      let hasValidationError = false;
+      nextFirst = draft.firstName.trim();
+      nextLast = draft.lastName.trim();
+      nextCountry = draft.country.trim() || profile.country || 'Bangladesh';
+
+      if (!nextFirst) {
+        setFirstNameError('Please enter your first name.');
+        hasValidationError = true;
       }
-      nextDob = parsedDob.isoDate ?? '';
+      if (!nextLast) {
+        setLastNameError('Please enter your last name.');
+        hasValidationError = true;
+      }
+      if (!dobDraft.trim()) {
+        setDobError('Please enter your date of birth (mm/dd/yyyy).');
+        hasValidationError = true;
+      } else {
+        const parsedDob = parseTypedMmDdYyyy(dobDraft);
+        if (!parsedDob.valid || !parsedDob.isoDate) {
+          setDobError(parsedDob.error || 'Please enter a valid date (MM/DD/YYYY).');
+          hasValidationError = true;
+        } else {
+          nextDob = parsedDob.isoDate;
+        }
+      }
+      if (hasValidationError) return;
     }
 
+    const shouldAutoOpenDocUpload =
+      !isServerApproved &&
+      verificationRecord?.verificationStatus !== 'pending' &&
+      verificationRecord?.verificationStatus !== 'approved';
+
     setIsSaving(true);
-    const nextLockedProfile: AccountProfileState = {
+    const nextProfileState: AccountProfileState = {
       ...profile,
       nickname: draft.nickname.trim() || `#${accountId}`,
-      country: profile.country || draft.country,
-      firstName: lockedFirstName,
-      lastName: lockedLastName,
+      country: nextCountry,
+      firstName: nextFirst,
+      lastName: nextLast,
       dob: nextDob,
-      address: lockedAddress,
+      address: nextAddress,
       uploadedDocName: profile.uploadedDocName,
     };
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -634,14 +668,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       saveTimerRef.current = null;
       lastProfileDobRef.current = nextDob;
       setDobDraft(formatDobForDisplay(nextDob));
-      setDraft(nextLockedProfile);
-      onSaveProfile(nextLockedProfile);
+      setDraft(nextProfileState);
+      onSaveProfile(nextProfileState);
       setIsSaving(false);
       setSavedToast(true);
       if (savedToastTimerRef.current) window.clearTimeout(savedToastTimerRef.current);
       savedToastTimerRef.current = window.setTimeout(() => setSavedToast(false), 2600);
       if (tutorialStep === 2) {
-        setTutorialStep(3);
+        setTutorialStep(null);
+      }
+      if (shouldAutoOpenDocUpload) {
+        markOnboardingDoneOnce();
+        setIdentityModalOpen(true);
       }
     }, 320);
   };
@@ -941,38 +979,86 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 />
               </div>
 
-              {/* First Name (no lock icon, keyboard blocked) */}
+              {/* First Name (editable before verification, locked & keyboard blocked after verification) */}
               <div className="relative pt-[6px] md:pt-1.5">
                 <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   First Name
                 </span>
-                <input
-                  type="text"
-                  value={lockedFirstName}
-                  readOnly
-                  inputMode="none"
-                  tabIndex={-1}
-                  aria-readonly="true"
-                  onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
-                />
+                {isPersonalFieldsLocked ? (
+                  <input
+                    type="text"
+                    value={lockedFirstName}
+                    readOnly
+                    disabled
+                    inputMode="none"
+                    tabIndex={-1}
+                    aria-readonly="true"
+                    onFocus={(e) => e.currentTarget.blur()}
+                    className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none opacity-100 [-webkit-text-fill-color:#ffffff]"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={draft.firstName}
+                    onChange={(e) => {
+                      if (firstNameError) setFirstNameError(null);
+                      setDraft((prev) => ({ ...prev, firstName: e.target.value }));
+                    }}
+                    placeholder="Empty"
+                    autoComplete="given-name"
+                    className={`w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-[#7D859B] focus:outline-none ${
+                      firstNameError
+                        ? 'border-[#EC5543] focus:border-[#EC5543]'
+                        : 'border-[#3F465F] md:border-[#464D63] focus:border-[#0095FF]'
+                    }`}
+                  />
+                )}
+                {firstNameError && (
+                  <div className="text-[11.5px] md:text-[10.5px] text-[#EC5543] mt-1 px-0.5">
+                    {firstNameError}
+                  </div>
+                )}
               </div>
 
-              {/* Last Name (no lock icon, keyboard blocked) */}
+              {/* Last Name (editable before verification, locked & keyboard blocked after verification) */}
               <div className="relative pt-[6px] md:pt-1.5">
                 <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Last Name
                 </span>
-                <input
-                  type="text"
-                  value={lockedLastName}
-                  readOnly
-                  inputMode="none"
-                  tabIndex={-1}
-                  aria-readonly="true"
-                  onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
-                />
+                {isPersonalFieldsLocked ? (
+                  <input
+                    type="text"
+                    value={lockedLastName}
+                    readOnly
+                    disabled
+                    inputMode="none"
+                    tabIndex={-1}
+                    aria-readonly="true"
+                    onFocus={(e) => e.currentTarget.blur()}
+                    className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none opacity-100 [-webkit-text-fill-color:#ffffff]"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={draft.lastName}
+                    onChange={(e) => {
+                      if (lastNameError) setLastNameError(null);
+                      setDraft((prev) => ({ ...prev, lastName: e.target.value }));
+                    }}
+                    placeholder="Empty"
+                    autoComplete="family-name"
+                    className={`w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-[#7D859B] focus:outline-none ${
+                      lastNameError
+                        ? 'border-[#EC5543] focus:border-[#EC5543]'
+                        : 'border-[#3F465F] md:border-[#464D63] focus:border-[#0095FF]'
+                    }`}
+                  />
+                )}
+                {lastNameError && (
+                  <div className="text-[11.5px] md:text-[10.5px] text-[#EC5543] mt-1 px-0.5">
+                    {lastNameError}
+                  </div>
+                )}
               </div>
 
               {/* Date of birth (editable typing before verification, locked & displayed after verification) */}
@@ -1005,11 +1091,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                         setDraft((prev) => ({ ...prev, dob: parsed.isoDate || '' }));
                       }
                     }}
-                    placeholder="MM/DD/YYYY"
+                    placeholder="mm/dd/yyyy"
                     inputMode="numeric"
                     maxLength={10}
                     autoComplete="bday"
-                    className={`w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-[#5B637A] tabular-nums focus:outline-none ${
+                    className={`w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-white/95 tabular-nums focus:outline-none ${
                       dobError
                         ? 'border-[#EC5543] focus:border-[#EC5543]'
                         : 'border-[#3F465F] md:border-[#464D63] focus:border-[#0095FF]'
@@ -1035,42 +1121,44 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   type="email"
                   value={accountEmail}
                   readOnly
+                  disabled
                   inputMode="none"
                   tabIndex={-1}
                   aria-readonly="true"
                   onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none opacity-100 [-webkit-text-fill-color:#ffffff]"
                 />
               </div>
 
-              {/* Country (keyboard & click blocked, matching screenshot chevron) */}
+              {/* Country (auto-selected, editable before verification, locked after verification) */}
               <FloatingOverlaySelect
                 label="Country"
-                value={draft.country}
+                value={isPersonalFieldsLocked ? lockedCountry : draft.country || 'Bangladesh'}
                 options={COUNTRY_OPTIONS}
                 placeholder=""
-                readOnly
+                readOnly={isPersonalFieldsLocked}
                 chevronClassName="text-[#7D859B]"
                 labelClassName="left-[12px] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] leading-[12px] md:leading-none text-[#7D859B]"
                 triggerClassName="h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 pr-10 rounded-[4px] md:rounded-[5px] border-[#3F465F] md:border-[#464D63] font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal"
-                onChange={() => {}}
+                onChange={(nextCountry) => {
+                  if (isPersonalFieldsLocked) return;
+                  setDraft((prev) => ({ ...prev, country: nextCountry }));
+                }}
                 maxHeight={260}
               />
 
-              {/* Address (no lock icon, keyboard blocked) */}
+              {/* Address (optional; remains editable even after verification) */}
               <div className="relative pt-[6px] md:pt-1.5">
                 <span className="absolute left-[12px] top-0 px-[5px] md:px-1 bg-[#212634] font-['Roboto',Arial,Helvetica,sans-serif] text-[12px] md:text-[10.5px] text-[#7D859B] leading-[12px] md:leading-none z-10 pointer-events-none">
                   Address
                 </span>
                 <input
                   type="text"
-                  value={lockedAddress}
-                  readOnly
-                  inputMode="none"
-                  tabIndex={-1}
-                  aria-readonly="true"
-                  onFocus={(e) => e.currentTarget.blur()}
-                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white focus:outline-none cursor-default select-none pointer-events-none"
+                  value={draft.address}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, address: e.target.value }))}
+                  placeholder="Empty"
+                  autoComplete="street-address"
+                  className="w-full h-[48px] md:h-[40px] p-[14px] md:px-3 md:py-0 rounded-[4px] md:rounded-[5px] border border-[#3F465F] md:border-[#464D63] bg-transparent font-['Roboto',Arial,Helvetica,sans-serif] text-[15px] leading-[20px] md:text-[13px] font-normal text-white placeholder:text-[#7D859B] focus:outline-none focus:border-[#0095FF]"
                 />
               </div>
 
@@ -1174,7 +1262,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     </span>
                   </div>
                   <p className="text-[12px] text-[#F1DFC0] leading-relaxed">
-                    Your documents have been submitted and are waiting for manual admin review.
+                    Your documents have been submitted and are waiting for verification review.
                     This may take a few minutes.
                   </p>
                   <button

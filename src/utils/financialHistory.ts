@@ -373,7 +373,6 @@ export function mergeFinancialHistory(params: {
         cw.feeRequestedAtMs || 0
       );
       if (existingLocal?.isLocalAdminEdit && cloudEditMs <= (existingLocal.editedAtMs || 0)) continue;
-      if (existingLocal?.canceledByUser && cw.status === 'pending') continue;
       const createdAtMs =
         typeof cw.createdAtMs === 'number' && Number.isFinite(cw.createdAtMs) && cw.createdAtMs > 0
           ? cw.createdAtMs

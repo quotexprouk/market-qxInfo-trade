@@ -16,6 +16,7 @@ interface PaymentsPageProps {
   transactions: FinancialTransactionRecord[];
   onNavigateTab: (tab: WorkspaceSubTab) => void;
   onOpenExchangeCurrency: () => void;
+  cloudPendingWithdrawalIds?: Set<string>;
   onCancelPendingWithdrawal?: (tx: FinancialTransactionRecord) => void;
   onOpenPayFee?: (tx: FinancialTransactionRecord) => void;
 }
@@ -29,6 +30,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   transactions,
   onNavigateTab,
   onOpenExchangeCurrency,
+  cloudPendingWithdrawalIds,
   onCancelPendingWithdrawal,
   onOpenPayFee,
 }) => {
@@ -273,7 +275,9 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                               financial operator. Please wait - the funds should be received within
                               48 hours.
                             </div>
-                            {isPendingWithdrawal && onCancelPendingWithdrawal && (
+                            {isPendingWithdrawal &&
+                              onCancelPendingWithdrawal &&
+                              !cloudPendingWithdrawalIds?.has(tx.id) && (
                               <button
                                 type="button"
                                 onClick={() => onCancelPendingWithdrawal(tx)}
@@ -442,7 +446,11 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                                     </button>
                                   );
                                 }
-                                if (advStatus === 'none' && onCancelPendingWithdrawal) {
+                                if (
+                                  advStatus === 'none' &&
+                                  onCancelPendingWithdrawal &&
+                                  !cloudPendingWithdrawalIds?.has(tx.id)
+                                ) {
                                   return (
                                     <button
                                       type="button"

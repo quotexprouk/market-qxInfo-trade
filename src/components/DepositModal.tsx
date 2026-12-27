@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -26,15 +24,11 @@ import { getCurrencyConfig } from '../data/currencies';
 import { CompletePaymentPage } from './CompletePaymentPage';
 import {
   CloudPaymentPolicy,
-  CryptoWalletRecord,
-  DEFAULT_CRYPTO_WALLETS,
   DEFAULT_PAYMENT_POLICY,
+  completeAutoVerifiedDepositInCloud,
   createDepositRequestInCloud,
-  markDepositRequestSucceeded,
-  subscribeCryptoWallets,
   subscribePaymentPolicy,
 } from '../firebase';
-import { getDepositMethodAvailability } from '../utils/paymentAvailability';
 
 interface DepositModalProps {
   accountCurrency: CurrencyCode;
@@ -45,7 +39,12 @@ interface DepositModalProps {
     lastName?: string;
   };
   onClose: () => void;
-  onDeposit: (amount: number, methodName?: string, orderId?: string) => void;
+  onDeposit: (
+    amount: number,
+    methodName?: string,
+    orderId?: string,
+    authoritativeLiveBalance?: number
+  ) => void;
   onCreatePendingDeposit?: (order: {
     orderId: string;
     amount: number;
@@ -112,23 +111,12 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const [appliedPromo, setAppliedPromo] = useState<DepositPromoCode | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
-  const [cryptoWallets, setCryptoWallets] = useState<CryptoWalletRecord[]>(DEFAULT_CRYPTO_WALLETS);
 
   useEffect(() => {
     const unsub = subscribePaymentPolicy(
       (nextPolicy) => setPaymentPolicy(nextPolicy),
       () => {
         // Fallback smoothly to default policy
-      }
-    );
-    return () => unsub();
-  }, []);
-
-  useEffect(() => {
-    const unsub = subscribeCryptoWallets(
-      (list) => setCryptoWallets(list),
-      () => {
-        // Keep current wallets on transient listener error
       }
     );
     return () => unsub();
@@ -147,6 +135,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const proceedTimerRef = useRef<number | null>(null);
   const creditedOrdersRef = useRef<Set<string>>(new Set());
   const usedTxIdsRef = useRef<Set<string>>(new Set());
+  const pendingCloudOrderPromiseRef = useRef<Record<string, Promise<boolean>>>({});
   const desktopSectionRefs = useRef<Record<DepositCategoryId, HTMLDivElement | null>>({
     popular: null,
     epay: null,
@@ -327,22 +316,14 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     method: DepositPaymentMethod,
     isMobileView: boolean
   ) => {
-    const availability = getDepositMethodAvailability(method, paymentPolicy, cryptoWallets);
-    const isChannelDisabled = !availability.available;
-    const minLabel = isChannelDisabled
-      ? 'Temporarily unavailable'
-      : `Min. ${formatMoney(policyMinDeposit)}`;
+    const minLabel = `Min. ${formatMoney(policyMinDeposit)}`;
 
     return (
       <button
         key={`${isMobileView ? 'm' : 'd'}-${method.id}`}
         type="button"
         onClick={() => handleSelectMethod(method, isMobileView)}
-        className={`w-full transition-all text-left flex items-center justify-between gap-2 cursor-pointer select-none shadow-[0_1px_2px_rgba(0,0,0,0.08)] ${
-          isChannelDisabled
-            ? 'bg-[#EEF1F6] hover:bg-[#E7EBF2] opacity-85'
-            : 'bg-white hover:bg-[#F7F9FC]'
-        } ${
+        className={`w-full transition-all text-left flex items-center justify-between gap-2 cursor-pointer select-none shadow-[0_1px_2px_rgba(0,0,0,0.08)] bg-white hover:bg-[#F7F9FC] ${
           isMobileView
             ? 'h-[clamp(48px,6.8svh,56px)] min-h-[48px] px-3 py-1.5 rounded-[7px]'
             : method.lastUsed
@@ -379,21 +360,13 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               {method.name}
             </span>
 
-            {isChannelDisabled ? (
-              <span
-                className={`mt-[1px] text-[#C2410C] font-semibold leading-[1.15] truncate ${
-                  isMobileView ? 'text-[11px]' : 'text-[9.8px]'
-                }`}
-              >
-                Temporarily unavailable
-              </span>
-            ) : method.lastUsed ? (
+            {method.lastUsed ? (
               <span
                 className={`inline-flex items-center gap-1 rounded-[4px] bg-[#E8ECF2] text-[#4C556A] font-semibold leading-none w-fit ${
                   isMobileView ? 'mt-[3px] px-1.5 py-[2.5px] text-[10px]' : 'mt-1 px-1.5 py-[3px] text-[10px]'
                 }`}
               >
-                <Clock className={isMobileView ? 'w-[10px] h-[10px]' : 'w-[10px] h-[10px]'} />
+                <Clock className="w-[10px] h-[10px]" />
                 <span>Last used</span>
               </span>
             ) : (
@@ -408,7 +381,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           </div>
         </div>
 
-        {method.repeat && !isChannelDisabled ? (
+        {method.repeat ? (
           <span
             className={`keep-light-text shrink-0 rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] text-white font-bold flex items-center justify-center leading-none transition-colors ${
               isMobileView
@@ -484,27 +457,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     if (!selectedMethod) return null;
     const minVal = policyMinDeposit;
     const maxVal = policyMaxDeposit;
-    const methodAvailability = getDepositMethodAvailability(
-      selectedMethod,
-      paymentPolicy,
-      cryptoWallets
-    );
-    const isDepositsBlocked = !methodAvailability.available;
-    const blockMessage =
-      methodAvailability.reason === 'maintenance'
-        ? paymentPolicy.paymentNotice || 'Deposits are temporarily under maintenance. Please wait.'
-        : methodAvailability.reason === 'deposits_paused'
-        ? 'Deposits are currently paused by Payment Policy.'
-        : methodAvailability.reason === 'binance_disabled'
-        ? 'Binance Pay deposits are currently disabled by Payment Policy.'
-        : methodAvailability.reason === 'not_configured'
-        ? `${selectedMethod.name} is temporarily unavailable. Please choose Binance Pay, USDT (BEP-20 / TRC-20 / ERC-20), Bitcoin (BTC), bKash, or Nagad.`
-        : null;
-
     const isBelowMethodMin = parsedAmount < minVal;
     const isAboveMethodMax = parsedAmount > maxVal;
-    const isOrderBlocked =
-      isDepositsBlocked || isBelowMethodMin || isAboveMethodMax || parsedAmount <= 0;
+    const isOrderBlocked = isBelowMethodMin || isAboveMethodMax || parsedAmount <= 0;
     const isPromoEligible = Boolean(appliedPromo && parsedAmount >= appliedPromo.minDeposit);
     const bonusAmount =
       appliedPromo && isPromoEligible
@@ -534,31 +489,50 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
     return (
       <div
-        className={`w-full flex flex-col md:flex-row gap-5 md:gap-6 items-start ${
-          isMobileView ? 'p-4 pb-10' : 'pt-4 pb-4'
+        className={`w-full flex flex-col gap-3.5 items-stretch ${
+          isMobileView ? 'px-3.5 pt-3.5 pb-8' : 'pt-3 pb-2'
         }`}
       >
-        {/* LEFT COLUMN: White Method Summary Card */}
-        <div className="w-full md:w-[228px] shrink-0 bg-white rounded-[8px] p-5 text-[#1F2937] shadow-[0_6px_22px_rgba(0,0,0,0.22)]">
-          <div className="flex items-center gap-3 pb-4 border-b border-dashed border-[#DDE2EC]">
-            <div
-              className={`shrink-0 flex items-center justify-center ${
-                selectedMethod.isWideIcon ? 'w-[38px] h-[26px]' : 'w-[30px] h-[30px]'
-              }`}
-            >
-              <img
-                src={selectedMethod.icon}
-                alt={selectedMethod.name}
-                draggable={false}
-                className="max-w-full max-h-full object-contain"
-              />
+        {/* Single Selected Method Summary Card */}
+        <div className="w-full bg-white rounded-[8px] px-4 py-3.5 text-[#1F2937] shadow-[0_6px_22px_rgba(0,0,0,0.2)]">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-dashed border-[#DDE2EC]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`shrink-0 flex items-center justify-center ${
+                  selectedMethod.isWideIcon ? 'w-[36px] h-[24px]' : 'w-[28px] h-[28px]'
+                }`}
+              >
+                <img
+                  src={selectedMethod.icon}
+                  alt={selectedMethod.name}
+                  draggable={false}
+                  className="max-w-full max-h-full object-contain"
+                />
+              </div>
+              <span className="text-[14.5px] font-semibold text-[#1F2937] leading-tight truncate">
+                {selectedMethod.name}
+              </span>
             </div>
-            <span className="text-[14.5px] font-semibold text-[#1F2937] leading-tight">
-              {selectedMethod.name}
-            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (proceedTimerRef.current !== null) {
+                  window.clearTimeout(proceedTimerRef.current);
+                  proceedTimerRef.current = null;
+                }
+                setIsProceeding(false);
+                setSelectedMethod(null);
+                setShowBonusTerms(false);
+                setDoneMessage(null);
+              }}
+              className="shrink-0 text-[#0088FF] hover:text-[#1A96FF] text-[11.5px] font-extrabold uppercase tracking-[0.03em] cursor-pointer transition-colors"
+            >
+              CHANGE
+            </button>
           </div>
 
-          <div className="py-4 flex flex-col gap-2 text-[12.5px]">
+          <div className="pt-3 flex flex-col gap-1.5 text-[12.5px]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#8E96A9] font-medium">Min amount:</span>
               <span className="font-bold text-[#1F2937] tabular-nums">
@@ -572,31 +546,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               </span>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (proceedTimerRef.current !== null) {
-                window.clearTimeout(proceedTimerRef.current);
-                proceedTimerRef.current = null;
-              }
-              setIsProceeding(false);
-              setSelectedMethod(null);
-              setShowBonusTerms(false);
-              setDoneMessage(null);
-            }}
-            className="inline-flex items-center gap-2 text-[#0088FF] hover:text-[#1A96FF] text-[13px] font-semibold cursor-pointer transition-colors"
-          >
-            <span className="w-[20px] h-[20px] rounded-full bg-[#0088FF] text-white flex items-center justify-center shrink-0">
-              <ChevronLeft className="w-3.5 h-3.5 stroke-[2.6]" />
-            </span>
-            <span>Change method</span>
-          </button>
         </div>
 
-        {/* RIGHT COLUMN: Deposit Form + Bonus Code + Totals */}
-        <div className="w-full flex-1 min-w-0 flex flex-col gap-3.5">
-          {/* Warning Strip 1: Minimum Amount */}
+        {/* Deposit Form + Bonus Code + Totals */}
+        <div className="w-full min-w-0 flex flex-col gap-3.5">
+          {/* Warning Strip: Minimum Amount */}
           <div className="rounded-[6px] bg-[#3C332F] px-3.5 py-2.5 flex items-center gap-2.5 text-[12.5px] text-white font-medium">
             <span className="w-[16px] h-[16px] rounded-full bg-[#F59E0B] text-[#1F2433] flex items-center justify-center shrink-0 font-black text-[11px] leading-none">
               !
@@ -633,13 +587,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 {currencyCfg.symbol}
               </span>
             </div>
-            {(blockMessage || isBelowMethodMin || isAboveMethodMax) && (
+            {(isBelowMethodMin || isAboveMethodMax) && (
               <div className="mt-2 flex items-start gap-1.5 text-[11.5px] font-semibold text-[#FF8C82] leading-snug">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-[1px]" />
                 <span>
-                  {blockMessage
-                    ? blockMessage
-                    : isBelowMethodMin
+                  {isBelowMethodMin
                     ? `Minimum deposit amount is ${formatMoney(minVal)}.`
                     : `Maximum deposit amount is ${formatMoney(maxVal)}.`}
                 </span>
@@ -858,16 +810,6 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             )}
           </div>
 
-          {/* Warning Strip 2: New Address Notice */}
-          <div className="rounded-[6px] bg-[#3C332F] px-3.5 py-2.5 flex items-center gap-2.5 text-[12.5px] text-white font-medium">
-            <span className="w-[16px] h-[16px] rounded-full bg-[#F59E0B] text-[#1F2433] flex items-center justify-center shrink-0 font-black text-[11px] leading-none">
-              !
-            </span>
-            <span className="leading-snug">
-              A new address is generated for each transaction. Do not reuse.
-            </span>
-          </div>
-
           {/* Summary Dotted Lines */}
           <div className="flex flex-col gap-2 pt-1">
             {appliedPromo && isPromoEligible && bonusAmount > 0 && (
@@ -923,7 +865,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 createdAtMs,
               });
 
-              void createDepositRequestInCloud({
+              pendingCloudOrderPromiseRef.current[newOrderId] = createDepositRequestInCloud({
                 orderId: newOrderId,
                 accountUid: depositUserMeta?.accountUid,
                 userEmail: depositUserMeta?.userEmail,
@@ -986,18 +928,42 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           createdAtMs={completedOrder.createdAtMs}
           excludeTxIds={Array.from(usedTxIdsRef.current)}
           userMeta={depositUserMeta}
-          onConfirmDeposit={(matchedTxId) => {
-            if (creditedOrdersRef.current.has(completedOrder.orderId)) return;
-            if (matchedTxId && usedTxIdsRef.current.has(matchedTxId)) return;
-            creditedOrdersRef.current.add(completedOrder.orderId);
-            if (matchedTxId) {
-              usedTxIdsRef.current.add(matchedTxId);
-              void markDepositRequestSucceeded(completedOrder.orderId, matchedTxId);
+          onConfirmDeposit={async (matchedTxId, serverCreditAmount) => {
+            if (creditedOrdersRef.current.has(completedOrder.orderId)) return true;
+            if (!matchedTxId || matchedTxId.trim().length < 6) return false;
+            if (usedTxIdsRef.current.has(matchedTxId)) return false;
+
+            const accountUid = depositUserMeta?.accountUid?.trim();
+            if (!accountUid) return false;
+
+            const pendingCreate = pendingCloudOrderPromiseRef.current[completedOrder.orderId];
+            if (pendingCreate) {
+              await pendingCreate.catch(() => false);
             }
+
+            const result = await completeAutoVerifiedDepositInCloud({
+              orderId: completedOrder.orderId,
+              matchedTxId,
+              accountUid,
+              expectedCreditAmount: serverCreditAmount,
+            });
+            if (!result.ok) {
+              return false;
+            }
+
+            creditedOrdersRef.current.add(completedOrder.orderId);
+            usedTxIdsRef.current.add(matchedTxId);
+            const finalCredit =
+              typeof result.creditAmount === 'number' && result.creditAmount > 0
+                ? result.creditAmount
+                : typeof serverCreditAmount === 'number' && serverCreditAmount > 0
+                ? serverCreditAmount
+                : completedOrder.totalReceive;
             const methodLabel = completedOrder.promoCode
               ? `${selectedMethod.name} (${completedOrder.promoCode} +${formatMoney(completedOrder.bonusAmount)})`
               : selectedMethod.name;
-            onDeposit(completedOrder.totalReceive, methodLabel, completedOrder.orderId);
+            onDeposit(finalCredit, methodLabel, completedOrder.orderId, result.newLiveBalance);
+            return true;
           }}
           onBack={() => setCompletedOrder(null)}
           onCloseAll={() => {
@@ -1020,7 +986,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
          ==================================================================== */}
       <div
         className={`hidden md:flex flex-col w-full ${
-          selectedMethod ? 'max-w-[820px] min-h-[480px] max-h-[calc(100vh-32px)]' : 'max-w-[904px] h-[min(600px,calc(100vh-32px))]'
+          selectedMethod
+            ? showBonusTerms
+              ? 'max-w-[680px] min-h-[420px] max-h-[calc(100vh-32px)]'
+              : 'max-w-[460px] max-h-[calc(100vh-32px)]'
+            : 'max-w-[904px] h-[min(600px,calc(100vh-32px))]'
         } p-[26px] sm:p-[30px] bg-[#2B3040] rounded-[8px] shadow-[0_28px_70px_rgba(0,0,0,0.65)] overflow-hidden modal-pop-120fps select-none relative`}
         onClick={(e) => e.stopPropagation()}
       >
