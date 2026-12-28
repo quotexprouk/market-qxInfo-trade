@@ -1,16 +1,27 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Flag,
+  Globe,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Trophy,
   X,
 } from 'lucide-react';
 import { getCurrencyConfig } from '../data/currencies';
+import {
+  ALL_LEADERBOARD_COUNTRY_OPTIONS,
+  findLeaderboardCountryCode,
+  getLeaderboardFlagIcon,
+} from '../data/countryFlags';
 import { CurrencyCode } from '../types/trading';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface LeaderboardResetOverlayProps {
   open: boolean;
@@ -23,8 +34,13 @@ interface LeaderboardResetOverlayProps {
   netProfit: number;
   position: number;
   lastResetAtMs: number;
+  currentCountry: string;
+  loginCountry: string;
+  isCustomCountry: boolean;
   onClose: () => void;
   onResetLeaderboard: () => Promise<void>;
+  onSaveLeaderboardCountry: (countryName: string) => Promise<void>;
+  onResetLeaderboardCountry: () => Promise<void>;
 }
 
 function formatMoney(value: number, currency: string): string {
@@ -47,12 +63,71 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
   netProfit,
   position,
   lastResetAtMs,
+  currentCountry,
+  loginCountry,
+  isCustomCountry,
   onClose,
   onResetLeaderboard,
+  onSaveLeaderboardCountry,
+  onResetLeaderboardCountry,
 }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [flagSearch, setFlagSearch] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [selectedCountry, setSelectedCountry] = useState(currentCountry || loginCountry || 'Bangladesh');
+  const [savingFlag, setSavingFlag] = useState(false);
+  const [revertingFlag, setRevertingFlag] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setSelectedCountry(currentCountry || loginCountry || 'Bangladesh');
+      setFlagSearch('');
+      setDropdownOpen(false);
+      setConfirmOpen(false);
+    }
+  }, [open, currentCountry, loginCountry]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [dropdownOpen]);
+
+  useBackHandler(dropdownOpen, () => setDropdownOpen(false), 50);
+  useBackHandler(confirmOpen, () => setConfirmOpen(false), 45);
+
+  const currentCode = useMemo(() => findLeaderboardCountryCode(currentCountry), [currentCountry]);
+  const selectedCode = useMemo(() => findLeaderboardCountryCode(selectedCountry), [selectedCountry]);
+
+  const filteredCountries = useMemo(() => {
+    const q = flagSearch.trim().toLowerCase();
+    if (!q) return ALL_LEADERBOARD_COUNTRY_OPTIONS;
+    return ALL_LEADERBOARD_COUNTRY_OPTIONS.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+    );
+  }, [flagSearch]);
+
+  const isSelectionDirty = selectedCode !== currentCode;
 
   const handleConfirmReset = async () => {
     setResetting(true);
@@ -71,6 +146,53 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
       });
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleSaveFlag = async () => {
+    if (!selectedCountry.trim()) return;
+    setSavingFlag(true);
+    setNotice(null);
+    try {
+      await onSaveLeaderboardCountry(selectedCountry);
+      setNotice({
+        ok: true,
+        text: `Leaderboard flag updated live to ${selectedCountry}.`,
+      });
+    } catch (err) {
+      setNotice({
+        ok: false,
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not update leaderboard flag right now. Please try again.',
+      });
+    } finally {
+      setSavingFlag(false);
+    }
+  };
+
+  const handleRevertFlag = async () => {
+    setRevertingFlag(true);
+    setNotice(null);
+    try {
+      await onResetLeaderboardCountry();
+      const fallback = loginCountry || 'Bangladesh';
+      setSelectedCountry(fallback);
+      setNotice({
+        ok: true,
+        text: `Leaderboard flag reverted to your login country (${fallback}).`,
+      });
+    } catch (err) {
+      setNotice({
+        ok: false,
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not revert leaderboard flag right now. Please try again.',
+      });
+    } finally {
+      setRevertingFlag(false);
     }
   };
 
@@ -108,14 +230,14 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                   <ArrowLeft className="w-4 h-4" />
                 </button>
 
-                <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2D1A1C] border border-[#EC5543]/55 flex items-center justify-center shrink-0">
-                  <RotateCcw className="w-5 h-5 text-[#FF887A]" />
+                <div className="w-[40px] h-[40px] rounded-[8px] bg-[#16283E] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5 text-[#5FB8FF]" />
                 </div>
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-[16px] sm:text-[18px] font-extrabold text-white truncate">
-                      Leaderboard Reset
+                      Leaderboard Service
                     </h2>
                     <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-extrabold uppercase inline-flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
@@ -141,7 +263,7 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
 
           {/* Main Body */}
           <div className="flex-1 min-h-0 overflow-y-auto dark-scroll p-4 sm:p-6">
-            <div className="max-w-[980px] mx-auto flex flex-col gap-5">
+            <div className="max-w-[980px] mx-auto flex flex-col gap-5 pb-8">
               {notice && (
                 <div
                   className={`px-4 py-3 rounded-[8px] border text-[12.5px] font-bold flex items-center justify-between gap-3 ${
@@ -150,14 +272,14 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                       : 'bg-[#EC5543]/14 border-[#EC5543]/50 text-[#FF9B92]'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     {notice.ok && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-                    <span>{notice.text}</span>
+                    <span className="break-words">{notice.text}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setNotice(null)}
-                    className="opacity-80 hover:opacity-100 cursor-pointer"
+                    className="opacity-80 hover:opacity-100 cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -208,10 +330,18 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                 </div>
               </div>
 
-              {/* Action Card */}
-              <div className="bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6 flex flex-col gap-5">
+              {/* Section 1: Leaderboard Reset */}
+              <section className="bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6 flex flex-col gap-5">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1.5 max-w-[600px]">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#EC5543]/16 border border-[#EC5543]/40 text-[#FF9B92] text-[10px] font-extrabold uppercase tracking-[0.04em]">
+                        System 1
+                      </span>
+                      <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#8E96B0]">
+                        Leaderboard Reset
+                      </span>
+                    </div>
                     <h3 className="text-[16px] font-extrabold text-white">
                       Reset Personal Leaderboard to $0.00
                     </h3>
@@ -265,7 +395,221 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                     Confirming will clear your personal leaderboard profit/loss and custom ranking immediately, returning your leaderboard balance to $0.00.
                   </div>
                 )}
-              </div>
+              </section>
+
+              {/* Section 2: Leaderboard Flag Change */}
+              <section className="relative bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6 flex flex-col gap-4 overflow-visible">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="space-y-1.5 max-w-[600px]">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#0095FF]/16 border border-[#0095FF]/45 text-[#72C4FF] text-[10px] font-extrabold uppercase tracking-[0.04em]">
+                        System 2
+                      </span>
+                      <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#8E96B0]">
+                        Leaderboard Flag Change
+                      </span>
+                    </div>
+                    <h3 className="text-[16px] font-extrabold text-white flex items-center gap-2">
+                      <Flag className="w-4 h-4 text-[#5FB8FF] shrink-0" />
+                      <span>Change Your Leaderboard Country Flag</span>
+                    </h3>
+                    <p className="text-[12.5px] text-[#9BA5C0] leading-relaxed">
+                      By default your leaderboard shows your login country ({loginCountry || 'Bangladesh'}). Click or search below to pick any country flag with instant live sync.
+                    </p>
+                  </div>
+
+                  {/* Active Flag Preview */}
+                  <div className="shrink-0 bg-[#171B28] border border-[#2D354C] rounded-[10px] px-3.5 py-2.5 flex items-center gap-3 min-w-[210px]">
+                    <img
+                      src={getLeaderboardFlagIcon(currentCountry)}
+                      alt={currentCountry}
+                      className="w-8 h-8 rounded-full object-cover border border-[#3E4865] shrink-0 bg-[#252C40]"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
+                        {isCustomCountry ? 'Custom Flag Active' : 'Login Country (Default)'}
+                      </div>
+                      <div className="text-[13px] font-extrabold text-white truncate">
+                        {currentCountry || loginCountry || 'Bangladesh'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Search Bar with On-Demand Flag Dropdown + Action Buttons */}
+                <div className="flex flex-col md:flex-row md:items-center gap-3 pt-1">
+                  <div ref={searchBoxRef} className="relative flex-1 min-w-0">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#7D86A3] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                      <input
+                        type="text"
+                        value={flagSearch}
+                        onFocus={() => setDropdownOpen(true)}
+                        onClick={() => setDropdownOpen(true)}
+                        onChange={(e) => {
+                          setFlagSearch(e.target.value);
+                          setDropdownOpen(true);
+                        }}
+                        placeholder="Search or click to choose a country flag..."
+                        aria-expanded={dropdownOpen}
+                        aria-label="Search country flag"
+                        className="w-full h-[44px] pl-10 pr-16 rounded-[9px] bg-[#161A26] border border-[#323A52] focus:border-[#0095FF] focus:outline-none text-[13px] font-medium text-white placeholder:text-[#6E7793] select-text transition-colors"
+                      />
+                      {flagSearch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFlagSearch('');
+                            setDropdownOpen(true);
+                          }}
+                          aria-label="Clear search"
+                          className="absolute right-8 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full hover:bg-[#2B3348] text-[#8E96B0] hover:text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDropdownOpen((prev) => !prev)}
+                        aria-label={dropdownOpen ? 'Close country list' : 'Open country list'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full hover:bg-[#2B3348] text-[#8E96B0] hover:text-white flex items-center justify-center cursor-pointer transition-transform"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-150 ${
+                            dropdownOpen ? 'rotate-180 text-[#5FB8FF]' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* On-demand Dropdown inside Search Bar */}
+                    <AnimatePresence>
+                      {dropdownOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.14, ease: 'easeOut' }}
+                          className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-[10px] bg-[#161A26] border border-[#34405C] shadow-[0_18px_46px_rgba(0,0,0,0.65)] overflow-hidden"
+                        >
+                          <div className="px-3 py-2 border-b border-[#252D42] flex items-center justify-between text-[11px] font-semibold text-[#8E96B0]">
+                            <span>
+                              {flagSearch.trim()
+                                ? `Matches for "${flagSearch.trim()}"`
+                                : 'All Countries'}
+                            </span>
+                            <span className="font-mono-num">
+                              {filteredCountries.length} found
+                            </span>
+                          </div>
+                          <div className="max-h-[260px] overflow-y-auto dark-scroll p-1.5 flex flex-col gap-1">
+                            {filteredCountries.length === 0 ? (
+                              <div className="py-7 text-center text-[12.5px] text-[#7D86A3] font-medium">
+                                No countries matched &ldquo;{flagSearch}&rdquo;.
+                              </div>
+                            ) : (
+                              filteredCountries.map((country) => {
+                                const isSelected = country.code.toUpperCase() === selectedCode;
+                                const isLiveActive = country.code.toUpperCase() === currentCode;
+                                return (
+                                  <button
+                                    key={country.code}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedCountry(country.name);
+                                      setFlagSearch(country.name);
+                                      setDropdownOpen(false);
+                                    }}
+                                    className={`w-full px-3 py-2 rounded-[7px] flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors ${
+                                      isSelected
+                                        ? 'bg-[#0FAF59]/18 text-white'
+                                        : 'hover:bg-[#232A3E] text-[#D7DDEC]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <img
+                                        src={country.icon}
+                                        alt={country.name}
+                                        loading="lazy"
+                                        className="w-6 h-6 rounded-full object-cover border border-[#3E4865] shrink-0 bg-[#283044]"
+                                      />
+                                      <span className="text-[12.5px] font-bold truncate">
+                                        {country.name}
+                                      </span>
+                                      <span className="text-[10.5px] font-mono-num text-[#7E87A3] shrink-0">
+                                        {country.code}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {isLiveActive && (
+                                        <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#6FF5AA] text-[9.5px] font-extrabold uppercase">
+                                          Live
+                                        </span>
+                                      )}
+                                      {isSelected && (
+                                        <Check className="w-4 h-4 text-[#2CE07F] stroke-[2.8]" />
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isCustomCountry && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevertFlag()}
+                        disabled={revertingFlag || savingFlag}
+                        className="h-[44px] px-3.5 rounded-[9px] bg-[#282E42] hover:bg-[#333B54] border border-[#3B445E] text-[#DCE1EE] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                      >
+                        {revertingFlag ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Globe className="w-3.5 h-3.5 text-[#72C4FF]" />
+                        )}
+                        <span>Use Login Country</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveFlag()}
+                      disabled={savingFlag || revertingFlag || !isSelectionDirty}
+                      className="h-[44px] px-5 rounded-[9px] bg-[#0FAF59] hover:bg-[#14C466] disabled:bg-[#2B3447] disabled:text-[#7E87A3] text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed shadow-[0_6px_18px_rgba(15,175,89,0.28)] disabled:shadow-none transition-all"
+                    >
+                      {savingFlag ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Check className="w-4 h-4 stroke-[2.8]" />
+                      )}
+                      <span>{savingFlag ? 'Saving...' : 'Save Flag'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Selected Flag Summary Strip (shown cleanly without clutter) */}
+                {isSelectionDirty && (
+                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#8E96B0]">
+                    <span>Ready to save:</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#161A26] border border-[#0FAF59]/45 text-white font-bold">
+                      <img
+                        src={getLeaderboardFlagIcon(selectedCountry)}
+                        alt={selectedCountry}
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
+                      <span>{selectedCountry}</span>
+                      <span className="text-[#7D86A3] font-mono-num">{selectedCode}</span>
+                    </span>
+                    <span className="text-[#FFC470] font-semibold">Click Save Flag to sync live</span>
+                  </div>
+                )}
+              </section>
             </div>
           </div>
         </motion.div>
@@ -273,3 +617,4 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
     </AnimatePresence>
   );
 };
+

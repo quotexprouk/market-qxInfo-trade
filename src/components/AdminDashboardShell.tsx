@@ -320,11 +320,11 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
       <div className="fixed inset-0 bg-[#0A0D14] text-white flex items-center justify-center p-5 select-none">
         {AmbientBackdrop}
         <div className="relative z-10 flex flex-col items-center gap-4 text-center">
-          <div className="relative w-16 h-16 rounded-[18px] bg-[#101624] border border-white/10 flex items-center justify-center shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
+          <div className="relative w-16 h-16 rounded-[18px] bg-[#1B2139] border border-white/15 flex items-center justify-center shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
             <img
-              src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
+              src="/assets/aistudio/b9bf24571fd8591e915eabdc61aa80af_e303bfc6.jpg"
               alt="QX Admin"
-              className="w-8 h-8 object-contain"
+              className="w-full h-full object-cover rounded-[17px]"
             />
             <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#0A0D14] border border-[#0FAF59]/60 flex items-center justify-center">
               <RefreshCw className="w-3 h-3 text-[#49EA8F] animate-spin" />
@@ -356,11 +356,11 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
           <div className="p-6 sm:p-8 flex flex-col items-center text-center">
             {/* Emblem */}
             <div className="relative mb-5">
-              <div className="w-[72px] h-[72px] rounded-[20px] bg-gradient-to-br from-[#162238] via-[#101829] to-[#1A1530] border border-white/12 flex items-center justify-center shadow-[0_14px_40px_rgba(0,0,0,0.55),0_0_32px_rgba(0,149,255,0.18)]">
+              <div className="w-[72px] h-[72px] rounded-[20px] bg-[#1B2139] border border-white/18 flex items-center justify-center shadow-[0_14px_40px_rgba(0,0,0,0.55),0_0_32px_rgba(0,149,255,0.22)] overflow-hidden">
                 <img
-                  src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
+                  src="/assets/aistudio/b9bf24571fd8591e915eabdc61aa80af_e303bfc6.jpg"
                   alt="QX Admin"
-                  className="w-9 h-9 object-contain"
+                  className="w-full h-full object-cover"
                 />
               </div>
               <div className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#0A0D14] border border-[#0FAF59]/70 flex items-center justify-center shadow-[0_0_16px_rgba(15,175,89,0.45)]">
@@ -490,11 +490,11 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
         <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-2.5">
           {/* Brand + Role */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-[11px] bg-gradient-to-br from-[#0FAF59]/22 via-[#0095FF]/18 to-[#7C3AED]/22 border border-white/12 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-[11px] bg-[#1B2139] border border-white/18 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
               <img
-                src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
+                src="/assets/aistudio/b9bf24571fd8591e915eabdc61aa80af_e303bfc6.jpg"
                 alt="QX Admin"
-                className="w-5 h-5 object-contain"
+                className="w-full h-full object-cover"
               />
             </div>
             <div className="min-w-0">

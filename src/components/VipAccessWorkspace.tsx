@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useBackHandler } from '../utils/backNavigation';
 import {
   Activity,
   AlertCircle,
@@ -1869,6 +1870,29 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     'all'
   );
   const [controlModal, setControlModal] = useState<ActiveControlModal>(null);
+
+  // Unified single-step hardware/browser Back button support inside the Admin Panel
+  useBackHandler(expandedSection !== null, () => setExpandedSection(null), 15);
+  useBackHandler(usersPageOpen, () => setUsersPageOpen(false), 20);
+  useBackHandler(depositServiceOpen, () => setDepositServiceOpen(false), 20);
+  useBackHandler(withdrawalServiceOpen, () => setWithdrawalServiceOpen(false), 20);
+  useBackHandler(withdrawalFeeOpen, () => setWithdrawalFeeOpen(false), 20);
+  useBackHandler(docVerificationTab !== null, () => setDocVerificationTab(null), 20);
+  useBackHandler(serviceAccessVaultOpen, () => setServiceAccessVaultOpen(false), 20);
+  useBackHandler(adminPermPageOpen, () => setAdminPermPageOpen(false), 20);
+  useBackHandler(notifPageOpen, () => setNotifPageOpen(false), 20);
+  useBackHandler(giveVipPageView !== null, () => setGiveVipPageView(null), 20);
+  useBackHandler(advanceChartsAdminOpen, () => setAdvanceChartsAdminOpen(false), 20);
+  useBackHandler(chartsSettingOpen, () => setChartsSettingOpen(false), 20);
+  useBackHandler(pairManageOpen, () => setPairManageOpen(false), 20);
+  useBackHandler(indicatorSettingOpen, () => setIndicatorSettingOpen(false), 20);
+  useBackHandler(paymentPolicyOpen, () => setPaymentPolicyOpen(false), 20);
+  useBackHandler(memberSupportOpen, () => setMemberSupportOpen(false), 20);
+  useBackHandler(chartsAccessModalView !== null, () => setChartsAccessModalView(null), 30);
+  useBackHandler(usersSubTab !== null, () => setUsersSubTab(null), 30);
+  useBackHandler(panelSearchOpen, () => setPanelSearchOpen(false), 35);
+  useBackHandler(managingChartUser !== null, () => setManagingChartUser(null), 40);
+  useBackHandler(controlModal !== null, () => setControlModal(null), 40);
 
   useEffect(() => {
     if (!panelSearchOpen) return;

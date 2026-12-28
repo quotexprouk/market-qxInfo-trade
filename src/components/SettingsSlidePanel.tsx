@@ -19,6 +19,7 @@ import {
 } from '../context/SettingsContext';
 import { LanguageCode, ThemeMode } from '../types/trading';
 import { GlossyNeonIcon } from './GlossyNeonIcon';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface SettingsSlidePanelProps {
   onClose: () => void;
@@ -61,6 +62,8 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
   const [view, setView] = useState<'menu' | 'quotex'>('menu');
   const hasSubmenu = canAccessSetBalance || showVipAccess;
   const activeView = hasSubmenu ? view : 'quotex';
+
+  useBackHandler(hasSubmenu && view === 'quotex', () => setView('menu'), 25);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -148,6 +151,86 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
   const needsDarkCheck = (hex: string) =>
     hex.toUpperCase() === '#FFFFFF' || hex.toUpperCase() === '#7BFFF7';
 
+  const portfolioCredit = (
+    <div className="shrink-0 pt-1.5 pb-[max(4px,env(safe-area-inset-bottom,0px))] flex items-center justify-center">
+      <a
+        href="https://tinyurl.com/portfolio-webfx"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Visit CEO_RIFAT_LLC portfolio"
+        className={`group ceo-portal-badge inline-flex items-center gap-1.5 px-2.5 py-[5px] rounded-full border transition-all duration-200 cursor-pointer active:scale-[0.97] ${
+          isLight
+            ? 'bg-[#F1FBF5] hover:bg-[#E1F6EA] border-[#33C87D]/55 hover:border-[#1E9B5B]'
+            : 'bg-[#141926]/92 hover:bg-[#192233] border-[#33C87D]/40 hover:border-[#33C87D]/85'
+        }`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="w-[15px] h-[15px] shrink-0 ceo-check-wrap"
+          aria-hidden="true"
+        >
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+            fill="none"
+            stroke="#33C87D"
+            strokeWidth="2.3"
+            className="ceo-check-ring"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="10.2"
+            fill="#33C87D"
+            className="ceo-check-fill"
+          />
+          <path
+            d="M7.5 12.2L10.6 15.3L16.7 8.9"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="ceo-check-mark"
+          />
+        </svg>
+        <span
+          className={`text-[10.5px] font-extrabold tracking-[0.06em] underline decoration-[#33C87D]/60 underline-offset-[2px] ${
+            isLight ? 'ceo-brand-text-live-light' : 'ceo-brand-text-live'
+          }`}
+        >
+          CEO_RIFAT_LLC
+        </span>
+        {/* Unique animated portal-launch redirect emblem */}
+        <span
+          className={`w-[16px] h-[16px] rounded-[5px] rotate-45 flex items-center justify-center shrink-0 border transition-colors ${
+            isLight
+              ? 'bg-[#33C87D]/18 border-[#24A966]/65 text-[#18864E]'
+              : 'bg-[#33C87D]/16 border-[#33C87D]/60 text-[#57E89E]'
+          }`}
+          aria-hidden="true"
+        >
+          <span className="-rotate-45 flex items-center justify-center">
+            <svg
+              viewBox="0 0 16 16"
+              className="w-[11px] h-[11px] ceo-launch-arrow"
+              fill="none"
+            >
+              <path
+                d="M4.2 11.8L11.8 4.2M11.8 4.2H6.4M11.8 4.2V9.6"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+        </span>
+      </a>
+    </div>
+  );
+
   if (activeView === 'menu') {
     return (
       <div className="slide-panel-120fps fixed md:static inset-0 md:inset-auto w-full md:w-[282px] h-full bg-[#1C1F2D] md:border-r md:border-[#2C3144] flex flex-col shrink-0 z-40 md:z-30 shadow-2xl select-none">
@@ -165,7 +248,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
         </div>
 
         {/* Submenu Buttons */}
-        <div className="flex-1 overflow-y-auto dark-scroll px-4 pb-6 pt-2 flex flex-col gap-3">
+        <div className="flex-1 overflow-y-auto dark-scroll px-4 pb-2 pt-2 flex flex-col gap-3">
           {/* Top Button: Settings (exact blue gear + Settings text inside matching box border) */}
           <button
             type="button"
@@ -266,25 +349,25 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
 
-          {/* 3. LEADERBOARD RESET (right below Withdrawal Service) */}
+          {/* 3. LEADERBOARD SERVICE (right below Withdrawal Service) */}
           {canAccessSetBalance && (
             <button
               type="button"
               onClick={() => onOpenLeaderboardReset?.()}
-              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <GlossyNeonIcon variant="leaderboardReset" size={40} />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                    LEADERBOARD RESET
+                    LEADERBOARD SERVICE
                   </div>
                   <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
-                    Reset personal P&amp;L to $0.00
+                    Reset P&amp;L &bull; Change country flag
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF887A] transition-all shrink-0" />
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#5FB8FF] transition-all shrink-0" />
             </button>
           )}
 
@@ -346,6 +429,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
         </div>
+        {portfolioCredit}
       </div>
     );
   }
@@ -378,7 +462,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto dark-scroll px-4 pb-6 space-y-5">
+      <div className="flex-1 overflow-y-auto dark-scroll px-4 pb-2 space-y-5">
         {/* Language & Timezone Selectors */}
         <div className="space-y-3.5 pt-1">
           {/* Language */}
@@ -751,6 +835,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
           </div>
         </div>
       </div>
+      {portfolioCredit}
     </div>
   );
 };

@@ -1191,18 +1191,130 @@ async function startServer() {
     });
   });
 
+  const ADMIN_KEYS = new Set(['qxinfo_admin', 'admin_panel']);
+  const isAdminHtmlRequest = (req: Request): boolean => {
+    const pathSegs = req.path
+      .split('/')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (pathSegs.some((seg) => ADMIN_KEYS.has(seg))) return true;
+    const query = req.query || {};
+    for (const key of ADMIN_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(query, key)) return true;
+    }
+    for (const paramName of ['panel', 'admin', 'key', 'code', 'route']) {
+      const val = query[paramName];
+      if (typeof val === 'string' && ADMIN_KEYS.has(val.trim().toLowerCase().replace(/^\/+|\/+$/g, ''))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const injectAdminBrandingHtml = (html: string): string =>
+    html
+      .replace(
+        /<title>[\s\S]*?<\/title>/i,
+        '<title>QX Admin Panel — Control Center</title>'
+      )
+      .replace(
+        /(<meta\s+name="description"\s+content=")[^"]*(")/i,
+        '$1Standalone live control center for QUOTEX PRO.$2'
+      )
+      .replace(
+        /(<meta\s+name="theme-color"\s+content=")[^"]*(")/i,
+        '$1#1B2139$2'
+      )
+      .replace(
+        /(<meta\s+name="apple-mobile-web-app-title"\s+content=")[^"]*(")/i,
+        '$1QX Admin$2'
+      )
+      .replace(
+        /(<link\s+rel="manifest"\s+href=")[^"]*(")/i,
+        '$1/admin-manifest.json?v=4$2'
+      )
+      .replace(
+        /(<link\s+rel="icon"\s+type="image\/png"\s+sizes="32x32"\s+href=")[^"]*(")/i,
+        '$1/admin-favicon-32x32.png?v=4$2'
+      )
+      .replace(
+        /(<link\s+rel="icon"\s+type="image\/png"\s+sizes="64x64"\s+href=")[^"]*(")/i,
+        '$1/admin-favicon-64x64.png?v=4$2'
+      )
+      .replace(
+        /(<link\s+rel="shortcut icon"\s+href=")[^"]*(")/i,
+        '$1/admin-favicon-32x32.png?v=4$2'
+      )
+      .replace(
+        /(<link\s+rel="apple-touch-icon"\s+sizes="180x180"\s+href=")[^"]*(")/i,
+        '$1/admin-apple-touch-icon.png?v=4$2'
+      )
+      .replace(
+        /(<link\s+rel="apple-touch-icon-precomposed"\s+sizes="180x180"\s+href=")[^"]*(")/i,
+        '$1/admin-apple-touch-icon.png?v=4$2'
+      )
+      .replace(
+        /(<meta\s+property="og:title"\s+content=")[^"]*(")/i,
+        '$1QX Admin Panel — Control Center$2'
+      )
+      .replace(
+        /(<meta\s+property="og:description"\s+content=")[^"]*(")/i,
+        '$1Standalone live control center for QUOTEX PRO.$2'
+      )
+      .replace(
+        /(<meta\s+property="og:image"\s+content=")[^"]*(")/i,
+        '$1/admin-pwa-512x512.png?v=4$2'
+      )
+      .replace(
+        /(<meta\s+name="twitter:image"\s+content=")[^"]*(")/i,
+        '$1/admin-pwa-512x512.png?v=4$2'
+      );
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.use(async (req: Request, res: Response, next) => {
+      if (
+        req.method === 'GET' &&
+        !req.path.startsWith('/api/') &&
+        (req.headers.accept || '').includes('text/html') &&
+        isAdminHtmlRequest(req)
+      ) {
+        try {
+          const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, injectAdminBrandingHtml(rawHtml));
+          res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(transformed);
+          return;
+        } catch (err) {
+          next(err);
+          return;
+        }
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const indexPath = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req: Request, res: Response) => {
+      if (isAdminHtmlRequest(req)) {
+        try {
+          const rawHtml = fs.readFileSync(indexPath, 'utf8');
+          res
+            .status(200)
+            .setHeader('Content-Type', 'text/html; charset=utf-8')
+            .setHeader('Cache-Control', 'no-cache')
+            .end(injectAdminBrandingHtml(rawHtml));
+          return;
+        } catch {
+          // Fall through to sendFile
+        }
+      }
+      res.sendFile(indexPath);
     });
   }
 

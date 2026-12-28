@@ -7,23 +7,23 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "theme_color": "#0A0D14",
-  "background_color": "#0A0D14",
+  "theme_color": "#1B2139",
+  "background_color": "#1B2139",
   "icons": [
     {
-      "src": "/pwa-192x192.png?v=2",
+      "src": "/admin-pwa-192x192.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-512x512.png?v=2",
+      "src": "/admin-pwa-512x512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-maskable-512x512.png?v=2",
+      "src": "/admin-pwa-maskable-512x512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

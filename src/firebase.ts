@@ -43,14 +43,10 @@ import {
 const app = initializeApp(firebaseConfig);
 let firestoreInstance: Firestore;
 try {
-  const firestoreSettings = {
-    experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: {
-      timeoutSeconds: 15,
-    },
-    useFetchStreams: false,
+  const firestoreSettings: FirestoreSettings = {
+    experimentalAutoDetectLongPolling: true,
     ignoreUndefinedProperties: true,
-  } as FirestoreSettings;
+  };
   firestoreInstance = initializeFirestore(
     app,
     firestoreSettings,

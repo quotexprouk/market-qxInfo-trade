@@ -22,6 +22,7 @@ import {
   getMatchedAdminKey,
   type AdminAccessKey,
 } from './utils/adminRoute';
+import { installBackNavigationGuard, useBackHandler } from './utils/backNavigation';
 import { AdminDashboardShell } from './components/AdminDashboardShell';
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
@@ -1296,8 +1297,88 @@ function AppWorkspace() {
   }, []);
 
   useEffect(() => {
+    installBackNavigationGuard();
+  }, []);
+
+  useEffect(() => {
     applyAdminDocumentBranding(isAdminAppMode, adminRouteKey);
   }, [isAdminAppMode, adminRouteKey]);
+
+  // Unified single-step hardware/browser Back button support across Website & Admin Panel
+  const sidebarHistoryRef = useRef<SidebarSection[]>([]);
+  const prevSidebarSectionRef = useRef<SidebarSection>(activeSidebarSection);
+  const poppingSidebarRef = useRef(false);
+
+  useEffect(() => {
+    const prev = prevSidebarSectionRef.current;
+    if (prev !== activeSidebarSection) {
+      if (poppingSidebarRef.current) {
+        poppingSidebarRef.current = false;
+      } else {
+        // Keep history bounded to last 15 steps; reset on returning to root 'trade'
+        if (activeSidebarSection === 'trade') {
+          sidebarHistoryRef.current = [];
+        } else {
+          sidebarHistoryRef.current = [...sidebarHistoryRef.current.slice(-14), prev];
+        }
+      }
+      prevSidebarSectionRef.current = activeSidebarSection;
+    }
+  }, [activeSidebarSection]);
+
+  useBackHandler(
+    !isAdminAppMode && activeSidebarSection !== 'trade',
+    () => {
+      const prevSection = sidebarHistoryRef.current.pop() ?? 'trade';
+      poppingSidebarRef.current = true;
+      setActiveSidebarSection(prevSection);
+    },
+    0
+  );
+  useBackHandler(
+    isAdminAppMode && adminSubView !== 'dashboard',
+    () => setAdminSubView('dashboard'),
+    10
+  );
+  useBackHandler(menuDrawerOpen, () => setMenuDrawerOpen(false), 20);
+  useBackHandler(helpDrawerOpen, () => setHelpDrawerOpen(false), 20);
+  useBackHandler(settingsDrawerOpen, () => setSettingsDrawerOpen(false), 20);
+  useBackHandler(mobileOrdersOpen, () => setMobileOrdersOpen(false), 20);
+  useBackHandler(
+    setBalanceOverlayOpen,
+    () => setSetBalanceOverlayOpen(false),
+    30
+  );
+  useBackHandler(
+    selfServiceModal !== null,
+    () => setSelfServiceModal(null),
+    30
+  );
+  useBackHandler(
+    leaderboardResetOpen,
+    () => setLeaderboardResetOpen(false),
+    30
+  );
+  useBackHandler(
+    feedbackChatMode !== null,
+    () => setFeedbackChatMode(null),
+    30
+  );
+  useBackHandler(
+    vipAccessGateOpen,
+    () => setVipAccessGateOpen(false),
+    40
+  );
+  useBackHandler(
+    vipIndicatorsGateOpen,
+    () => setVipIndicatorsGateOpen(false),
+    40
+  );
+  useBackHandler(
+    vipGateTarget !== null,
+    () => setVipGateTarget(null),
+    40
+  );
 
   useEffect(() => {
     try {
@@ -2878,6 +2959,31 @@ function AppWorkspace() {
       return false;
     }
   });
+  const [manualLeaderboardCountryMap, setManualLeaderboardCountryMap] = useState<
+    Record<string, string>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('qx_lb_manual_country_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, string>;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return {};
+  });
+  const loginCountry = (accountProfile.country || 'Bangladesh').trim().slice(0, 40) || 'Bangladesh';
+  const manualLeaderboardCountry = useMemo(() => {
+    const byAuth = authUid ? manualLeaderboardCountryMap[authUid] : '';
+    if (byAuth && byAuth.trim().length >= 2) return byAuth.trim().slice(0, 40);
+    const byAccount = activeAccountId ? manualLeaderboardCountryMap[activeAccountId] : '';
+    if (byAccount && byAccount.trim().length >= 2) return byAccount.trim().slice(0, 40);
+    return '';
+  }, [manualLeaderboardCountryMap, authUid, activeAccountId]);
+  const effectiveLeaderboardCountry = manualLeaderboardCountry || loginCountry;
   const lastAutoSyncedLbKeyRef = useRef<string>('');
 
   const {
@@ -4007,6 +4113,8 @@ function AppWorkspace() {
   // gated by VIP Access for Sub-Admins. Heavy base64 KYC docs stay gated by VIP Access.
   useEffect(() => {
     if (!isCloudAdmin || !authUid || !authEmailVerified) {
+      setCloudWallets([]);
+      setCloudProfiles([]);
       return;
     }
     if (!isSuperAdmin && !isVipAccessActive) return;
@@ -4036,8 +4144,11 @@ function AppWorkspace() {
                 (p.advancedChartsDurationLabel ?? '') === (n.advancedChartsDurationLabel ?? '') &&
                 (p.lastAdminAdvancedChartsUpdatedAtMs ?? 0) ===
                   (n.lastAdminAdvancedChartsUpdatedAtMs ?? 0) &&
+                (p.adminReminderJson ?? '') === (n.adminReminderJson ?? '') &&
                 (p.lastAdminMessageAtMs ?? 0) === (n.lastAdminMessageAtMs ?? 0) &&
+                (p.adminLockJson ?? '') === (n.adminLockJson ?? '') &&
                 (p.lastAdminLockUpdatedAtMs ?? 0) === (n.lastAdminLockUpdatedAtMs ?? 0) &&
+                (p.adminClosedReason ?? '') === (n.adminClosedReason ?? '') &&
                 (p.lastAdminCloseUpdatedAtMs ?? 0) === (n.lastAdminCloseUpdatedAtMs ?? 0) &&
                 Boolean(p.adminIsClosed) === Boolean(n.adminIsClosed)
               );
@@ -4063,7 +4174,15 @@ function AppWorkspace() {
                 p.email === n.email &&
                 p.nickname === n.nickname &&
                 p.country === n.country &&
-                p.currency === n.currency
+                p.currency === n.currency &&
+                (p.firstName ?? '') === (n.firstName ?? '') &&
+                (p.lastName ?? '') === (n.lastName ?? '') &&
+                (p.dob ?? '') === (n.dob ?? '') &&
+                (p.address ?? '') === (n.address ?? '') &&
+                Boolean(p.personalInfoLocked) === Boolean(n.personalInfoLocked) &&
+                Boolean(p.myAccountOnboardingCompleted) ===
+                  Boolean(n.myAccountOnboardingCompleted) &&
+                Boolean(p.hasCompletedTradingTutorial) === Boolean(n.hasCompletedTradingTutorial)
               );
             })
           ) {
@@ -4081,7 +4200,7 @@ function AppWorkspace() {
   }, [isCloudAdmin, isSuperAdmin, authUid, authEmailVerified, isVipAccessActive]);
 
   useEffect(() => {
-    if (!isCloudAdmin || !authUid || !isVipAccessActive) {
+    if (!isCloudAdmin || !authUid || !authEmailVerified || !isVipAccessActive) {
       setAdminIdentityVerifications([]);
       setAdminIdentityVerificationLogs([]);
       setAdminVerifiedVaultRecords([]);
@@ -4748,6 +4867,15 @@ function AppWorkspace() {
   const [selectedIndicatorId, setSelectedIndicatorId] = useState<string | null>(null);
   const [chartToolPanel, setChartToolPanel] = useState<'drawings' | 'indicators' | null>(null);
   const [panelEditorActive, setPanelEditorActive] = useState<boolean>(false);
+
+  useBackHandler(
+    chartToolPanel !== null,
+    () => {
+      setChartToolPanel(null);
+      setPanelEditorActive(false);
+    },
+    20
+  );
   const [placementRequest, setPlacementRequest] = useState<{
     type: DrawingToolType;
     seq: number;
@@ -7727,7 +7855,7 @@ function AppWorkspace() {
     }
 
     const displayName = accountProfile.nickname.trim() || '#91973015';
-    const country = accountProfile.country || 'Bangladesh';
+    const country = effectiveLeaderboardCountry.trim().slice(0, 40) || 'Bangladesh';
     const syncKey = `${currentLbCycleIndex}|${currentCycleLiveTradeStats.count}|${currentCycleLiveTradeStats.profitBalance}|${currentCycleLiveTradeStats.lossBalance}|${displayName}|${country}`;
     if (lastAutoSyncedLbKeyRef.current === syncKey) return;
 
@@ -7760,8 +7888,127 @@ function AppWorkspace() {
     effectiveGlobalRefreshAtMs,
     activeAccountId,
     accountProfile.nickname,
-    accountProfile.country,
+    effectiveLeaderboardCountry,
     accountProfile.avatarUrl,
+  ]);
+
+  const handleSaveLeaderboardCountry = useCallback(
+    async (countryName: string) => {
+      const safeCountry = countryName.trim().slice(0, 40);
+      if (safeCountry.length < 2) {
+        throw new Error('Please select a valid country.');
+      }
+      const effectiveAccountUid = cloudWalletAccountUidRef.current || activeAccountId;
+      const nextMap: Record<string, string> = { ...manualLeaderboardCountryMap };
+      if (authUid) nextMap[authUid] = safeCountry;
+      if (effectiveAccountUid) nextMap[effectiveAccountUid] = safeCountry;
+      setManualLeaderboardCountryMap(nextMap);
+      lastAutoSyncedLbKeyRef.current = '';
+      try {
+        localStorage.setItem('qx_lb_manual_country_v1', JSON.stringify(nextMap));
+      } catch {
+        // Ignore storage error
+      }
+
+      const displayName = (accountProfile.nickname.trim() || `#${effectiveAccountUid}`).slice(0, 48);
+      const existing = mySavedLeaderboardOverride;
+      const profitBalance = existing ? existing.profitBalance : currentCycleLiveTradeStats.profitBalance;
+      const lossBalance = existing ? existing.lossBalance : currentCycleLiveTradeStats.lossBalance;
+      const position = existing ? existing.position : 0;
+      const netProfit = Number((profitBalance - lossBalance).toFixed(2));
+      const nowMs = Date.now();
+      const updatedEntry: PublicLeaderboardOverride = {
+        id: auth.currentUser?.uid || '__local_vip__',
+        ownerUid: auth.currentUser?.uid || '__local_vip__',
+        accountUid: existing?.accountUid || effectiveAccountUid,
+        displayName: existing?.displayName || displayName,
+        country: safeCountry,
+        profitBalance,
+        lossBalance,
+        netProfit,
+        position,
+        avatarUrl: existing?.avatarUrl ?? accountProfile.avatarUrl ?? undefined,
+        isPublic: true,
+        updatedAtMs: nowMs,
+      };
+      setLocalVipOverride(updatedEntry);
+      try {
+        localStorage.setItem('qx_vip_leaderboard_local_v1', JSON.stringify(updatedEntry));
+      } catch {
+        // Ignore storage error
+      }
+
+      if (auth.currentUser && auth.currentUser.emailVerified) {
+        await savePublicLeaderboardOverride({
+          accountUid: updatedEntry.accountUid,
+          displayName: updatedEntry.displayName,
+          country: safeCountry,
+          profitBalance: updatedEntry.profitBalance,
+          lossBalance: updatedEntry.lossBalance,
+          position: updatedEntry.position,
+          avatarUrl: accountProfile.avatarUrl ?? existing?.avatarUrl ?? null,
+        });
+      }
+    },
+    [
+      activeAccountId,
+      authUid,
+      manualLeaderboardCountryMap,
+      accountProfile.nickname,
+      accountProfile.avatarUrl,
+      mySavedLeaderboardOverride,
+      currentCycleLiveTradeStats.profitBalance,
+      currentCycleLiveTradeStats.lossBalance,
+    ]
+  );
+
+  const handleResetLeaderboardCountry = useCallback(async () => {
+    const effectiveAccountUid = cloudWalletAccountUidRef.current || activeAccountId;
+    const nextMap: Record<string, string> = { ...manualLeaderboardCountryMap };
+    if (authUid) delete nextMap[authUid];
+    if (effectiveAccountUid) delete nextMap[effectiveAccountUid];
+    setManualLeaderboardCountryMap(nextMap);
+    lastAutoSyncedLbKeyRef.current = '';
+    try {
+      localStorage.setItem('qx_lb_manual_country_v1', JSON.stringify(nextMap));
+    } catch {
+      // Ignore storage error
+    }
+
+    const fallbackCountry = (accountProfile.country || 'Bangladesh').trim().slice(0, 40) || 'Bangladesh';
+    const existing = mySavedLeaderboardOverride;
+    if (existing) {
+      const updatedEntry: PublicLeaderboardOverride = {
+        ...existing,
+        country: fallbackCountry,
+        updatedAtMs: Date.now(),
+      };
+      setLocalVipOverride(updatedEntry);
+      try {
+        localStorage.setItem('qx_vip_leaderboard_local_v1', JSON.stringify(updatedEntry));
+      } catch {
+        // Ignore storage error
+      }
+      if (auth.currentUser && auth.currentUser.emailVerified) {
+        await savePublicLeaderboardOverride({
+          accountUid: existing.accountUid || effectiveAccountUid,
+          displayName: existing.displayName || accountProfile.nickname.trim() || `#${effectiveAccountUid}`,
+          country: fallbackCountry,
+          profitBalance: existing.profitBalance,
+          lossBalance: existing.lossBalance,
+          position: existing.position,
+          avatarUrl: accountProfile.avatarUrl ?? existing.avatarUrl ?? null,
+        });
+      }
+    }
+  }, [
+    activeAccountId,
+    authUid,
+    manualLeaderboardCountryMap,
+    accountProfile.country,
+    accountProfile.nickname,
+    accountProfile.avatarUrl,
+    mySavedLeaderboardOverride,
   ]);
 
   const hasOpenLiveTrade = useMemo(
@@ -10272,7 +10519,7 @@ function AppWorkspace() {
             utcNowMs={utcNowMs}
             accountId={activeAccountId}
             userNickname={accountProfile.nickname}
-            userCountry={accountProfile.country || 'Bangladesh'}
+            userCountry={effectiveLeaderboardCountry}
             userAvatarUrl={accountProfile.avatarUrl}
             currencySymbol={currencyCfg.symbol}
             liveCycleTrades={liveOnlyTrades}
@@ -11712,7 +11959,7 @@ function AppWorkspace() {
         />
       )}
 
-      {/* Personal Leaderboard Reset Overlay (Settings -> Leaderboard Reset) */}
+      {/* Leaderboard Service Overlay (Settings -> Leaderboard Service) */}
       {(isSuperAdmin || isCloudAdmin) && (
         <LeaderboardResetOverlay
           open={leaderboardResetOpen}
@@ -11725,8 +11972,20 @@ function AppWorkspace() {
           netProfit={mySavedLeaderboardOverride?.netProfit ?? 0}
           position={mySavedLeaderboardOverride?.position ?? 0}
           lastResetAtMs={personalLeaderboardResetAtMs}
+          currentCountry={
+            manualLeaderboardCountry || mySavedLeaderboardOverride?.country || loginCountry
+          }
+          loginCountry={loginCountry}
+          isCustomCountry={
+            Boolean(manualLeaderboardCountry) ||
+            (Boolean(mySavedLeaderboardOverride?.country) &&
+              mySavedLeaderboardOverride!.country.trim().toLowerCase() !==
+                loginCountry.trim().toLowerCase())
+          }
           onClose={() => setLeaderboardResetOpen(false)}
           onResetLeaderboard={handleResetPersonalLeaderboard}
+          onSaveLeaderboardCountry={handleSaveLeaderboardCountry}
+          onResetLeaderboardCountry={handleResetLeaderboardCountry}
         />
       )}
 

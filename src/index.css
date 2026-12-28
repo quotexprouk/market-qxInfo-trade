@@ -1880,3 +1880,194 @@ button:active,
   animation: qxVipArrowSell 1.5s cubic-bezier(0.45, 0, 0.55, 1) 0.75s infinite;
 }
 
+/* CEO_RIFAT_LLC verified green checkmark animation (exact match to uploaded video #33C87D) */
+@keyframes ceoCheckWrap {
+  0%, 4% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  8% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  36% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.09);
+  }
+  48%, 82% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  92%, 100% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+}
+
+@keyframes ceoCheckRing {
+  0%, 5% {
+    stroke-dashoffset: 62.83;
+    opacity: 1;
+  }
+  30%, 82% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  92%, 100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes ceoCheckFill {
+  0%, 28% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  40%, 82% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  92%, 100% {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+}
+
+@keyframes ceoCheckMark {
+  0%, 38% {
+    stroke-dashoffset: 24;
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  56%, 82% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  92%, 100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.ceo-check-wrap {
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: ceoCheckWrap 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ceo-check-ring {
+  stroke-dasharray: 62.83;
+  stroke-dashoffset: 62.83;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: rotate(-90deg);
+  animation: ceoCheckRing 4s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+
+.ceo-check-fill {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ceoCheckFill 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ceo-check-mark {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: ceoCheckMark 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes ceoBrandShimmer {
+  0% {
+    background-position: 200% 50%;
+  }
+  100% {
+    background-position: -200% 50%;
+  }
+}
+
+@keyframes ceoLaunchArrow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.9;
+  }
+  45% {
+    transform: translate3d(1.6px, -1.6px, 0) scale(1.08);
+    opacity: 1;
+  }
+  65% {
+    transform: translate3d(-0.6px, 0.6px, 0) scale(0.96);
+    opacity: 0.85;
+  }
+}
+
+@keyframes ceoPortalGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(51, 200, 125, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 12px 1px rgba(51, 200, 125, 0.36);
+  }
+}
+
+.ceo-brand-text-live {
+  background-image: linear-gradient(
+    110deg,
+    #d9f7e8 0%,
+    #33c87d 28%,
+    #ffffff 50%,
+    #5ef0a8 72%,
+    #d9f7e8 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ceoBrandShimmer 3.2s linear infinite;
+}
+
+.ceo-brand-text-live-light {
+  background-image: linear-gradient(
+    110deg,
+    #132a1e 0%,
+    #1f9d5c 28%,
+    #0b3d24 50%,
+    #28b86f 72%,
+    #132a1e 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ceoBrandShimmer 3.2s linear infinite;
+}
+
+.ceo-portal-badge {
+  animation: ceoPortalGlow 2.4s ease-in-out infinite;
+}
+
+.ceo-launch-arrow {
+  animation: ceoLaunchArrow 1.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ceo-check-wrap,
+  .ceo-check-ring,
+  .ceo-check-fill,
+  .ceo-check-mark,
+  .ceo-brand-text-live,
+  .ceo-brand-text-live-light,
+  .ceo-portal-badge,
+  .ceo-launch-arrow {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+}

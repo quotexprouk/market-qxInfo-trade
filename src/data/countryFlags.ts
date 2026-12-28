@@ -1,3 +1,5 @@
+import { VERIFICATION_COUNTRIES } from './verificationCountries';
+
 export interface LeaderboardCountryOption {
   name: string;
   code: string;
@@ -68,11 +70,76 @@ export const LEADERBOARD_COUNTRY_OPTIONS: LeaderboardCountryOption[] = [
   },
 ];
 
+const LOCAL_ICON_BY_CODE = new Map<string, string>(
+  LEADERBOARD_COUNTRY_OPTIONS.map((opt) => [opt.code.toLowerCase(), opt.icon])
+);
+
+const COUNTRY_NAME_ALIASES: Record<string, string> = {
+  uk: 'gb',
+  'united kingdom': 'gb',
+  'great britain': 'gb',
+  britain: 'gb',
+  usa: 'us',
+  'united states': 'us',
+  'united states of america': 'us',
+  uae: 'ae',
+  'united arab emirates': 'ae',
+  korea: 'kr',
+  'south korea': 'kr',
+  'turkiye': 'tr',
+  'türkiye': 'tr',
+  brunei: 'bn',
+  czechia: 'cz',
+};
+
+export function getFlagIconByCode(code?: string | null): string {
+  if (!code) return LEADERBOARD_COUNTRY_OPTIONS[0].icon;
+  const lower = code.trim().toLowerCase();
+  return LOCAL_ICON_BY_CODE.get(lower) ?? `https://flagcdn.com/w80/${lower}.png`;
+}
+
+export const ALL_LEADERBOARD_COUNTRY_OPTIONS: LeaderboardCountryOption[] = VERIFICATION_COUNTRIES.map(
+  (c) => ({
+    name: c.name,
+    code: c.code.toUpperCase(),
+    icon: getFlagIconByCode(c.code),
+  })
+);
+
 export function getLeaderboardFlagIcon(country?: string | null): string {
   if (!country) return LEADERBOARD_COUNTRY_OPTIONS[0].icon;
   const lower = country.trim().toLowerCase();
-  const matched = LEADERBOARD_COUNTRY_OPTIONS.find(
+  if (!lower) return LEADERBOARD_COUNTRY_OPTIONS[0].icon;
+
+  const directLocal = LEADERBOARD_COUNTRY_OPTIONS.find(
     (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
   );
-  return matched ? matched.icon : LEADERBOARD_COUNTRY_OPTIONS[0].icon;
+  if (directLocal) return directLocal.icon;
+
+  const aliasCode = COUNTRY_NAME_ALIASES[lower];
+  if (aliasCode) return getFlagIconByCode(aliasCode);
+
+  const matchedCountry = VERIFICATION_COUNTRIES.find(
+    (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
+  );
+  if (matchedCountry) return getFlagIconByCode(matchedCountry.code);
+
+  return LEADERBOARD_COUNTRY_OPTIONS[0].icon;
 }
+
+export function findLeaderboardCountryCode(country?: string | null): string {
+  if (!country) return 'BD';
+  const lower = country.trim().toLowerCase();
+  if (!lower) return 'BD';
+  const aliasCode = COUNTRY_NAME_ALIASES[lower];
+  if (aliasCode) return aliasCode.toUpperCase();
+  const local = LEADERBOARD_COUNTRY_OPTIONS.find(
+    (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
+  );
+  if (local) return local.code.toUpperCase();
+  const full = VERIFICATION_COUNTRIES.find(
+    (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
+  );
+  return full ? full.code.toUpperCase() : 'BD';
+}
+

@@ -80,8 +80,15 @@ function setMetaContent(selector: string, content: string): void {
   }
 }
 
+function setLinkHref(selector: string, href: string): void {
+  const nodes = document.querySelectorAll(selector);
+  nodes.forEach((node) => {
+    node.setAttribute('href', href);
+  });
+}
+
 /**
- * Dynamically swaps document manifest, title, theme color, and iOS home-screen title
+ * Dynamically swaps document manifest, icons, title, theme color, and iOS home-screen title
  * so the Admin Dashboard installs and runs as its own distinct standalone app.
  */
 export function applyAdminDocumentBranding(
@@ -93,7 +100,7 @@ export function applyAdminDocumentBranding(
   const manifestLink = document.querySelector('link[rel="manifest"]');
   if (active) {
     document.title = 'QX Admin Panel — Control Center';
-    setMetaContent('meta[name="theme-color"]', '#0A0D14');
+    setMetaContent('meta[name="theme-color"]', '#1B2139');
     setMetaContent('meta[name="apple-mobile-web-app-title"]', 'QX Admin');
     setMetaContent(
       'meta[name="description"]',
@@ -104,8 +111,15 @@ export function applyAdminDocumentBranding(
       'meta[property="og:description"]',
       'Standalone live control center for QUOTEX PRO.'
     );
+    setMetaContent('meta[property="og:image"]', '/admin-pwa-512x512.png?v=4');
+    setMetaContent('meta[name="twitter:image"]', '/admin-pwa-512x512.png?v=4');
+    setLinkHref('link[rel="icon"][sizes="32x32"]', '/admin-favicon-32x32.png?v=4');
+    setLinkHref('link[rel="icon"][sizes="64x64"]', '/admin-favicon-64x64.png?v=4');
+    setLinkHref('link[rel="shortcut icon"]', '/admin-favicon-32x32.png?v=4');
+    setLinkHref('link[rel="apple-touch-icon"]', '/admin-apple-touch-icon.png?v=4');
+    setLinkHref('link[rel="apple-touch-icon-precomposed"]', '/admin-apple-touch-icon.png?v=4');
     if (manifestLink) {
-      manifestLink.setAttribute('href', '/admin-manifest.json?v=1');
+      manifestLink.setAttribute('href', '/admin-manifest.json?v=4');
     }
     document.documentElement.dataset.qxAdminMode = matchedKey || 'qxinfo_admin';
   } else {
@@ -121,6 +135,13 @@ export function applyAdminDocumentBranding(
       'meta[property="og:description"]',
       'QUOTEX PRO — Web Trading Platform with interactive real-time candlestick charting and multi-asset execution.'
     );
+    setMetaContent('meta[property="og:image"]', '/pwa-512x512.png?v=2');
+    setMetaContent('meta[name="twitter:image"]', '/pwa-512x512.png?v=2');
+    setLinkHref('link[rel="icon"][sizes="32x32"]', '/favicon-32x32.png?v=2');
+    setLinkHref('link[rel="icon"][sizes="64x64"]', '/favicon-64x64.png?v=2');
+    setLinkHref('link[rel="shortcut icon"]', '/favicon-32x32.png?v=2');
+    setLinkHref('link[rel="apple-touch-icon"]', '/apple-touch-icon.png?v=2');
+    setLinkHref('link[rel="apple-touch-icon-precomposed"]', '/apple-touch-icon.png?v=2');
     if (manifestLink) {
       manifestLink.setAttribute('href', '/manifest.json?v=2');
     }

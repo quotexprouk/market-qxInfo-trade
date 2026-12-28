@@ -460,22 +460,23 @@ export function installFirestoreQuotaMonitors(): void {
       XMLHttpRequest.prototype.open = function (
         method: string,
         url: string | URL,
-        async?: boolean,
-        username?: string | null,
-        password?: string | null
+        ...rest: [boolean?, (string | null)?, (string | null)?]
       ) {
         const urlStr =
           typeof url === 'string' ? url : url instanceof URL ? url.href : String(url ?? '');
         (this as XMLHttpRequest & { __qxFsUrl?: string; __qxFsMethod?: string }).__qxFsUrl = urlStr;
         (this as XMLHttpRequest & { __qxFsUrl?: string; __qxFsMethod?: string }).__qxFsMethod =
           method;
-        return origOpen.call(this, method, url, async ?? true, username ?? null, password ?? null);
+        return origOpen.apply(
+          this,
+          [method, url, ...rest] as Parameters<typeof origOpen>
+        );
       };
       XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
         const meta = this as XMLHttpRequest & { __qxFsUrl?: string; __qxFsMethod?: string };
         if (meta.__qxFsUrl && isFirestoreApiUrl(meta.__qxFsUrl)) {
-          this.addEventListener('readystatechange', () => {
-            if (this.readyState === 4 && this.status === 429) {
+          this.addEventListener('loadend', () => {
+            if (this.status === 429) {
               let text = '';
               try {
                 text = typeof this.responseText === 'string' ? this.responseText : '';
@@ -496,7 +497,7 @@ export function installFirestoreQuotaMonitors(): void {
             }
           });
         }
-        return origSend.call(this, body ?? null);
+        return arguments.length === 0 ? origSend.call(this) : origSend.call(this, body);
       };
     } catch {
       // Locked XHR prototype: rely on SDK error hooks and REST probe

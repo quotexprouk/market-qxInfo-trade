@@ -23,6 +23,7 @@ import type { PublicLeaderboardOverride } from '../firebase';
 import { useSettings } from '../context/SettingsContext';
 import { MobileBottomNav, MobileNavKey } from './MobileBottomNav';
 import { GlossyNeonIcon } from './GlossyNeonIcon';
+import { useBackHandler } from '../utils/backNavigation';
 
 interface SupportSlidePanelProps {
   onClose: () => void;
@@ -47,6 +48,8 @@ export const SupportSlidePanel: React.FC<SupportSlidePanelProps> = ({
   const [sentSuccess, setSentSuccess] = useState(false);
 
   const { t } = useSettings();
+
+  useBackHandler(subView !== 'menu', () => setSubView('menu'), 10);
 
   const handleSendTicket = (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,6 +470,10 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
     userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
   } | null>(null);
   const installNoticeTimerRef = useRef<number | null>(null);
+
+  useBackHandler(subMode !== 'menu', () => setSubMode('menu'), 10);
+  useBackHandler(showRatingInfo, () => setShowRatingInfo(false), 40);
+  useBackHandler(inspectedTrader !== null, () => setInspectedTrader(null), 40);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
