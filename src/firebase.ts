@@ -2109,8 +2109,9 @@ export async function createCloudWithdrawalRequest(input: {
   if (!user || !user.emailVerified) return false;
 
   const cleanRequestId = sanitizeDocId(input.requestId, `${Date.now()}`);
-  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015');
-  const cleanEmail = (input.userEmail.trim() || user.email || 'user@quotex.local').slice(0, 160);
+  const fallbackAccountUid = sanitizeDocId(input.accountUid, '');
+  const rawEmail = (input.userEmail.trim() || user.email || 'user@quotex.local').slice(0, 160);
+  const cleanEmail = rawEmail.length >= 3 ? rawEmail : 'user@quotex.local';
   const cleanFirst = (input.firstName.trim() || 'Trader').slice(0, 60);
   const cleanLast = (input.lastName.trim() || 'User').slice(0, 60);
   const cleanMethod = (input.method.trim() || 'Binance Pay').slice(0, 48);
@@ -2119,58 +2120,104 @@ export async function createCloudWithdrawalRequest(input: {
   const cleanDetails = input.accountDetails.trim().slice(0, 160);
   const safeAmount = Math.max(10, Math.min(100_000_000, Number(input.amount.toFixed(2))));
   const cleanCurrency = sanitizeCurrency(input.currency);
-  const cleanDate = (input.dateStr.trim() || '01.01.2026').slice(0, 16);
-  const cleanTime = (input.timeStr.trim() || '00:00:00').slice(0, 16);
+  const rawDate = input.dateStr.trim();
+  const cleanDate = rawDate.length >= 8 && rawDate.length <= 16 ? rawDate : '01.01.2026';
+  const rawTime = input.timeStr.trim();
+  const cleanTime = rawTime.length >= 5 && rawTime.length <= 16 ? rawTime : '00:00:00';
   const safeCreatedAtMs = Math.max(0, Math.round(input.createdAtMs || Date.now()));
 
   if (await hasCloudPendingWithdrawal(user.uid)) {
     return false;
   }
 
-  const path = `${WITHDRAWAL_REQUESTS_COLLECTION}/${cleanRequestId}`;
-  try {
-    await setDoc(doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanRequestId), {
-      requestId: cleanRequestId,
-      ownerUid: user.uid,
-      accountUid: cleanAccountUid,
-      userEmail: cleanEmail,
-      firstName: cleanFirst,
-      lastName: cleanLast,
-      method: cleanMethod,
-      methodId: cleanMethodId,
-      receiveType: cleanReceiveType,
-      accountDetails: cleanDetails,
-      amount: safeAmount,
-      currency: cleanCurrency,
-      status: 'pending',
-      dateStr: cleanDate,
-      timeStr: cleanTime,
-      createdAtMs: safeCreatedAtMs,
-      reviewedByEmail: '',
-      reviewedAtMs: 0,
-      adminNote: '',
-      refunded: false,
-      advanceFeeStatus: 'none',
-      feeAmount: Number((safeAmount * 0.1).toFixed(2)),
-      feePaymentMethod: cleanMethod,
-      feeOrderId: '',
-      feeTrxId: '',
-      feePayerUid: '',
-      feeRequestedAtMs: 0,
-      feeSubmittedAtMs: 0,
-      feeReviewedAtMs: 0,
-      feeReviewedByEmail: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return true;
-  } catch (error) {
-    if (isPermissionDeniedError(error)) {
-      console.error('createCloudWithdrawalRequest permission denied:', error);
+  return enqueueLiveTradeWalletOp(async () => {
+    // Resolve the user's canonical Firestore wallet so accountUid always matches an existing
+    // walletAccounts doc owned by user.uid and reflects the latest server liveBalance.
+    let resolvedAccountUid = '';
+    let serverLiveBalance = -1;
+    try {
+      const canonicalWallet = await getMyCloudWalletStrict(user.uid);
+      if (canonicalWallet?.accountUid) {
+        resolvedAccountUid = sanitizeDocId(canonicalWallet.accountUid, '');
+        serverLiveBalance = Math.max(0, Number(canonicalWallet.liveBalance ?? 0));
+      } else if (fallbackAccountUid) {
+        const directSnap = await getDoc(doc(db, WALLET_ACCOUNTS_COLLECTION, fallbackAccountUid));
+        if (directSnap.exists()) {
+          const d = directSnap.data() as Record<string, unknown>;
+          if (d.ownerUid === user.uid) {
+            resolvedAccountUid = fallbackAccountUid;
+            serverLiveBalance = Math.max(0, Number(d.liveBalance ?? 0));
+          }
+        }
+      }
+    } catch (lookupErr) {
+      console.error('createCloudWithdrawalRequest wallet lookup warning:', lookupErr);
+    }
+
+    if (!resolvedAccountUid) {
+      console.error(
+        'createCloudWithdrawalRequest aborted: no cloud wallet found for authenticated user.'
+      );
       return false;
     }
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+
+    if (serverLiveBalance >= 0 && safeAmount > serverLiveBalance + 0.0001) {
+      console.error(
+        `createCloudWithdrawalRequest aborted: requested ${safeAmount.toFixed(
+          2
+        )} exceeds server liveBalance ${serverLiveBalance.toFixed(2)} for wallet ${resolvedAccountUid}.`
+      );
+      return false;
+    }
+
+    const path = `${WITHDRAWAL_REQUESTS_COLLECTION}/${cleanRequestId}`;
+    try {
+      // Write only the 18 required fields on create so requests succeed under both
+      // the latest firestore.rules and earlier deployed rulesets that predate optional
+      // advanceFee/fee/review fields in hasOnly(...). Missing fields default in mapWithdrawalDoc.
+      await setDoc(doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanRequestId), {
+        requestId: cleanRequestId,
+        ownerUid: user.uid,
+        accountUid: resolvedAccountUid,
+        userEmail: cleanEmail,
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        method: cleanMethod,
+        methodId: cleanMethodId,
+        receiveType: cleanReceiveType,
+        accountDetails: cleanDetails,
+        amount: safeAmount,
+        currency: cleanCurrency,
+        status: 'pending',
+        dateStr: cleanDate,
+        timeStr: cleanTime,
+        createdAtMs: safeCreatedAtMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        console.error('createCloudWithdrawalRequest permission denied:', {
+          accountUid: resolvedAccountUid,
+          requestIdLen: cleanRequestId.length,
+          methodId: cleanMethodId,
+          amount: safeAmount,
+          serverLiveBalance,
+          currency: cleanCurrency,
+          dateStr: cleanDate,
+          timeStr: cleanTime,
+          emailLen: cleanEmail.length,
+          firstLen: cleanFirst.length,
+          lastLen: cleanLast.length,
+          detailsLen: cleanDetails.length,
+          error,
+        });
+        return false;
+      }
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  });
 }
 
 export function subscribeMyCloudWithdrawalRequests(
@@ -2193,7 +2240,7 @@ export function subscribeMyCloudWithdrawalRequests(
           mapWithdrawalDoc(
             docSnap.id,
             docSnap.data() as Record<string, unknown>,
-            snapshot.metadata.hasPendingWrites
+            docSnap.metadata.hasPendingWrites
           )
         );
       });
@@ -2795,7 +2842,17 @@ export async function createDepositRequestInCloud(input: {
   const defaultDate = `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}.${dt.getFullYear()}`;
   const defaultTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}:${String(dt.getSeconds()).padStart(2, '0')}`;
 
-  const payload: Record<string, unknown> = {
+  let resolvedAccountUid = input.accountUid ? sanitizeDocId(input.accountUid, '') : '';
+  try {
+    const canonicalWallet = await getMyCloudWalletStrict(user.uid);
+    if (canonicalWallet?.accountUid) {
+      resolvedAccountUid = sanitizeDocId(canonicalWallet.accountUid, resolvedAccountUid);
+    }
+  } catch {
+    // Keep provided accountUid fallback if lookup fails transiently
+  }
+
+  const requiredPayload: Record<string, unknown> = {
     orderId: cleanId,
     ownerUid: user.uid,
     method: (input.method || 'Binance Pay').trim().slice(0, 48),
@@ -2808,6 +2865,12 @@ export async function createDepositRequestInCloud(input: {
     matchedTxId: '',
     createdAtMs: Math.max(0, Math.round(input.createdAtMs)),
     verifiedAtMs: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const payload: Record<string, unknown> = {
+    ...requiredPayload,
     dateStr: (input.dateStr || defaultDate).trim().slice(0, 16),
     timeStr: (input.timeStr || defaultTime).trim().slice(0, 16),
     verificationSource: 'waiting',
@@ -2815,12 +2878,10 @@ export async function createDepositRequestInCloud(input: {
     reviewedAtMs: 0,
     adminNote: '',
     balanceCredited: false,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
   };
 
-  if (input.accountUid && input.accountUid.trim()) {
-    payload.accountUid = sanitizeDocId(input.accountUid, '91973015');
+  if (resolvedAccountUid) {
+    payload.accountUid = resolvedAccountUid;
   }
   const cleanEmail = (input.userEmail || user.email || '').trim().slice(0, 160);
   if (cleanEmail) {
@@ -2840,6 +2901,15 @@ export async function createDepositRequestInCloud(input: {
     await setDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanId), payload);
     return true;
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await setDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanId), requiredPayload);
+        return true;
+      } catch (retryError) {
+        console.error('createDepositRequestInCloud failed:', retryError);
+        return false;
+      }
+    }
     console.error('createDepositRequestInCloud failed:', error);
     return false;
   }
@@ -2989,7 +3059,7 @@ export function subscribeMyCloudDepositRequests(
           mapDepositDoc(
             docSnap.id,
             docSnap.data() as Record<string, unknown>,
-            snapshot.metadata.hasPendingWrites
+            docSnap.metadata.hasPendingWrites
           )
         );
       });
@@ -3491,6 +3561,141 @@ export async function superAdminDeleteDepositRequest(orderId: string): Promise<b
     return true;
   } catch (error) {
     if (isPermissionDeniedError(error)) return false;
+    return false;
+  }
+}
+
+export const SELF_SERVICE_HISTORY_RETENTION_DAYS = 3;
+export const SELF_SERVICE_HISTORY_RETENTION_MS =
+  SELF_SERVICE_HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export async function adminReviewOwnWithdrawalRequest(input: {
+  requestId: string;
+  ownerUid: string;
+  status: WithdrawalRequestStatus;
+  adminNote?: string;
+  refunded?: boolean;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+  if (input.ownerUid !== user.uid) throw new Error('OWN_ACCOUNT_ONLY');
+
+  const cleanRequestId = sanitizeDocId(input.requestId, '');
+  if (!cleanRequestId) throw new Error('INVALID_REQUEST_ID');
+
+  const ref = doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanRequestId);
+  const path = `${WITHDRAWAL_REQUESTS_COLLECTION}/${cleanRequestId}`;
+
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('REQUEST_NOT_FOUND');
+  const existing = snap.data() as Record<string, unknown>;
+  if (String(existing.ownerUid || '') !== user.uid) {
+    throw new Error('OWN_ACCOUNT_ONLY');
+  }
+
+  const cleanNote = (input.adminNote ?? '').trim().slice(0, 300);
+  const reviewerEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+
+  try {
+    await updateDoc(ref, {
+      status: input.status,
+      reviewedByEmail: reviewerEmail,
+      reviewedAtMs: Date.now(),
+      adminNote: cleanNote,
+      refunded: Boolean(input.refunded),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminReviewOwnDepositRequest(input: {
+  orderId: string;
+  ownerUid: string;
+  status: DepositRequestStatus;
+  adminNote?: string;
+  balanceCredited?: boolean;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+  if (input.ownerUid !== user.uid) throw new Error('OWN_ACCOUNT_ONLY');
+
+  const cleanOrderId = sanitizeDocId(input.orderId, '');
+  if (!cleanOrderId) throw new Error('INVALID_ORDER_ID');
+
+  const ref = doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanOrderId);
+  const path = `${DEPOSIT_REQUESTS_COLLECTION}/${cleanOrderId}`;
+
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('REQUEST_NOT_FOUND');
+  const existing = snap.data() as Record<string, unknown>;
+  if (String(existing.ownerUid || '') !== user.uid) {
+    throw new Error('OWN_ACCOUNT_ONLY');
+  }
+
+  const cleanNote = (input.adminNote ?? '').trim().slice(0, 300);
+  const reviewerEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+  const nowMs = Date.now();
+
+  const updatePayload: Record<string, unknown> = {
+    status: input.status,
+    verificationSource: input.status === 'pending' ? 'waiting' : 'manual_admin',
+    reviewedByEmail: reviewerEmail,
+    reviewedAtMs: nowMs,
+    adminNote: cleanNote,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (input.status === 'succeeded') {
+    updatePayload.verifiedAtMs = nowMs;
+  } else if (input.status === 'pending') {
+    updatePayload.verifiedAtMs = 0;
+  }
+
+  if (typeof input.balanceCredited === 'boolean') {
+    updatePayload.balanceCredited = input.balanceCredited;
+  }
+
+  try {
+    await updateDoc(ref, updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteOwnExpiredWithdrawalRequest(
+  requestId: string,
+  ownerUid: string,
+  createdAtMs: number
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || ownerUid !== user.uid) return false;
+  if (Date.now() - createdAtMs < SELF_SERVICE_HISTORY_RETENTION_MS) return false;
+  const cleanId = sanitizeDocId(requestId, '');
+  if (!cleanId) return false;
+  try {
+    await deleteDoc(doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function adminDeleteOwnExpiredDepositRequest(
+  orderId: string,
+  ownerUid: string,
+  createdAtMs: number
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || ownerUid !== user.uid) return false;
+  if (Date.now() - createdAtMs < SELF_SERVICE_HISTORY_RETENTION_MS) return false;
+  const cleanId = sanitizeDocId(orderId, '');
+  if (!cleanId) return false;
+  try {
+    await deleteDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanId));
+    return true;
+  } catch {
     return false;
   }
 }
@@ -6550,5 +6755,485 @@ export async function markSupportTicketReadByUser(ticketId: string): Promise<voi
     });
   } catch {
     // Ignore transient read-ack error
+  }
+}
+
+/* ============================================================================
+   ADMIN FEEDBACK LIVE CHAT (SETTINGS "CHAT OWNER" <-> VIP ACCESS "ADMIN FEEDBACK")
+   ============================================================================ */
+
+const ADMIN_FEEDBACK_CHATS_COLLECTION = 'adminFeedbackChats';
+const ADMIN_FEEDBACK_MESSAGES_SUB = 'messages';
+
+export type AdminFeedbackSenderRole = 'admin' | 'owner';
+
+export interface AdminFeedbackChatRecord {
+  chatId: string;
+  ownerUid: string;
+  accountUid: string;
+  senderEmail: string;
+  senderName: string;
+  senderAvatar: string;
+  senderRoleLabel: 'SUPER ADMIN' | 'SUB-ADMIN';
+  senderPhone: string;
+  lastMessageText: string;
+  lastMessageSenderRole: '' | AdminFeedbackSenderRole;
+  lastMessageAtMs: number;
+  unreadByOwner: number;
+  unreadByAdmin: number;
+  adminTypingAtMs: number;
+  ownerTypingAtMs: number;
+}
+
+export type AdminFeedbackMediaType = 'text' | 'image' | 'voice';
+
+export interface AdminFeedbackMessageRecord {
+  messageId: string;
+  chatId: string;
+  senderUid: string;
+  senderRole: AdminFeedbackSenderRole;
+  senderName: string;
+  senderEmail: string;
+  senderAvatar: string;
+  text: string;
+  mediaType?: AdminFeedbackMediaType;
+  mediaData?: string;
+  mediaDurationSec?: number;
+  createdAtMs: number;
+}
+
+function sanitizeAvatarUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 120000) return '';
+  if (
+    trimmed.startsWith('https://') ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
+function mapAdminFeedbackChatDoc(
+  id: string,
+  d: Record<string, unknown>
+): AdminFeedbackChatRecord {
+  const roleLabel = d.senderRoleLabel === 'SUPER ADMIN' ? 'SUPER ADMIN' : 'SUB-ADMIN';
+  const lastRole =
+    d.lastMessageSenderRole === 'admin' || d.lastMessageSenderRole === 'owner'
+      ? d.lastMessageSenderRole
+      : '';
+  return {
+    chatId: id,
+    ownerUid: typeof d.ownerUid === 'string' ? d.ownerUid : id,
+    accountUid: typeof d.accountUid === 'string' ? d.accountUid : '',
+    senderEmail: typeof d.senderEmail === 'string' ? d.senderEmail : '',
+    senderName: typeof d.senderName === 'string' && d.senderName.trim() ? d.senderName : 'Admin',
+    senderAvatar: sanitizeAvatarUrl(d.senderAvatar),
+    senderRoleLabel: roleLabel,
+    senderPhone: typeof d.senderPhone === 'string' ? d.senderPhone.slice(0, 40) : '',
+    lastMessageText: typeof d.lastMessageText === 'string' ? d.lastMessageText : '',
+    lastMessageSenderRole: lastRole,
+    lastMessageAtMs: Number.isFinite(Number(d.lastMessageAtMs)) ? Number(d.lastMessageAtMs) : 0,
+    unreadByOwner: Math.max(0, Math.round(Number(d.unreadByOwner) || 0)),
+    unreadByAdmin: Math.max(0, Math.round(Number(d.unreadByAdmin) || 0)),
+    adminTypingAtMs: Number.isFinite(Number(d.adminTypingAtMs)) ? Number(d.adminTypingAtMs) : 0,
+    ownerTypingAtMs: Number.isFinite(Number(d.ownerTypingAtMs)) ? Number(d.ownerTypingAtMs) : 0,
+  };
+}
+
+function mapAdminFeedbackMessageDoc(
+  id: string,
+  d: Record<string, unknown>
+): AdminFeedbackMessageRecord {
+  return {
+    messageId: id,
+    chatId: typeof d.chatId === 'string' ? d.chatId : '',
+    senderUid: typeof d.senderUid === 'string' ? d.senderUid : '',
+    senderRole: d.senderRole === 'owner' ? 'owner' : 'admin',
+    senderName: typeof d.senderName === 'string' && d.senderName.trim() ? d.senderName : 'Admin',
+    senderEmail: typeof d.senderEmail === 'string' ? d.senderEmail : '',
+    senderAvatar: sanitizeAvatarUrl(d.senderAvatar),
+    text: typeof d.text === 'string' ? d.text : '',
+    mediaType:
+      d.mediaType === 'image' || d.mediaType === 'voice' ? d.mediaType : 'text',
+    mediaData:
+      typeof d.mediaData === 'string' && d.mediaData.length <= 380000
+        ? d.mediaData
+        : '',
+    mediaDurationSec: Number.isFinite(Number(d.mediaDurationSec))
+      ? Math.max(0, Math.min(12, Number(d.mediaDurationSec)))
+      : 0,
+    createdAtMs: Number.isFinite(Number(d.createdAtMs)) ? Number(d.createdAtMs) : 0,
+  };
+}
+
+export function isFirestorePermissionDenied(error: unknown): boolean {
+  return isPermissionDeniedError(error);
+}
+
+export const ADMIN_FEEDBACK_RULES_PENDING_CODE = 'ADMIN_FEEDBACK_RULES_PENDING';
+
+export function subscribeMyAdminFeedbackChat(
+  ownerUid: string,
+  onData: (chat: AdminFeedbackChatRecord | null) => void,
+  onRulesPending?: () => void
+): () => void {
+  const safeId = sanitizeAuthUid(ownerUid);
+  if (!safeId) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapAdminFeedbackChatDoc(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (isPermissionDeniedError(error)) {
+        if (onRulesPending) onRulesPending();
+        return;
+      }
+      try {
+        handleFirestoreError(
+          error,
+          OperationType.GET,
+          `${ADMIN_FEEDBACK_CHATS_COLLECTION}/${safeId}`
+        );
+      } catch {
+        // Handled gracefully
+      }
+    }
+  );
+}
+
+export function subscribeAllAdminFeedbackChats(
+  onData: (chats: AdminFeedbackChatRecord[]) => void,
+  onRulesPending?: () => void
+): () => void {
+  const q = query(
+    collection(db, ADMIN_FEEDBACK_CHATS_COLLECTION),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: AdminFeedbackChatRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          mapAdminFeedbackChatDoc(docSnap.id, docSnap.data() as Record<string, unknown>)
+        );
+      });
+      list.sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+      onData(list);
+    },
+    (error) => {
+      if (isPermissionDeniedError(error)) {
+        if (onRulesPending) onRulesPending();
+        return;
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, ADMIN_FEEDBACK_CHATS_COLLECTION);
+      } catch {
+        // Handled gracefully
+      }
+    }
+  );
+}
+
+export function subscribeAdminFeedbackMessages(
+  chatId: string,
+  onData: (messages: AdminFeedbackMessageRecord[]) => void,
+  onRulesPending?: () => void
+): () => void {
+  const safeChatId = sanitizeAuthUid(chatId);
+  if (!safeChatId) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId, ADMIN_FEEDBACK_MESSAGES_SUB),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: AdminFeedbackMessageRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          mapAdminFeedbackMessageDoc(docSnap.id, docSnap.data() as Record<string, unknown>)
+        );
+      });
+      list.sort((a, b) => a.createdAtMs - b.createdAtMs);
+      onData(list);
+    },
+    (error) => {
+      if (isPermissionDeniedError(error)) {
+        if (onRulesPending) onRulesPending();
+        return;
+      }
+      try {
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `${ADMIN_FEEDBACK_CHATS_COLLECTION}/${safeChatId}/${ADMIN_FEEDBACK_MESSAGES_SUB}`
+        );
+      } catch {
+        // Handled gracefully
+      }
+    }
+  );
+}
+
+export async function sendAdminFeedbackMessage(input: {
+  chatId: string;
+  senderRole: AdminFeedbackSenderRole;
+  accountUid: string;
+  senderName: string;
+  senderAvatar?: string;
+  senderRoleLabel: 'SUPER ADMIN' | 'SUB-ADMIN';
+  senderPhone?: string;
+  text: string;
+  mediaType?: AdminFeedbackMediaType;
+  mediaData?: string;
+  mediaDurationSec?: number;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+
+  const safeChatId = sanitizeAuthUid(input.chatId);
+  const cleanText = input.text.trim().slice(0, 2000);
+  if (!safeChatId || !cleanText) throw new Error('INVALID_MESSAGE');
+
+  const senderEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+  const cleanName = (input.senderName.trim() || user.displayName || 'Admin').slice(0, 80);
+  const cleanAvatar = sanitizeAvatarUrl(input.senderAvatar || user.photoURL || '');
+  const cleanPhone = (input.senderPhone || '').trim().slice(0, 40);
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015').slice(0, 32);
+  const nowMs = Date.now();
+  const messageId = `msg_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const chatRef = doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId);
+  const msgRef = doc(
+    db,
+    ADMIN_FEEDBACK_CHATS_COLLECTION,
+    safeChatId,
+    ADMIN_FEEDBACK_MESSAGES_SUB,
+    messageId
+  );
+
+  const previewText = cleanText.slice(0, 600);
+
+  const msgPayload: Record<string, unknown> = {
+    messageId,
+    chatId: safeChatId,
+    senderUid: user.uid,
+    senderRole: input.senderRole,
+    senderName: cleanName,
+    senderEmail,
+    senderAvatar: cleanAvatar,
+    text: cleanText,
+    createdAtMs: nowMs,
+    createdAt: serverTimestamp(),
+  };
+
+  if (input.mediaType && input.mediaType !== 'text' && input.mediaData) {
+    msgPayload.mediaType = input.mediaType;
+    msgPayload.mediaData = input.mediaData.slice(0, 380000);
+    if (typeof input.mediaDurationSec === 'number' && Number.isFinite(input.mediaDurationSec)) {
+      msgPayload.mediaDurationSec = Math.max(0, Math.min(12, Number(input.mediaDurationSec.toFixed(1))));
+    }
+  }
+
+  try {
+    const batch = writeBatch(db);
+    if (input.senderRole === 'admin') {
+      const snap = await getDoc(chatRef);
+      if (!snap.exists()) {
+        const createPayload: Record<string, unknown> = {
+          chatId: safeChatId,
+          ownerUid: user.uid,
+          accountUid: cleanAccountUid,
+          senderEmail,
+          senderName: cleanName,
+          senderAvatar: cleanAvatar,
+          senderRoleLabel: input.senderRoleLabel,
+          lastMessageText: previewText,
+          lastMessageSenderRole: 'admin',
+          lastMessageAtMs: nowMs,
+          unreadByOwner: 1,
+          unreadByAdmin: 0,
+          adminTypingAtMs: 0,
+          ownerTypingAtMs: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanPhone) createPayload.senderPhone = cleanPhone;
+        batch.set(chatRef, createPayload);
+      } else {
+        const existingData = snap.data() as Record<string, unknown>;
+        const prevUnread = Math.max(0, Math.round(Number(existingData.unreadByOwner) || 0));
+        const updatePatch: Record<string, unknown> = {
+          accountUid: cleanAccountUid,
+          senderEmail,
+          senderName: cleanName,
+          senderAvatar: cleanAvatar,
+          senderRoleLabel: input.senderRoleLabel,
+          lastMessageText: previewText,
+          lastMessageSenderRole: 'admin',
+          lastMessageAtMs: nowMs,
+          unreadByOwner: Math.min(999, prevUnread + 1),
+          adminTypingAtMs: 0,
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanPhone) updatePatch.senderPhone = cleanPhone;
+        batch.update(chatRef, updatePatch);
+      }
+    } else {
+      const snap = await getDoc(chatRef);
+      if (!snap.exists()) throw new Error('CHAT_NOT_FOUND');
+      const existingData = snap.data() as Record<string, unknown>;
+      const prevUnreadAdmin = Math.max(0, Math.round(Number(existingData.unreadByAdmin) || 0));
+      batch.update(chatRef, {
+        lastMessageText: previewText,
+        lastMessageSenderRole: 'owner',
+        lastMessageAtMs: nowMs,
+        unreadByOwner: 0,
+        unreadByAdmin: Math.min(999, prevUnreadAdmin + 1),
+        ownerTypingAtMs: 0,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.set(msgRef, msgPayload);
+    await batch.commit();
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const err = new Error(ADMIN_FEEDBACK_RULES_PENDING_CODE);
+      err.name = 'FirestoreRulesPendingError';
+      throw err;
+    }
+    throw error;
+  }
+}
+
+export async function setAdminFeedbackTyping(input: {
+  chatId: string;
+  senderRole: AdminFeedbackSenderRole;
+  typing: boolean;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const safeChatId = sanitizeAuthUid(input.chatId);
+  if (!safeChatId) return;
+  try {
+    const chatRef = doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId);
+    const ts = input.typing ? Date.now() : 0;
+    if (input.senderRole === 'owner') {
+      await updateDoc(chatRef, {
+        ownerTypingAtMs: ts,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(chatRef, {
+        adminTypingAtMs: ts,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Ignore typing ping errors before thread creation
+  }
+}
+
+export async function markAdminFeedbackReadByOwner(chatId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const safeChatId = sanitizeAuthUid(chatId);
+  if (!safeChatId) return;
+  try {
+    await updateDoc(doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId), {
+      unreadByOwner: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore transient read-ack error
+  }
+}
+
+export async function markAdminFeedbackReadByAdmin(chatId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const safeChatId = sanitizeAuthUid(chatId);
+  if (!safeChatId) return;
+  try {
+    await updateDoc(doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId), {
+      unreadByAdmin: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore transient read-ack error
+  }
+}
+
+export async function saveAdminFeedbackProfile(input: {
+  accountUid: string;
+  senderName: string;
+  senderAvatar?: string;
+  senderRoleLabel: 'SUPER ADMIN' | 'SUB-ADMIN';
+  senderPhone: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const safeChatId = sanitizeAuthUid(user.uid);
+  if (!safeChatId) return;
+  const senderEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+  const cleanName = (input.senderName.trim() || user.displayName || 'Admin').slice(0, 80);
+  const cleanAvatar = sanitizeAvatarUrl(input.senderAvatar || user.photoURL || '');
+  const cleanPhone = input.senderPhone.trim().slice(0, 40);
+  const cleanAccountUid = sanitizeDocId(input.accountUid, '91973015').slice(0, 32);
+
+  try {
+    const chatRef = doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId);
+    const snap = await getDoc(chatRef);
+    if (!snap.exists()) {
+      const createPayload: Record<string, unknown> = {
+        chatId: safeChatId,
+        ownerUid: user.uid,
+        accountUid: cleanAccountUid,
+        senderEmail,
+        senderName: cleanName,
+        senderAvatar: cleanAvatar,
+        senderRoleLabel: input.senderRoleLabel,
+        lastMessageText: '',
+        lastMessageSenderRole: '',
+        lastMessageAtMs: Date.now(),
+        unreadByOwner: 0,
+        unreadByAdmin: 0,
+        adminTypingAtMs: 0,
+        ownerTypingAtMs: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanPhone) createPayload.senderPhone = cleanPhone;
+      await setDoc(chatRef, createPayload);
+    } else {
+      const patch: Record<string, unknown> = {
+        accountUid: cleanAccountUid,
+        senderEmail,
+        senderName: cleanName,
+        senderAvatar: cleanAvatar,
+        senderRoleLabel: input.senderRoleLabel,
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanPhone) patch.senderPhone = cleanPhone;
+      await updateDoc(chatRef, patch);
+    }
+  } catch {
+    // Saved locally even if rules are pending publish
   }
 }

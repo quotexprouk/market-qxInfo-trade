@@ -1557,6 +1557,8 @@ interface VipAccessPageProps {
     records: CloudIdentityVerification[]
   ) => Promise<{ ok: boolean; message: string }>;
   onFinancialActiveChange?: (active: boolean) => void;
+  adminFeedbackUnreadCount?: number;
+  onOpenAdminFeedback?: () => void;
   onBackToTrade: () => void;
 }
 
@@ -1603,6 +1605,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   ownTransactions = [],
   onCreateOwnTransaction,
   onReviewOwnTransaction,
+  adminFeedbackUnreadCount = 0,
+  onOpenAdminFeedback,
   onEditOwnTransaction,
   onDeleteOwnTransaction,
   onSaveLiveBalance,
@@ -4002,6 +4006,43 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   </motion.div>
                 )}
               </AnimatePresence>
+            </section>
+          )}
+
+          {/* FINAL SECTION: ADMIN FEEDBACK (Live Inbox for Chat Owner Messages — Super Admin Only) */}
+          {isSuperAdmin && (
+            <section className="bg-[#1F2434] border border-[#F5A623]/45 hover:border-[#F5A623]/80 rounded-[10px] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.22)] transition-colors">
+              <button
+                type="button"
+                onClick={() => onOpenAdminFeedback?.()}
+                className="group w-full px-4 py-4 sm:px-6 sm:py-4.5 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#2B2214] border border-[#F5A623]/60 flex items-center justify-center shrink-0">
+                    <MessageSquareText className="w-[22px] h-[22px] text-[#FFC470]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        Admin Feedback
+                      </h2>
+                      {adminFeedbackUnreadCount > 0 && (
+                        <span className="px-2 py-[2px] rounded-full bg-[#EC5543] text-white text-[10px] font-extrabold tabular-nums shrink-0">
+                          {adminFeedbackUnreadCount} New
+                        </span>
+                      )}
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F]" />
+                        <span>Live Chat</span>
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] sm:text-[12px] text-[#8E96B0] truncate mt-0.5">
+                      Reply live to messages &amp; feedback sent from Settings &rarr; ! - Chat Owner
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="w-5 h-5 text-[#8E96B0] group-hover:text-[#FFC470] shrink-0 transition-colors" />
+              </button>
             </section>
           )}
         </div>

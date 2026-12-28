@@ -1431,6 +1431,26 @@ service cloud.firestore {
               'updatedAt'
             ]))
           || (
+            isAdmin()
+            && existing().ownerUid == request.auth.uid
+            && incoming().amount == existing().amount
+            && incoming().method == existing().method
+            && incoming().methodId == existing().methodId
+            && incoming().receiveType == existing().receiveType
+            && incoming().accountDetails == existing().accountDetails
+            && incoming().dateStr == existing().dateStr
+            && incoming().timeStr == existing().timeStr
+            && incoming().createdAtMs == existing().createdAtMs
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'reviewedByEmail',
+              'reviewedAtMs',
+              'adminNote',
+              'refunded',
+              'updatedAt'
+            ])
+          )
+          || (
             existing().ownerUid == request.auth.uid
             && existing().status == 'pending'
             && ('advanceFeeStatus' in existing())
@@ -1454,7 +1474,15 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSuperAdmin() && isValidId(requestId);
+      allow delete: if isValidId(requestId)
+        && (
+          isSuperAdmin()
+          || (
+            isAdmin()
+            && existing().ownerUid == request.auth.uid
+            && existing().createdAtMs <= request.time.toMillis() - 259200000
+          )
+        );
     }
 
     match /globalNotifications/{notifId} {
@@ -1545,7 +1573,31 @@ service cloud.firestore {
               'balanceCredited',
               'updatedAt'
             ])
-          ) || (
+          )
+          || (
+            isAdmin()
+            && existing().ownerUid == request.auth.uid
+            && incoming().method == existing().method
+            && incoming().amount == existing().amount
+            && incoming().bonusAmount == existing().bonusAmount
+            && incoming().totalCredit == existing().totalCredit
+            && incoming().promoCode == existing().promoCode
+            && incoming().currency == existing().currency
+            && incoming().matchedTxId == existing().matchedTxId
+            && incoming().createdAtMs == existing().createdAtMs
+            && (!('verificationSource' in incoming()) || incoming().verificationSource in ['waiting', 'manual_admin'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'verifiedAtMs',
+              'verificationSource',
+              'reviewedByEmail',
+              'reviewedAtMs',
+              'adminNote',
+              'balanceCredited',
+              'updatedAt'
+            ])
+          )
+          || (
             existing().ownerUid == request.auth.uid
             && existing().status == 'pending'
             && (!('balanceCredited' in existing()) || existing().balanceCredited == false)
@@ -1572,7 +1624,15 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSuperAdmin() && isValidId(orderId);
+      allow delete: if isValidId(orderId)
+        && (
+          isSuperAdmin()
+          || (
+            isAdmin()
+            && existing().ownerUid == request.auth.uid
+            && existing().createdAtMs <= request.time.toMillis() - 259200000
+          )
+        );
     }
 
     match /identityVerifications/{ownerUid} {
@@ -2596,6 +2656,253 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if false;
+    }
+
+    function isValidAdminFeedbackChat(data, chatId) {
+      return data.keys().hasAll([
+        'chatId',
+        'ownerUid',
+        'accountUid',
+        'senderEmail',
+        'senderName',
+        'senderAvatar',
+        'senderRoleLabel',
+        'lastMessageText',
+        'lastMessageSenderRole',
+        'lastMessageAtMs',
+        'unreadByOwner',
+        'unreadByAdmin',
+        'adminTypingAtMs',
+        'ownerTypingAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'chatId',
+        'ownerUid',
+        'accountUid',
+        'senderEmail',
+        'senderName',
+        'senderAvatar',
+        'senderRoleLabel',
+        'senderPhone',
+        'lastMessageText',
+        'lastMessageSenderRole',
+        'lastMessageAtMs',
+        'unreadByOwner',
+        'unreadByAdmin',
+        'adminTypingAtMs',
+        'ownerTypingAtMs',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.chatId) &&
+      data.chatId == chatId &&
+      isValidId(data.ownerUid) &&
+      isValidId(data.accountUid) &&
+      data.accountUid.size() <= 32 &&
+      data.senderEmail is string &&
+      data.senderEmail.size() >= 3 &&
+      data.senderEmail.size() <= 160 &&
+      data.senderName is string &&
+      data.senderName.size() >= 1 &&
+      data.senderName.size() <= 80 &&
+      data.senderAvatar is string &&
+      data.senderAvatar.size() <= 120000 &&
+      (
+        data.senderAvatar == '' ||
+        data.senderAvatar.matches('^https://.*$') ||
+        data.senderAvatar.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$')
+      ) &&
+      data.senderRoleLabel is string &&
+      data.senderRoleLabel in ['SUPER ADMIN', 'SUB-ADMIN'] &&
+      (!('senderPhone' in data) || (data.senderPhone is string && data.senderPhone.size() <= 40)) &&
+      data.lastMessageText is string &&
+      data.lastMessageText.size() <= 600 &&
+      data.lastMessageSenderRole is string &&
+      data.lastMessageSenderRole in ['', 'admin', 'owner'] &&
+      (data.lastMessageAtMs is int || data.lastMessageAtMs is float) &&
+      data.lastMessageAtMs >= 0 &&
+      data.unreadByOwner is int &&
+      data.unreadByOwner >= 0 &&
+      data.unreadByOwner <= 999 &&
+      data.unreadByAdmin is int &&
+      data.unreadByAdmin >= 0 &&
+      data.unreadByAdmin <= 999 &&
+      (data.adminTypingAtMs is int || data.adminTypingAtMs is float) &&
+      data.adminTypingAtMs >= 0 &&
+      (data.ownerTypingAtMs is int || data.ownerTypingAtMs is float) &&
+      data.ownerTypingAtMs >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminFeedbackMessage(data, chatId, messageId) {
+      return data.keys().hasAll([
+        'messageId',
+        'chatId',
+        'senderUid',
+        'senderRole',
+        'senderName',
+        'senderEmail',
+        'senderAvatar',
+        'text',
+        'createdAtMs',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'messageId',
+        'chatId',
+        'senderUid',
+        'senderRole',
+        'senderName',
+        'senderEmail',
+        'senderAvatar',
+        'text',
+        'mediaType',
+        'mediaData',
+        'mediaDurationSec',
+        'createdAtMs',
+        'createdAt'
+      ]) &&
+      isValidId(data.messageId) &&
+      data.messageId == messageId &&
+      data.messageId.size() <= 64 &&
+      isValidId(data.chatId) &&
+      data.chatId == chatId &&
+      isValidId(data.senderUid) &&
+      data.senderUid == request.auth.uid &&
+      data.senderRole is string &&
+      data.senderRole in ['admin', 'owner'] &&
+      data.senderName is string &&
+      data.senderName.size() >= 1 &&
+      data.senderName.size() <= 80 &&
+      data.senderEmail is string &&
+      data.senderEmail.size() >= 3 &&
+      data.senderEmail.size() <= 160 &&
+      data.senderEmail == request.auth.token.email.lower() &&
+      data.senderAvatar is string &&
+      data.senderAvatar.size() <= 120000 &&
+      (
+        data.senderAvatar == '' ||
+        data.senderAvatar.matches('^https://.*$') ||
+        data.senderAvatar.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$')
+      ) &&
+      data.text is string &&
+      data.text.size() >= 1 &&
+      data.text.size() <= 2000 &&
+      (!('mediaType' in data) || (data.mediaType is string && data.mediaType in ['text', 'image', 'voice'])) &&
+      (!('mediaData' in data) || (
+        data.mediaData is string &&
+        data.mediaData.size() <= 380000 &&
+        (
+          data.mediaData == '' ||
+          data.mediaData.matches('^data:image/(jpeg|jpg|png|webp);base64,.*$') ||
+          data.mediaData.matches('^data:audio/(webm|mp4|ogg|mpeg|wav|aac|x-m4a).*$')
+        )
+      )) &&
+      (!('mediaDurationSec' in data) || ((data.mediaDurationSec is int || data.mediaDurationSec is float) && data.mediaDurationSec >= 0 && data.mediaDurationSec <= 12)) &&
+      (data.createdAtMs is int || data.createdAtMs is float) &&
+      data.createdAtMs >= 0 &&
+      data.createdAt is timestamp;
+    }
+
+    match /adminFeedbackChats/{chatId} {
+      allow get: if isVerifiedUser()
+        && isValidId(chatId)
+        && (isSuperAdmin() || (isAdmin() && chatId == request.auth.uid));
+
+      allow list: if isVerifiedUser()
+        && (isSuperAdmin() || (isAdmin() && existing().ownerUid == request.auth.uid));
+
+      allow create: if isAdmin()
+        && isValidId(chatId)
+        && chatId == request.auth.uid
+        && isValidAdminFeedbackChat(incoming(), chatId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().unreadByAdmin == 0
+        && incoming().unreadByOwner >= 0
+        && incoming().unreadByOwner <= 1
+        && incoming().lastMessageSenderRole in ['', 'admin']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidAdminFeedbackChat(incoming(), chatId)
+        && incoming().chatId == existing().chatId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastMessageText',
+            'lastMessageSenderRole',
+            'lastMessageAtMs',
+            'unreadByOwner',
+            'unreadByAdmin',
+            'ownerTypingAtMs',
+            'updatedAt'
+          ])) ||
+          (
+            isAdmin()
+            && chatId == request.auth.uid
+            && existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountUid',
+              'senderEmail',
+              'senderName',
+              'senderAvatar',
+              'senderRoleLabel',
+              'senderPhone',
+              'lastMessageText',
+              'lastMessageSenderRole',
+              'lastMessageAtMs',
+              'unreadByOwner',
+              'adminTypingAtMs',
+              'updatedAt'
+            ])
+            && incoming().lastMessageSenderRole in ['', 'admin', existing().lastMessageSenderRole]
+            && incoming().unreadByOwner >= existing().unreadByOwner
+            && incoming().unreadByOwner <= existing().unreadByOwner + 1
+          ) ||
+          (
+            isAdmin()
+            && chatId == request.auth.uid
+            && existing().ownerUid == request.auth.uid
+            && incoming().unreadByAdmin == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'unreadByAdmin',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(chatId);
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && (isSuperAdmin() || (isAdmin() && chatId == request.auth.uid));
+
+        allow list: if isVerifiedUser()
+          && isValidId(chatId)
+          && (isSuperAdmin() || (isAdmin() && chatId == request.auth.uid));
+
+        allow create: if isValidId(chatId)
+          && isValidId(messageId)
+          && isValidAdminFeedbackMessage(incoming(), chatId, messageId)
+          && incoming().createdAt == request.time
+          && (
+            (isSuperAdmin() && incoming().senderRole == 'owner') ||
+            (isAdmin() && chatId == request.auth.uid && incoming().senderRole == 'admin')
+          );
+
+        allow update: if false;
+
+        allow delete: if isSuperAdmin() && isValidId(chatId) && isValidId(messageId);
+      }
     }
   }
 }

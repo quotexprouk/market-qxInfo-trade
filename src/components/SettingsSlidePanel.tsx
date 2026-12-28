@@ -9,6 +9,10 @@ import {
   Trash2,
   ArrowLeft,
   ArrowRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  MessageSquareText,
+  RotateCcw,
   Wallet,
 } from 'lucide-react';
 import {
@@ -26,6 +30,13 @@ interface SettingsSlidePanelProps {
   ownLiveBalance?: number;
   currencySymbol?: string;
   onOpenSetBalance?: () => void;
+  ownPendingDepositsCount?: number;
+  ownPendingWithdrawalsCount?: number;
+  onOpenDepositService?: () => void;
+  onOpenWithdrawalService?: () => void;
+  onOpenLeaderboardReset?: () => void;
+  unreadChatOwnerCount?: number;
+  onOpenChatOwner?: () => void;
   showVipAccess?: boolean;
   vipAccessReadOnly?: boolean;
   onOpenVipAccess?: () => void;
@@ -37,6 +48,13 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
   ownLiveBalance = 0,
   currencySymbol = '$',
   onOpenSetBalance,
+  ownPendingDepositsCount = 0,
+  ownPendingWithdrawalsCount = 0,
+  onOpenDepositService,
+  onOpenWithdrawalService,
+  onOpenLeaderboardReset,
+  unreadChatOwnerCount = 0,
+  onOpenChatOwner,
   showVipAccess = false,
   vipAccessReadOnly = true,
   onOpenVipAccess,
@@ -202,7 +220,124 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
 
-          {/* Third Button: VIP ACCESS (transferred from Account Switcher balance menu) */}
+          {/* 1. DEPOSIT SERVICE (below Set Balance — own account only, 3-day history) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenDepositService?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                  <ArrowDownToLine className="w-[17px] h-[17px] text-[#4DB8FF]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                      DEPOSIT SERVICE
+                    </span>
+                    {ownPendingDepositsCount > 0 && (
+                      <span className="px-1.5 py-[1px] rounded-[4px] bg-[#F5A623]/20 border border-[#F5A623]/55 text-[#FFC470] text-[10px] font-extrabold tabular-nums shrink-0">
+                        {ownPendingDepositsCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    My deposits &bull; Accept / Reject
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* 2. WITHDRAWAL SERVICE (below Deposit Service — own account only, 3-day history) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenWithdrawalService?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                  <ArrowUpFromLine className="w-[17px] h-[17px] text-[#2CE07F]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                      WITHDRAWAL SERVICE
+                    </span>
+                    {ownPendingWithdrawalsCount > 0 && (
+                      <span className="px-1.5 py-[1px] rounded-[4px] bg-[#F5A623]/20 border border-[#F5A623]/55 text-[#FFC470] text-[10px] font-extrabold tabular-nums shrink-0">
+                        {ownPendingWithdrawalsCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    My withdrawals &bull; Accept / Refund
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* 3. LEADERBOARD RESET (right below Withdrawal Service) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenLeaderboardReset?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2D1A1C] border border-[#EC5543]/50 flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-[17px] h-[17px] text-[#FF887A]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                    LEADERBOARD RESET
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    Reset personal P&amp;L to $0.00
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF887A] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* 4. ! - CHAT OWNER (live feedback chat with Owner) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenChatOwner?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#1A243B] border border-[#3B82F6]/55 flex items-center justify-center shrink-0">
+                  <MessageSquareText className="w-[17px] h-[17px] text-[#77CBFF]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
+                      ! - Chat Owner
+                    </span>
+                    {unreadChatOwnerCount > 0 && (
+                      <span className="px-1.5 py-[1px] rounded-full bg-[#EC5543] text-white text-[10px] font-extrabold tabular-nums shrink-0">
+                        {unreadChatOwnerCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    Live chat &bull; Send feedback to Owner
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#77CBFF] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* VIP ACCESS (transferred from Account Switcher balance menu) */}
           {showVipAccess && (
             <button
               type="button"

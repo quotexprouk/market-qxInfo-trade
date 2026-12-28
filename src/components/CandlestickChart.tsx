@@ -672,12 +672,20 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       return;
     }
 
+    const nowForResultGate = Date.now();
     const newlySettled: TradeOrder[] = [];
     for (const tr of modeTrades) {
       const prevSt = prevMap.get(tr.id);
+      const settledAtMs =
+        typeof tr.closedAtMs === 'number' && Number.isFinite(tr.closedAtMs) && tr.closedAtMs > 0
+          ? tr.closedAtMs
+          : tr.expiryTime;
+      const isFreshLiveSettlement =
+        Number.isFinite(settledAtMs) && nowForResultGate - settledAtMs <= 10_000;
       if (
         (tr.status === 'won' || tr.status === 'lost') &&
-        (prevSt === 'open' || prevSt === undefined)
+        prevSt === 'open' &&
+        isFreshLiveSettlement
       ) {
         newlySettled.push(tr);
       }

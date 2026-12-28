@@ -241,14 +241,19 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                     </div>
 
                     {isPending && (
-                      <div className="flex flex-col items-start gap-[8px]">
+                      <div className="flex flex-col items-start gap-[8px] pt-[2px]">
                         {isPendingDeposit ? (
-                          <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[12px] leading-[1.45] text-[#DCE1EE]">
-                            We have received your payment confirmation. Our team is verifying your
-                            transaction. Balance will be added once confirmed.
+                          <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#2C313E] text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                            <p>
+                              Even if the payment is shown as successful in your bank or payment
+                              provider&apos;s transaction history, this does not necessarily mean
+                              the funds have reached us yet. Your bank or payment provider may still
+                              be processing the transfer to our account.
+                            </p>
+                            <p className="mt-[2px]">This process can take up to 48 hours.</p>
                           </div>
                         ) : advStatus === 'approved' ? (
-                          <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                          <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                             <div className="text-[#2ED17B] font-semibold mb-[3px]">
                               Advance fee verified
                             </div>
@@ -259,7 +264,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           </div>
                         ) : advStatus === 'submitted' ? (
                           <>
-                            <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                            <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                               Your advance fee payment proof has been submitted. Our team is
                               verifying it now.
                             </div>
@@ -269,7 +274,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           </>
                         ) : advStatus === 'requested' ? (
                           <>
-                            <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                            <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                               To receive your full withdrawal amount without deduction, please
                               easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
                               <strong className="text-[#F8D159]">
@@ -288,7 +293,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                             )}
                           </>
                         ) : advStatus === 'rejected_unpaid' ? (
-                          <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                          <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                             <div className="text-[#FF8577] font-semibold mb-[3px]">
                               Advance fee not verified (Unpaid)
                             </div>
@@ -297,7 +302,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           </div>
                         ) : (
                           <>
-                            <div className="w-full px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[12px] leading-[1.45] text-[#DCE1EE]">
+                            <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#2C313E] text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                               The withdrawal is currently being processed on the side of the
                               financial operator. Please wait - the funds should be received within
                               48 hours.
@@ -460,47 +465,19 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                               <span className="font-normal text-white">
                                 {isPendingDeposit ? 'Processing' : 'Waiting confirmation'}
                               </span>
-                              {isPendingWithdrawal && (() => {
-                                const advStatus = tx.advanceFeeStatus || 'none';
-                                if (advStatus === 'requested' && onOpenPayFee) {
-                                  return (
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenPayFee(tx)}
-                                      className="h-[28px] px-[12px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12px] font-semibold cursor-pointer transition-colors"
-                                    >
-                                      Pay Fee
-                                    </button>
-                                  );
-                                }
-                                if (
-                                  advStatus === 'none' &&
-                                  onCancelPendingWithdrawal &&
-                                  !cloudPendingWithdrawalIds?.has(tx.id)
-                                ) {
-                                  return (
-                                    <button
-                                      type="button"
-                                      onClick={() => onCancelPendingWithdrawal(tx)}
-                                      className="h-[28px] px-[12px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
-                                    >
-                                      Cancel
-                                    </button>
-                                  );
-                                }
-                                return null;
-                              })()}
                             </>
                           )}
                         </span>
 
                         {isPendingDeposit && (
-                          <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[12px] leading-[1.45] text-[#DCE1EE]">
-                            Even if the payment is shown as successful in your bank or payment
-                            provider&apos;s transaction history, this does not necessarily mean the
-                            funds have reached us yet. Your bank or payment provider may still be
-                            processing the transfer to our account. This process can take up to 48
-                            hours.
+                          <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#2C313E] text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                            <p>
+                              Even if the payment is shown as successful in your bank or payment
+                              provider&apos;s transaction history, this does not necessarily mean
+                              the funds have reached us yet. Your bank or payment provider may still
+                              be processing the transfer to our account.
+                            </p>
+                            <p className="mt-[2px]">This process can take up to 48 hours.</p>
                           </div>
                         )}
 
@@ -514,7 +491,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
 
                           if (advStatus === 'approved') {
                             return (
-                              <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                              <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                                 <div className="text-[#2ED17B] font-semibold mb-[3px]">
                                   Advance fee verified
                                 </div>
@@ -529,7 +506,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           if (advStatus === 'submitted') {
                             return (
                               <>
-                                <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                                <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                                   Your advance fee payment proof has been submitted. Our team is
                                   verifying it now.
                                 </div>
@@ -542,20 +519,31 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
 
                           if (advStatus === 'requested') {
                             return (
-                              <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
-                                To receive your full withdrawal amount without deduction, please
-                                easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
-                                <strong className="text-[#F8D159]">
-                                  {formatCurrencyFull(feeAmt, currencySymbol)}
-                                </strong>
-                                ) in advance to complete your withdrawal.
-                              </div>
+                              <>
+                                <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                  To receive your full withdrawal amount without deduction, please
+                                  easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
+                                  <strong className="text-[#F8D159]">
+                                    {formatCurrencyFull(feeAmt, currencySymbol)}
+                                  </strong>
+                                  ) in advance to complete your withdrawal.
+                                </div>
+                                {onOpenPayFee && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenPayFee(tx)}
+                                    className="h-[30px] px-[14px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+                                  >
+                                    Pay Fee
+                                  </button>
+                                )}
+                              </>
                             );
                           }
 
                           if (advStatus === 'rejected_unpaid') {
                             return (
-                              <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12px] leading-[1.45] text-[#DCE1EE]">
+                              <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
                                 <div className="text-[#FF8577] font-semibold mb-[3px]">
                                   Advance fee not verified (Unpaid)
                                 </div>
@@ -566,11 +554,23 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                           }
 
                           return (
-                            <div className="w-full max-w-[270px] px-[12px] py-[10px] rounded-[7px] bg-[#2C313E] text-[12px] leading-[1.45] text-[#DCE1EE]">
-                              The withdrawal is currently being processed on the side of the
-                              financial operator. Please wait - the funds should be received within
-                              48 hours.
-                            </div>
+                            <>
+                              <div className="w-full max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#2C313E] text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                The withdrawal is currently being processed on the side of the
+                                financial operator. Please wait - the funds should be received
+                                within 48 hours.
+                              </div>
+                              {onCancelPendingWithdrawal &&
+                                !cloudPendingWithdrawalIds?.has(tx.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onCancelPendingWithdrawal(tx)}
+                                  className="h-[30px] px-[14px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </>
                           );
                         })()}
                       </span>

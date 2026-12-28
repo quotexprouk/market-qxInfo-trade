@@ -80,6 +80,9 @@ import {
 import { AdvancedChartsPage } from './components/AdvancedChartsPage';
 import { MiniAdvanceChartOverlay } from './components/MiniAdvanceChartOverlay';
 import { FinancialAccessOverlay } from './components/FinancialAccessWorkspace';
+import { AdminSelfServiceOverlay } from './components/AdminSelfServiceOverlay';
+import { AdminFeedbackChatOverlay } from './components/AdminFeedbackChatOverlay';
+import { LeaderboardResetOverlay } from './components/LeaderboardResetOverlay';
 import {
   AuthPage,
   clearDemoAuthSession,
@@ -217,6 +220,13 @@ import {
   subscribeVipAdminsList,
   VaultCaseStatus,
   HISTORY_RETENTION_MS,
+  SELF_SERVICE_HISTORY_RETENTION_MS,
+  adminDeleteOwnExpiredDepositRequest,
+  adminDeleteOwnExpiredWithdrawalRequest,
+  adminReviewOwnDepositRequest,
+  adminReviewOwnWithdrawalRequest,
+  subscribeAllAdminFeedbackChats,
+  subscribeMyAdminFeedbackChat,
   superAdminDeleteDepositRequest,
   superAdminDeleteWithdrawalRequest,
   superAdminEditDepositRequest,
@@ -255,6 +265,102 @@ function pruneExpiredTrades(list: TradeOrder[], nowMs = Date.now()): TradeOrder[
         : t.openTime;
     return !Number.isFinite(settledAt) || settledAt >= cutoffMs;
   });
+}
+
+const STALE_OFFLINE_SETTLE_GRACE_MS = 6_000;
+
+interface SilentTradeSettlementResult {
+  trades: TradeOrder[];
+  settledIds: string[];
+  settledStatusMap: Map<string, TradeOrder['status']>;
+  liveReturnDelta: number;
+  demoReturnDelta: number;
+  liveProfitDelta: number;
+  livePayoutTrades: Array<{ id: string; amount: number }>;
+}
+
+/**
+ * Deterministically settles any open trades whose expiryTime <= nowMs using the exact
+ * synchronized market snapshot at tr.expiryTime (never the stale current displayPrice).
+ */
+function settleExpiredTradesSilently(
+  list: TradeOrder[],
+  nowMs: number,
+  fallbackTimeframe: TimeframeKey = '1m'
+): SilentTradeSettlementResult {
+  const settledIds: string[] = [];
+  const settledStatusMap = new Map<string, TradeOrder['status']>();
+  const livePayoutTrades: Array<{ id: string; amount: number }> = [];
+  let liveReturnDelta = 0;
+  let demoReturnDelta = 0;
+  let liveProfitDelta = 0;
+
+  let anyChanged = false;
+  const nextTrades = list.map((tr) => {
+    if (
+      !tr ||
+      tr.status !== 'open' ||
+      !Number.isFinite(tr.expiryTime) ||
+      nowMs < tr.expiryTime
+    ) {
+      return tr;
+    }
+
+    anyChanged = true;
+    const pairObj = ASSET_PAIRS.find((p) => p.id === tr.pairId);
+    const settlePrice = pairObj
+      ? getDeterministicLiveSnapshot(pairObj, fallbackTimeframe, tr.expiryTime).displayPrice
+      : tr.priceHistory?.[tr.priceHistory.length - 1] ?? tr.entryPrice;
+
+    const won =
+      (tr.direction === 'buy' && settlePrice > tr.entryPrice) ||
+      (tr.direction === 'sell' && settlePrice < tr.entryPrice);
+    const draw = settlePrice === tr.entryPrice;
+    const profit = won
+      ? Number((tr.amount * (tr.payoutRate / 100)).toFixed(2))
+      : draw
+      ? 0
+      : Number((-tr.amount).toFixed(2));
+    const returnAmount = won
+      ? Number((tr.amount + profit).toFixed(2))
+      : draw
+      ? tr.amount
+      : 0;
+    const nextStatus: 'won' | 'lost' = won ? 'won' : 'lost';
+
+    const tradeMode = tr.accountMode ?? 'live';
+    if (returnAmount > 0) {
+      if (tradeMode === 'live') {
+        liveReturnDelta += returnAmount;
+        livePayoutTrades.push({ id: tr.id, amount: returnAmount });
+      } else {
+        demoReturnDelta += returnAmount;
+      }
+    }
+    if (tradeMode === 'live') {
+      liveProfitDelta += profit;
+    }
+
+    settledIds.push(tr.id);
+    settledStatusMap.set(tr.id, nextStatus);
+    return {
+      ...tr,
+      status: nextStatus,
+      closePrice: settlePrice,
+      closedAtMs: tr.expiryTime,
+      profit,
+    };
+  });
+
+  return {
+    trades: anyChanged ? nextTrades : list,
+    settledIds,
+    settledStatusMap,
+    liveReturnDelta: Number(liveReturnDelta.toFixed(2)),
+    demoReturnDelta: Number(demoReturnDelta.toFixed(2)),
+    liveProfitDelta: Number(liveProfitDelta.toFixed(2)),
+    livePayoutTrades,
+  };
 }
 
 interface LocalChartState {
@@ -1067,6 +1173,14 @@ function AppWorkspace() {
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
   const [setBalanceOverlayOpen, setSetBalanceOverlayOpen] = useState(false);
+  const [selfServiceModal, setSelfServiceModal] = useState<'deposit' | 'withdrawal' | null>(null);
+  const cleanedSelfServiceKeysRef = useRef<Set<string>>(new Set());
+  const [leaderboardResetOpen, setLeaderboardResetOpen] = useState(false);
+  const [feedbackChatMode, setFeedbackChatMode] = useState<'chatOwner' | 'ownerInbox' | null>(null);
+  const [unreadChatOwnerCount, setUnreadChatOwnerCount] = useState<number>(0);
+  const [adminFeedbackUnreadCount, setAdminFeedbackUnreadCount] = useState<number>(0);
+  const prevChatOwnerUnreadRef = useRef<number>(0);
+  const prevOwnerInboxUnreadRef = useRef<number>(0);
   const [moreInitialSubMode, setMoreInitialSubMode] = useState<'menu' | 'signals'>('menu');
   const [vipIndicatorsFromSignals, setVipIndicatorsFromSignals] = useState(false);
   const [mobileOrdersOpen, setMobileOrdersOpen] = useState(false);
@@ -2821,13 +2935,12 @@ function AppWorkspace() {
     myCloudWithdrawals.some((w) => w.status === 'pending') ||
     loadLocalWithdrawals(activeAccountId).some((w) => w.status === 'pending');
 
-  // Real-time personal withdrawal requests — sleeps unless Withdrawal/Payments/PayFee or pending exists
+  // Real-time personal withdrawal requests — always active while signed in (no sleep)
   useEffect(() => {
-    if (!authUid) {
+    if (!authUid || !authEmailVerified) {
       setMyCloudWithdrawals([]);
       return;
     }
-    if (!isUserWithdrawalFlowActive) return;
     const unsub = subscribeMyCloudWithdrawalRequests(
       authUid,
       (list) => {
@@ -2840,16 +2953,12 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid, isUserWithdrawalFlowActive]);
+  }, [authUid, authEmailVerified]);
 
-  // Real-time ALL users withdrawal requests strictly for Super Admins (active immediately inside VIP Access)
+  // Real-time ALL users withdrawal requests strictly for Super Admins — always active (no sleep)
   useEffect(() => {
-    if (!isSuperAdmin || !authUid) {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) {
       setAdminWithdrawalRequests([]);
-      cleanedExpiredWithdrawalsRef.current = false;
-      return;
-    }
-    if (!isVipAccessActive) {
       cleanedExpiredWithdrawalsRef.current = false;
       return;
     }
@@ -2872,15 +2981,14 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid, isVipAccessActive]);
+  }, [isSuperAdmin, authUid, authEmailVerified]);
 
-  // Real-time personal deposit requests — sleeps unless Deposit modal / Payments / Withdrawal or pending exists
+  // Real-time personal deposit requests — always active while signed in (no sleep)
   useEffect(() => {
-    if (!authUid) {
+    if (!authUid || !authEmailVerified) {
       setMyCloudDeposits([]);
       return;
     }
-    if (!isUserDepositFlowActive) return;
     const unsub = subscribeMyCloudDepositRequests(
       authUid,
       (list) => {
@@ -2893,16 +3001,12 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid, isUserDepositFlowActive]);
+  }, [authUid, authEmailVerified]);
 
-  // Real-time ALL users deposit requests strictly for Super Admins (active immediately inside VIP Access)
+  // Real-time ALL users deposit requests strictly for Super Admins — always active (no sleep)
   useEffect(() => {
-    if (!isSuperAdmin || !authUid) {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) {
       setAdminDepositRequests([]);
-      cleanedExpiredDepositsRef.current = false;
-      return;
-    }
-    if (!isVipAccessActive) {
       cleanedExpiredDepositsRef.current = false;
       return;
     }
@@ -2925,7 +3029,77 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [isSuperAdmin, authUid, isVipAccessActive]);
+  }, [isSuperAdmin, authUid, authEmailVerified]);
+
+  // Auto-clean own-account Deposit/Withdrawal Service records older than 3 days (strictly own account only)
+  useEffect(() => {
+    if ((!isSuperAdmin && !isCloudAdmin) || !authUid || !authEmailVerified) return;
+    if (!selfServiceModal) return;
+    const cutoffMs = Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS;
+
+    if (selfServiceModal === 'deposit') {
+      const expired = myCloudDeposits.filter(
+        (d) => d.ownerUid === authUid && d.createdAtMs > 0 && d.createdAtMs < cutoffMs
+      );
+      for (const req of expired.slice(0, 20)) {
+        const key = `dep:${req.orderId}`;
+        if (cleanedSelfServiceKeysRef.current.has(key)) continue;
+        cleanedSelfServiceKeysRef.current.add(key);
+        void adminDeleteOwnExpiredDepositRequest(req.orderId, authUid, req.createdAtMs).catch(
+          () => {}
+        );
+      }
+    } else if (selfServiceModal === 'withdrawal') {
+      const expired = myCloudWithdrawals.filter(
+        (w) => w.ownerUid === authUid && w.createdAtMs > 0 && w.createdAtMs < cutoffMs
+      );
+      for (const req of expired.slice(0, 20)) {
+        const key = `wd:${req.requestId}`;
+        if (cleanedSelfServiceKeysRef.current.has(key)) continue;
+        cleanedSelfServiceKeysRef.current.add(key);
+        void adminDeleteOwnExpiredWithdrawalRequest(
+          req.requestId,
+          authUid,
+          req.createdAtMs
+        ).catch(() => {});
+      }
+    }
+  }, [isSuperAdmin, isCloudAdmin, authUid, authEmailVerified, selfServiceModal, myCloudDeposits, myCloudWithdrawals]);
+
+  // Real-time unread badges & toast notifications for Chat Owner <-> Admin Feedback
+  useEffect(() => {
+    if ((!isSuperAdmin && !isCloudAdmin) || !authUid || !authEmailVerified) {
+      setUnreadChatOwnerCount(0);
+      prevChatOwnerUnreadRef.current = 0;
+      return;
+    }
+    const unsub = subscribeMyAdminFeedbackChat(authUid, (chat) => {
+      const nextUnread = chat?.unreadByAdmin ?? 0;
+      if (nextUnread > prevChatOwnerUnreadRef.current && feedbackChatMode !== 'chatOwner') {
+        showAdminVipNotice('New reply from Owner in ! - Chat Owner.');
+      }
+      prevChatOwnerUnreadRef.current = nextUnread;
+      setUnreadChatOwnerCount(nextUnread);
+    });
+    return () => unsub();
+  }, [isSuperAdmin, isCloudAdmin, authUid, authEmailVerified, feedbackChatMode, showAdminVipNotice]);
+
+  useEffect(() => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) {
+      setAdminFeedbackUnreadCount(0);
+      prevOwnerInboxUnreadRef.current = 0;
+      return;
+    }
+    const unsub = subscribeAllAdminFeedbackChats((chats) => {
+      const total = chats.reduce((sum, c) => sum + c.unreadByOwner, 0);
+      if (total > prevOwnerInboxUnreadRef.current && feedbackChatMode !== 'ownerInbox') {
+        showAdminVipNotice('New message in VIP Access → Admin Feedback.');
+      }
+      prevOwnerInboxUnreadRef.current = total;
+      setAdminFeedbackUnreadCount(total);
+    });
+    return () => unsub();
+  }, [isSuperAdmin, authUid, authEmailVerified, feedbackChatMode, showAdminVipNotice]);
 
   // Keep latest values in a ref so one-shot wallet initialization doesn't re-run on balance ticks
   const initialWalletSyncPayloadRef = useRef({
@@ -3407,13 +3581,64 @@ function AppWorkspace() {
         const cloudOnlyTrades: TradeOrder[] = pruneExpiredTrades(
           cloudState.trades.map((ct) => ({ ...ct }))
         );
-        const merged = pruneExpiredTrades(
+        const rawMerged = pruneExpiredTrades(
           isFirstHydration
             ? activeLocalOpenTrades.length > 0
               ? mergeCloudAndLocalTrades(cloudState.trades, activeLocalOpenTrades)
               : cloudOnlyTrades
             : mergeCloudAndLocalTrades(cloudState.trades, latestTradesRef.current)
         );
+
+        // Silently settle any trades that expired while offline so they never pop up,
+        // play win/loss sounds, or jump balance on return/re-login.
+        const cloudOpenIds = new Set<string>(
+          cloudState.trades.filter((ct) => ct.status === 'open').map((ct) => ct.id)
+        );
+        const hydrationTf = (() => {
+          try {
+            return loadLocalChartState().timeframe;
+          } catch {
+            return '1m' as TimeframeKey;
+          }
+        })();
+        const offlineSettled = settleExpiredTradesSilently(
+          rawMerged,
+          nowForHydration,
+          hydrationTf
+        );
+        const merged = offlineSettled.trades;
+
+        if (offlineSettled.settledIds.length > 0) {
+          for (const sid of offlineSettled.settledIds) {
+            settledTradeIdsRef.current.add(sid);
+            const settledSt = offlineSettled.settledStatusMap.get(sid);
+            if (settledSt) {
+              prevTradeStatusForSoundRef.current.set(sid, settledSt);
+            }
+          }
+        }
+        // Seed sound ref for already-settled historical/cloud trades so sounds never trigger on hydration
+        if (isFirstHydration) {
+          for (const tr of merged) {
+            if (tr.status !== 'open' && tr.status !== 'pending') {
+              prevTradeStatusForSoundRef.current.set(tr.id, tr.status);
+            }
+          }
+        } else {
+          for (const tr of merged) {
+            const settledAt =
+              typeof tr.closedAtMs === 'number' && Number.isFinite(tr.closedAtMs) && tr.closedAtMs > 0
+                ? tr.closedAtMs
+                : tr.expiryTime;
+            if (
+              (tr.status === 'won' || tr.status === 'lost' || tr.status === 'early_closed') &&
+              nowForHydration - settledAt > STALE_OFFLINE_SETTLE_GRACE_MS
+            ) {
+              prevTradeStatusForSoundRef.current.set(tr.id, tr.status);
+            }
+          }
+        }
+
         const cloudOnlySig = buildTradeSyncSignature(cloudState.trades);
         const mergedSig = buildTradeSyncSignature(merged);
         const currentLocalSig = buildTradeSyncSignature(latestTradesRef.current);
@@ -3422,7 +3647,12 @@ function AppWorkspace() {
           didHydrateTradesUidRef.current = authUid;
           setCloudTradesHydratedForUid(authUid);
 
-          if (mergedSig !== currentLocalSig || merged.length !== latestTradesRef.current.length) {
+          if (
+            mergedSig !== currentLocalSig ||
+            merged.length !== latestTradesRef.current.length ||
+            offlineSettled.settledIds.length > 0
+          ) {
+            latestTradesRef.current = merged;
             setTrades(merged);
             try {
               localStorage.setItem('qx_user_trades_v1', JSON.stringify(merged.slice(0, 250)));
@@ -3431,13 +3661,60 @@ function AppWorkspace() {
             }
           }
 
+          // Reconcile payouts ONLY for live trades that were still marked 'open' in cloudState
+          // (already-settled cloud trades are never double-credited on re-login).
+          const pendingCloudOpenLivePayouts = offlineSettled.livePayoutTrades.filter((p) =>
+            cloudOpenIds.has(p.id)
+          );
+          const targetAccountUid =
+            cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
+          if (pendingCloudOpenLivePayouts.length > 0 && targetAccountUid && auth.currentUser?.emailVerified) {
+            const totalCloudPayout = Number(
+              pendingCloudOpenLivePayouts.reduce((acc, p) => acc + p.amount, 0).toFixed(2)
+            );
+            const nextLive = Number((liveBalanceRef.current + totalCloudPayout).toFixed(2));
+            liveBalanceRef.current = nextLive;
+            setLiveBalance(nextLive);
+            try {
+              localStorage.setItem('qx_live_balance_v1', String(nextLive));
+            } catch {
+              // Ignore storage error
+            }
+            for (const payout of pendingCloudOpenLivePayouts) {
+              pendingLivePayoutCountRef.current += 1;
+              void syncMyLiveTradePayoutToCloudWallet({
+                accountUid: targetAccountUid,
+                tradeId: payout.id,
+                payoutAmount: payout.amount,
+              })
+                .then((res) => {
+                  if (res.ok && typeof res.newLiveBalance === 'number') {
+                    lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
+                      2
+                    )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
+                  }
+                })
+                .finally(() => {
+                  pendingLivePayoutCountRef.current = Math.max(
+                    0,
+                    pendingLivePayoutCountRef.current - 1
+                  );
+                });
+            }
+          }
+
           // Hydrate Demo balance & Account mode if not overridden by an already-hydrated wallet
           if (didHydrateWalletUidRef.current !== authUid) {
-            setDemoBalance((prev) =>
-              prev === cloudState.demoBalance ? prev : cloudState.demoBalance
-            );
+            const demoOfflineBonus = offlineSettled.settledIds.some((id) => {
+              const t = merged.find((item) => item.id === id);
+              return t && (t.accountMode ?? 'live') === 'demo' && cloudOpenIds.has(id);
+            })
+              ? offlineSettled.demoReturnDelta
+              : 0;
+            const targetDemo = Number((cloudState.demoBalance + demoOfflineBonus).toFixed(2));
+            setDemoBalance((prev) => (prev === targetDemo ? prev : targetDemo));
             try {
-              localStorage.setItem('qx_demo_balance_v1', String(cloudState.demoBalance));
+              localStorage.setItem('qx_demo_balance_v1', String(targetDemo));
             } catch {
               // Ignore storage error
             }
@@ -3447,6 +3724,27 @@ function AppWorkspace() {
             localStorage.setItem('qx_account_mode_v1', cloudState.accountMode);
           } catch {
             // Ignore storage error
+          }
+
+          // Immediately persist silently settled offline trades to cloud so next login sees them closed
+          if (offlineSettled.settledIds.length > 0 && auth.currentUser?.emailVerified) {
+            const settledSig = `${mergedSig}|${liveBalanceRef.current.toFixed(
+              2
+            )}|${demoBalanceRef.current.toFixed(2)}|${cloudState.currency}|${cloudState.accountMode}`;
+            lastCloudTradeStateSigRef.current = settledSig;
+            void saveMyCloudTradeState({
+              accountUid: targetAccountUid || initialWalletSyncPayloadRef.current.accountUid,
+              trades: merged,
+              liveBalance: liveBalanceRef.current,
+              demoBalance: demoBalanceRef.current,
+              currency: cloudState.currency,
+              accountMode: cloudState.accountMode,
+            }).catch(() => {
+              if (lastCloudTradeStateSigRef.current === settledSig) {
+                lastCloudTradeStateSigRef.current = '';
+              }
+            });
+            return;
           }
 
           const hydratedSig = `${cloudOnlySig}|${liveBalanceRef.current.toFixed(
@@ -3459,6 +3757,7 @@ function AppWorkspace() {
 
         // Subsequent live cross-device update from another active device
         if (mergedSig !== currentLocalSig && cloudOnlySig !== currentLocalSig) {
+          latestTradesRef.current = merged;
           setTrades(merged);
           try {
             localStorage.setItem('qx_user_trades_v1', JSON.stringify(merged.slice(0, 250)));
@@ -3627,16 +3926,14 @@ function AppWorkspace() {
     });
   }, [myIdentityVerification]);
 
-  // Admin real-time subscriptions for all cloud wallets, profiles & identity verifications
-  // (attached only while VIP Access is open to avoid heavy background read & base64 KYC downloads)
+  // Admin real-time subscriptions for lightweight cloud wallets & profiles:
+  // Always active for Super Admins so instant deposit/withdrawal approvals never miss user records;
+  // gated by VIP Access for Sub-Admins. Heavy base64 KYC docs stay gated by VIP Access.
   useEffect(() => {
-    if (!isCloudAdmin || !authUid) {
-      setAdminIdentityVerifications([]);
-      setAdminIdentityVerificationLogs([]);
-      setAdminVerifiedVaultRecords([]);
+    if (!isCloudAdmin || !authUid || !authEmailVerified) {
       return;
     }
-    if (!isVipAccessActive) return;
+    if (!isSuperAdmin && !isVipAccessActive) return;
     const unsubWallets = subscribeAdminCloudWallets(
       (list) => {
         setCloudWallets((prev) => {
@@ -3701,6 +3998,19 @@ function AppWorkspace() {
       },
       (err) => console.error('Admin profiles listener warning:', err)
     );
+    return () => {
+      unsubWallets();
+      unsubProfiles();
+    };
+  }, [isCloudAdmin, isSuperAdmin, authUid, authEmailVerified, isVipAccessActive]);
+
+  useEffect(() => {
+    if (!isCloudAdmin || !authUid || !isVipAccessActive) {
+      setAdminIdentityVerifications([]);
+      setAdminIdentityVerificationLogs([]);
+      setAdminVerifiedVaultRecords([]);
+      return;
+    }
     const unsubIdentityVerifications = DOC_VERIFICATION_ADMIN_UNAVAILABLE
       ? () => {}
       : subscribeAdminIdentityVerifications(
@@ -3720,8 +4030,6 @@ function AppWorkspace() {
           (err) => console.error('Admin verified document vault listener warning:', err)
         );
     return () => {
-      unsubWallets();
-      unsubProfiles();
       unsubIdentityVerifications();
       unsubIdentityLogs();
       unsubVerifiedVault();
@@ -4443,9 +4751,34 @@ function AppWorkspace() {
       if (raw) {
         const parsed = JSON.parse(raw) as TradeOrder[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return pruneExpiredTrades(
+          const pruned = pruneExpiredTrades(
             parsed.filter((t) => t && !INITIAL_SEEDED_TRADE_IDS.has(t.id))
           );
+          const settledOffline = settleExpiredTradesSilently(
+            pruned,
+            getOfficialUtcNow(),
+            timeframe
+          );
+          if (settledOffline.settledIds.length > 0) {
+            try {
+              localStorage.setItem(
+                'qx_user_trades_v1',
+                JSON.stringify(settledOffline.trades.slice(0, 250))
+              );
+              if (settledOffline.demoReturnDelta > 0) {
+                const curDemo = Number(localStorage.getItem('qx_demo_balance_v1') || '10000');
+                if (Number.isFinite(curDemo)) {
+                  localStorage.setItem(
+                    'qx_demo_balance_v1',
+                    String(Number((curDemo + settledOffline.demoReturnDelta).toFixed(2)))
+                  );
+                }
+              }
+            } catch {
+              // Ignore storage error
+            }
+          }
+          return settledOffline.trades;
         }
       }
     } catch {
@@ -6271,18 +6604,23 @@ function AppWorkspace() {
     const livePayoutTrades: Array<{ id: string; amount: number }> = [];
     const settlements = new Map<
       string,
-      { status: 'won' | 'lost'; closePrice: number; profit: number }
+      { status: 'won' | 'lost'; closePrice: number; profit: number; closedAtMs: number }
     >();
 
     for (const tr of expired) {
       settledTradeIdsRef.current.add(tr.id);
+      const isStaleOffline = utcNowMs - tr.expiryTime > STALE_OFFLINE_SETTLE_GRACE_MS;
+      const pairObj = ASSET_PAIRS.find((p) => p.id === tr.pairId);
       const trList = candlesMap[tr.pairId];
-      const settlePrice =
-        tr.pairId === activePair.id
-          ? displayPrice
-          : trList?.[trList.length - 1]?.close ??
-            tr.priceHistory?.[tr.priceHistory.length - 1] ??
-            tr.entryPrice;
+      const settlePrice = isStaleOffline
+        ? pairObj
+          ? getDeterministicLiveSnapshot(pairObj, timeframe, tr.expiryTime).displayPrice
+          : tr.priceHistory?.[tr.priceHistory.length - 1] ?? tr.entryPrice
+        : tr.pairId === activePair.id
+        ? displayPrice
+        : trList?.[trList.length - 1]?.close ??
+          tr.priceHistory?.[tr.priceHistory.length - 1] ??
+          tr.entryPrice;
       const won =
         (tr.direction === 'buy' && settlePrice > tr.entryPrice) ||
         (tr.direction === 'sell' && settlePrice < tr.entryPrice);
@@ -6297,6 +6635,12 @@ function AppWorkspace() {
         : draw
         ? tr.amount
         : 0;
+      const nextStatus: 'won' | 'lost' = won ? 'won' : 'lost';
+
+      // Suppress win/loss sound for trades that expired while offline or tab was backgrounded
+      if (isStaleOffline) {
+        prevTradeStatusForSoundRef.current.set(tr.id, nextStatus);
+      }
 
       const tradeMode = tr.accountMode ?? 'live';
       if (returnAmount > 0) {
@@ -6312,9 +6656,10 @@ function AppWorkspace() {
       }
 
       settlements.set(tr.id, {
-        status: won ? 'won' : 'lost',
+        status: nextStatus,
         closePrice: settlePrice,
         profit,
+        closedAtMs: isStaleOffline ? tr.expiryTime : utcNowMs,
       });
     }
 
@@ -6364,7 +6709,7 @@ function AppWorkspace() {
       const deltaLoss = liveProfitDelta;
       setDailyNetLoss((prevLoss) => Math.max(0, Number((prevLoss - deltaLoss).toFixed(2))));
     }
-  }, [utcNowMs, displayPrice, activePair.id, candlesMap, authUid]);
+  }, [utcNowMs, displayPrice, activePair.id, candlesMap, authUid, timeframe]);
 
   const prevTradeStatusForSoundRef = useRef<Map<string, TradeOrder['status']>>(new Map());
   const tradeLossSoundInitRef = useRef(false);
@@ -6381,13 +6726,20 @@ function AppWorkspace() {
       return;
     }
 
+    const nowSyncedMs = getSyncedUtcNow();
     let wonCount = 0;
     let lostCount = 0;
     for (const tr of trades) {
       const prevSt = prevMap.get(tr.id);
-      if (tr.status === 'won' && prevSt === 'open') {
+      const settledAtMs =
+        typeof tr.closedAtMs === 'number' && Number.isFinite(tr.closedAtMs) && tr.closedAtMs > 0
+          ? tr.closedAtMs
+          : tr.expiryTime;
+      const isFreshLiveResult =
+        Number.isFinite(settledAtMs) && nowSyncedMs - settledAtMs <= STALE_OFFLINE_SETTLE_GRACE_MS;
+      if (isFreshLiveResult && tr.status === 'won' && prevSt === 'open') {
         wonCount += 1;
-      } else if (tr.status === 'lost' && prevSt === 'open') {
+      } else if (isFreshLiveResult && tr.status === 'lost' && prevSt === 'open') {
         lostCount += 1;
       }
       prevMap.set(tr.id, tr.status);
@@ -7355,7 +7707,7 @@ function AppWorkspace() {
       if (!auth.currentUser?.emailVerified) return false;
       return createCloudWithdrawalRequest({
         requestId: req.requestId,
-        accountUid: activeAccountId,
+        accountUid: cloudWalletAccountUidRef.current || activeAccountId,
         userEmail: authEmail || activeAccountEmail,
         firstName: req.firstName,
         lastName: req.lastName,
@@ -8264,6 +8616,43 @@ function AppWorkspace() {
               if (!isSuperAdmin && !isCloudAdmin) return;
               setSetBalanceOverlayOpen(true);
             }}
+            ownPendingDepositsCount={
+              authUid
+                ? myCloudDeposits.filter(
+                    (d) =>
+                      d.ownerUid === authUid &&
+                      d.status === 'pending' &&
+                      d.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
+                  ).length
+                : 0
+            }
+            ownPendingWithdrawalsCount={
+              authUid
+                ? myCloudWithdrawals.filter(
+                    (w) =>
+                      w.ownerUid === authUid &&
+                      w.status === 'pending' &&
+                      w.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
+                  ).length
+                : 0
+            }
+            onOpenDepositService={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSelfServiceModal('deposit');
+            }}
+            onOpenWithdrawalService={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSelfServiceModal('withdrawal');
+            }}
+            onOpenLeaderboardReset={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setLeaderboardResetOpen(true);
+            }}
+            unreadChatOwnerCount={unreadChatOwnerCount}
+            onOpenChatOwner={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setFeedbackChatMode('chatOwner');
+            }}
             showVipAccess={isCloudAdmin || myVipMemberGranted}
             vipAccessReadOnly={!isCloudAdmin}
             onOpenVipAccess={() => {
@@ -8904,6 +9293,11 @@ function AppWorkspace() {
                   }}
                   depositRequests={adminDepositRequests}
                   depositRulesPending={depositRulesPending}
+                  adminFeedbackUnreadCount={adminFeedbackUnreadCount}
+                  onOpenAdminFeedback={() => {
+                    if (!isSuperAdmin) return;
+                    setFeedbackChatMode('ownerInbox');
+                  }}
                   onReviewDeposit={async (req, nextStatus: DepositRequestStatus, options) => {
                     if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
                       return {
@@ -10606,6 +11000,205 @@ function AppWorkspace() {
           }}
           onSwitchToLive={() => setAccountMode('live')}
           onOpenMyAccount={() => handleSidebarSelect('account')}
+        />
+      )}
+
+      {/* Admin Only: Own-Account DEPOSIT SERVICE & WITHDRAWAL SERVICE (3-Day Auto-Clean) */}
+      {(isSuperAdmin || isCloudAdmin) && (
+        <AdminSelfServiceOverlay
+          mode={selfServiceModal}
+          ownAccountUid={cloudWalletAccountUidRef.current || activeAccountId}
+          ownAccountEmail={authEmail || activeAccountEmail}
+          ownRoleLabel={isSuperAdmin ? 'SUPER ADMIN' : 'SUB-ADMIN'}
+          ownCurrency={accountCurrency}
+          ownLiveBalance={liveBalance}
+          ownDeposits={
+            authUid ? myCloudDeposits.filter((d) => d.ownerUid === authUid) : []
+          }
+          ownWithdrawals={
+            authUid ? myCloudWithdrawals.filter((w) => w.ownerUid === authUid) : []
+          }
+          onClose={() => setSelfServiceModal(null)}
+          onReviewOwnDeposit={async (req, nextStatus, options) => {
+            if ((!isSuperAdmin && !isCloudAdmin) || !authUid || !auth.currentUser?.emailVerified) {
+              return {
+                ok: false,
+                message: 'Verified Super Admin or Sub-Admin sign-in is required.',
+              };
+            }
+            if (req.ownerUid !== authUid) {
+              return {
+                ok: false,
+                message: 'You can only manage deposit requests from your own account.',
+              };
+            }
+            try {
+              const willCredit = Boolean(
+                nextStatus === 'succeeded' &&
+                  options?.creditLiveBalance &&
+                  !req.balanceCredited
+              );
+              await adminReviewOwnDepositRequest({
+                orderId: req.orderId,
+                ownerUid: authUid,
+                status: nextStatus,
+                adminNote:
+                  nextStatus === 'succeeded'
+                    ? 'Approved via Deposit Service'
+                    : 'Rejected via Deposit Service',
+                balanceCredited: willCredit ? true : Boolean(req.balanceCredited),
+              });
+              if (willCredit) {
+                const creditAmount = Number((req.totalCredit || req.amount || 0).toFixed(2));
+                if (creditAmount > 0) {
+                  const targetUser =
+                    syncedManagedUsersRef.current.find(
+                      (u) =>
+                        u.id === activeManagedUserId ||
+                        u.cloudOwnerUid === authUid ||
+                        u.uid === activeAccountId
+                    ) ?? null;
+                  const nextLive = Number((liveBalance + creditAmount).toFixed(2));
+                  if (targetUser) {
+                    await handleSetUserLiveBalance(targetUser, nextLive);
+                  } else {
+                    setLiveBalance(nextLive);
+                    try {
+                      localStorage.setItem('qx_live_balance_v1', String(nextLive));
+                    } catch {
+                      // Ignore storage error
+                    }
+                  }
+                }
+              }
+              return {
+                ok: true,
+                message:
+                  nextStatus === 'succeeded'
+                    ? willCredit
+                      ? `Deposit #${req.orderId} accepted and credited to your Live Balance.`
+                      : `Deposit #${req.orderId} marked Succeeded.`
+                    : `Deposit #${req.orderId} rejected.`,
+              };
+            } catch (err) {
+              console.error('Own deposit review error:', err);
+              return {
+                ok: false,
+                message:
+                  'Could not update deposit in Firestore. Please ensure the latest firestore.rules are published.',
+              };
+            }
+          }}
+          onReviewOwnWithdrawal={async (req, nextStatus, options) => {
+            if ((!isSuperAdmin && !isCloudAdmin) || !authUid || !auth.currentUser?.emailVerified) {
+              return {
+                ok: false,
+                message: 'Verified Super Admin or Sub-Admin sign-in is required.',
+              };
+            }
+            if (req.ownerUid !== authUid) {
+              return {
+                ok: false,
+                message: 'You can only manage withdrawal requests from your own account.',
+              };
+            }
+            try {
+              const willRefund = Boolean(
+                nextStatus === 'failed' &&
+                  options?.refundLiveBalance &&
+                  !req.refunded
+              );
+              await adminReviewOwnWithdrawalRequest({
+                requestId: req.requestId,
+                ownerUid: authUid,
+                status: nextStatus,
+                adminNote: willRefund
+                  ? 'Rejected & refunded via Withdrawal Service'
+                  : nextStatus === 'succeeded'
+                  ? 'Approved via Withdrawal Service'
+                  : 'Rejected via Withdrawal Service',
+                refunded: willRefund ? true : Boolean(req.refunded),
+              });
+              if (willRefund && req.amount > 0) {
+                const targetUser =
+                  syncedManagedUsersRef.current.find(
+                    (u) =>
+                      u.id === activeManagedUserId ||
+                      u.cloudOwnerUid === authUid ||
+                      u.uid === activeAccountId
+                  ) ?? null;
+                const nextLive = Number((liveBalance + req.amount).toFixed(2));
+                if (targetUser) {
+                  await handleSetUserLiveBalance(targetUser, nextLive);
+                } else {
+                  setLiveBalance(nextLive);
+                  try {
+                    localStorage.setItem('qx_live_balance_v1', String(nextLive));
+                  } catch {
+                    // Ignore storage error
+                  }
+                }
+              }
+              return {
+                ok: true,
+                message:
+                  nextStatus === 'succeeded'
+                    ? `Withdrawal #${req.requestId} accepted.`
+                    : willRefund
+                    ? `Withdrawal #${req.requestId} rejected and refunded to your Live Balance.`
+                    : `Withdrawal #${req.requestId} rejected.`,
+              };
+            } catch (err) {
+              console.error('Own withdrawal review error:', err);
+              return {
+                ok: false,
+                message:
+                  'Could not update withdrawal in Firestore. Please ensure the latest firestore.rules are published.',
+              };
+            }
+          }}
+        />
+      )}
+
+      {/* Live Feedback Chat: ! - Chat Owner (Settings #4) & Admin Feedback (VIP Access last section) */}
+      {(isSuperAdmin || isCloudAdmin) && authUid && (
+        <AdminFeedbackChatOverlay
+          open={feedbackChatMode !== null}
+          mode={feedbackChatMode === 'ownerInbox' && isSuperAdmin ? 'ownerInbox' : 'chatOwner'}
+          currentUid={authUid}
+          currentEmail={authEmail || activeAccountEmail}
+          currentName={
+            [accountProfile.firstName, accountProfile.lastName]
+              .filter(Boolean)
+              .join(' ')
+              .trim() ||
+            accountProfile.nickname ||
+            auth.currentUser?.displayName ||
+            (authEmail || activeAccountEmail).split('@')[0] ||
+            'Admin'
+          }
+          currentAvatar={accountProfile.avatarUrl || auth.currentUser?.photoURL || ''}
+          currentAccountUid={cloudWalletAccountUidRef.current || activeAccountId}
+          currentRoleLabel={isSuperAdmin ? 'SUPER ADMIN' : 'SUB-ADMIN'}
+          onClose={() => setFeedbackChatMode(null)}
+        />
+      )}
+
+      {/* Personal Leaderboard Reset Overlay (Settings -> Leaderboard Reset) */}
+      {(isSuperAdmin || isCloudAdmin) && (
+        <LeaderboardResetOverlay
+          open={leaderboardResetOpen}
+          accountUid={cloudWalletAccountUidRef.current || activeAccountId}
+          accountEmail={authEmail || activeAccountEmail}
+          accountName={accountProfile.nickname || activeAccountEmail.split('@')[0] || 'Trader'}
+          currency={accountCurrency}
+          profitBalance={mySavedLeaderboardOverride?.profitBalance ?? 0}
+          lossBalance={mySavedLeaderboardOverride?.lossBalance ?? 0}
+          netProfit={mySavedLeaderboardOverride?.netProfit ?? 0}
+          position={mySavedLeaderboardOverride?.position ?? 0}
+          lastResetAtMs={personalLeaderboardResetAtMs}
+          onClose={() => setLeaderboardResetOpen(false)}
+          onResetLeaderboard={handleResetPersonalLeaderboard}
         />
       )}
 

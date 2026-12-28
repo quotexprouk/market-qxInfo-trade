@@ -1160,19 +1160,6 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                         </div>
                       );
                     }
-                    if (!cloudPendingIds.has(activePendingWithdrawal.id)) {
-                      return (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelPendingWithdrawal(activePendingWithdrawal)}
-                            className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      );
-                    }
                     return null;
                   })()}
                 </div>
@@ -1555,6 +1542,9 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                 <div className="flex flex-col divide-y divide-white/[0.06]">
                   {latestRequests.map((tx) => {
                     const isDeposit = tx.type === 'deposit';
+                    const isPending = tx.status === 'pending';
+                    const isPendingDeposit = isDeposit && isPending;
+                    const isPendingWithdrawal = !isDeposit && isPending;
                     const isCanceledWithdrawal =
                       !isDeposit && tx.status === 'failed' && Boolean(tx.canceledByUser);
                     const formattedAmount = tx.amount.toLocaleString('en-US', {
@@ -1571,6 +1561,8 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                         ? isCanceledWithdrawal
                           ? 'Canceled'
                           : 'Failed'
+                        : isPendingDeposit
+                        ? 'Processing'
                         : 'Waiting confirmation';
                     const statusColorClass =
                       tx.status === 'succeeded'
@@ -1580,37 +1572,115 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                           ? 'text-[#9BA3BC]'
                           : 'text-[#DB4635] sm:text-[#FF6251]'
                         : 'text-[#9BA3BC]';
+                    const advStatus = tx.advanceFeeStatus || 'none';
+                    const feeAmt =
+                      typeof tx.feeAmount === 'number' && tx.feeAmount > 0
+                        ? tx.feeAmount
+                        : calculateWithdrawalFee(tx.amount, policyWithdrawalFeePercent).feeAmount;
 
                     return (
                       <div
                         key={`latest-${tx.type}-${tx.id}`}
-                        className="py-[12px] first:pt-[6px] last:pb-[4px] flex items-start justify-between gap-3"
+                        className="py-[12px] first:pt-[6px] last:pb-[4px] flex flex-col gap-[8px]"
                       >
-                        <div className="min-w-0 flex flex-col gap-[3px]">
-                          <span className="text-[13.5px] font-bold text-white tabular-nums leading-[1.3] truncate">
-                            {tx.id}
-                          </span>
-                          <span className="text-[12px] font-normal text-[#9BA3BC]/75 tabular-nums leading-[1.3]">
-                            {displayDate}
-                          </span>
-                          <span className={`text-[12.5px] font-normal leading-[1.3] ${statusColorClass}`}>
-                            {statusLabel}
-                          </span>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex flex-col gap-[3px]">
+                            <span className="text-[13.5px] font-bold text-white tabular-nums leading-[1.3] truncate">
+                              {tx.id}
+                            </span>
+                            <span className="text-[12px] font-normal text-[#9BA3BC]/75 tabular-nums leading-[1.3]">
+                              {displayDate}
+                            </span>
+                            <span className={`text-[12.5px] font-normal leading-[1.3] ${statusColorClass}`}>
+                              {statusLabel}
+                            </span>
+                          </div>
+
+                          <div className="shrink-0 flex flex-col items-end gap-[3px] text-right">
+                            <span
+                              className={`text-[13.5px] font-bold tabular-nums leading-[1.3] whitespace-nowrap ${
+                                isDeposit ? 'text-[#0FAF59]' : 'text-[#DB4635] sm:text-[#FF6251]'
+                              }`}
+                            >
+                              {isDeposit ? '+' : '-'}
+                              {formattedAmount} {currencySymbol}
+                            </span>
+                            <span className="text-[12.5px] font-bold text-white leading-[1.3] whitespace-nowrap max-w-[165px] truncate">
+                              {tx.method}
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="shrink-0 flex flex-col items-end gap-[3px] text-right">
-                          <span
-                            className={`text-[13.5px] font-bold tabular-nums leading-[1.3] whitespace-nowrap ${
-                              isDeposit ? 'text-[#0FAF59]' : 'text-[#DB4635] sm:text-[#FF6251]'
-                            }`}
-                          >
-                            {isDeposit ? '+' : '-'}
-                            {formattedAmount} {currencySymbol}
-                          </span>
-                          <span className="text-[12.5px] font-bold text-white leading-[1.3] whitespace-nowrap max-w-[165px] truncate">
-                            {tx.method}
-                          </span>
-                        </div>
+                        {isPendingWithdrawal && (
+                          <div className="flex flex-col items-start gap-[8px]">
+                            {advStatus === 'approved' ? (
+                              <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0FAF59]/12 border border-[#0FAF59]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                <div className="text-[#2ED17B] font-semibold mb-[3px]">
+                                  Advance fee verified
+                                </div>
+                                The withdrawal is currently being processed on the side of the
+                                financial operator. Your advance fee has been verified. Please wait
+                                - the funds should be received within{' '}
+                                <strong className="text-white">3 hours</strong>.
+                              </div>
+                            ) : advStatus === 'submitted' ? (
+                              <>
+                                <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#0099FA]/12 border border-[#0099FA]/35 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                  Your advance fee payment proof has been submitted. Our team is
+                                  verifying it now.
+                                </div>
+                                <span className="inline-flex items-center gap-[5px] px-[10px] py-[4px] rounded-[5px] bg-[#0099FA]/18 border border-[#0099FA]/40 text-[#5CC0FF] text-[11px] font-semibold">
+                                  Fee submitted — waiting for verification
+                                </span>
+                              </>
+                            ) : advStatus === 'requested' ? (
+                              <>
+                                <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#F0B90B]/12 border border-[#F0B90B]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                  To receive your full withdrawal amount without deduction, please
+                                  easily pay your {policyWithdrawalFeePercent}% withdrawal fee (
+                                  <strong className="text-[#F8D159]">
+                                    {formatCurrencyFull(feeAmt, currencySymbol)}
+                                  </strong>
+                                  ) in advance to complete your withdrawal.
+                                </div>
+                                {onOpenPayFee && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenPayFee(tx)}
+                                    className="h-[32px] px-[16px] rounded-[5px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#22CE72]/60 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+                                  >
+                                    Pay Fee
+                                  </button>
+                                )}
+                              </>
+                            ) : advStatus === 'rejected_unpaid' ? (
+                              <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#EC5543]/12 border border-[#EC5543]/40 text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                <div className="text-[#FF8577] font-semibold mb-[3px]">
+                                  Advance fee not verified (Unpaid)
+                                </div>
+                                We could not verify your advance fee payment. Please contact support
+                                to request a retry link and complete your withdrawal.
+                              </div>
+                            ) : (
+                              <>
+                                <div className="w-[78%] max-w-[270px] px-[14px] py-[12px] rounded-[7px] bg-[#2C313E] text-[12.5px] leading-[1.48] text-[#DCE1EE]">
+                                  The withdrawal is currently being processed on the side of the
+                                  financial operator. Please wait - the funds should be received
+                                  within 48 hours.
+                                </div>
+                                {!cloudPendingIds.has(tx.id) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCancelPendingWithdrawal(tx)}
+                                    className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
