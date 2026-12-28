@@ -9,11 +9,6 @@ import {
   Trash2,
   ArrowLeft,
   ArrowRight,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  MessageSquareText,
-  RotateCcw,
-  Wallet,
 } from 'lucide-react';
 import {
   useSettings,
@@ -23,6 +18,7 @@ import {
   DOWN_TREND_COLORS,
 } from '../context/SettingsContext';
 import { LanguageCode, ThemeMode } from '../types/trading';
+import { GlossyNeonIcon } from './GlossyNeonIcon';
 
 interface SettingsSlidePanelProps {
   onClose: () => void;
@@ -176,15 +172,9 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             onClick={() => setView('quotex')}
             className="group w-full min-h-[58px] px-4 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#026FD3]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <img
-                src="/assets/icons/more/more_settings.png"
-                alt=""
-                aria-hidden="true"
-                className="w-[18px] h-[18px] object-contain shrink-0"
-                draggable={false}
-              />
-              <span className="text-[14px] font-normal text-[#026FD3] group-hover:text-[#2B99FF] truncate transition-colors">
+            <div className="flex items-center gap-3 min-w-0">
+              <GlossyNeonIcon variant="settingsGear" size={34} />
+              <span className="text-[14px] font-semibold text-[#2B99FF] group-hover:text-[#57B3FF] truncate transition-colors">
                 {t('settingsTitle')}
               </span>
             </div>
@@ -199,9 +189,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/55 flex items-center justify-center shrink-0">
-                  <Wallet className="w-[17px] h-[17px] text-[#FFC470]" />
-                </div>
+                <GlossyNeonIcon variant="setBalance" size={40} />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
                     SET BALANCE
@@ -228,9 +216,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                  <ArrowDownToLine className="w-[17px] h-[17px] text-[#4DB8FF]" />
-                </div>
+                <GlossyNeonIcon variant="depositService" size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
@@ -259,9 +245,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                  <ArrowUpFromLine className="w-[17px] h-[17px] text-[#2CE07F]" />
-                </div>
+                <GlossyNeonIcon variant="withdrawalService" size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
@@ -290,9 +274,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2D1A1C] border border-[#EC5543]/50 flex items-center justify-center shrink-0">
-                  <RotateCcw className="w-[17px] h-[17px] text-[#FF887A]" />
-                </div>
+                <GlossyNeonIcon variant="leaderboardReset" size={40} />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
                     LEADERBOARD RESET
@@ -314,9 +296,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#1A243B] border border-[#3B82F6]/55 flex items-center justify-center shrink-0">
-                  <MessageSquareText className="w-[17px] h-[17px] text-[#77CBFF]" />
-                </div>
+                <GlossyNeonIcon variant="chatOwner" size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
@@ -350,14 +330,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[38px] h-[38px] rounded-[8px] bg-[#211836] border border-[#6E34BC] flex items-center justify-center shrink-0">
-                  <img
-                    src="/assets/icons/icon_live_vip.png"
-                    alt="VIP Access"
-                    className="w-[18px] h-[18px] object-contain shrink-0"
-                    draggable={false}
-                  />
-                </div>
+                <GlossyNeonIcon variant="vipAccess" size={40} />
                 <div className="min-w-0">
                   <div className="keep-light-text text-[12.5px] font-extrabold uppercase tracking-[0.03em] bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent truncate">
                     VIP ACCESS

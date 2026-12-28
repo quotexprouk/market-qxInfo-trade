@@ -5,11 +5,9 @@ import {
   ChevronRight,
   ArrowLeft,
   ArrowRight,
-  CandlestickChart,
   Send,
   CheckCircle2,
   Lock,
-  Sparkles,
 } from 'lucide-react';
 import { AssetPair, TradeOrder } from '../types/trading';
 import {
@@ -24,6 +22,7 @@ import { getLeaderboardFlagIcon } from '../data/countryFlags';
 import type { PublicLeaderboardOverride } from '../firebase';
 import { useSettings } from '../context/SettingsContext';
 import { MobileBottomNav, MobileNavKey } from './MobileBottomNav';
+import { GlossyNeonIcon } from './GlossyNeonIcon';
 
 interface SupportSlidePanelProps {
   onClose: () => void;
@@ -396,6 +395,8 @@ interface MoreSlidePanelProps {
   onOpenLogout?: () => void;
   onOpenJoinUs?: () => void;
   canAccessVipTools?: boolean;
+  canAccessAdvancedCharts?: boolean;
+  canAccessVipIndicators?: boolean;
   onOpenAdvancedCharts?: () => void;
   onOpenVipIndicators?: () => void;
   demoSignalStatus?: 'available' | 'active' | 'used';
@@ -445,6 +446,8 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   onOpenLogout,
   onOpenJoinUs,
   canAccessVipTools = false,
+  canAccessAdvancedCharts,
+  canAccessVipIndicators,
   onOpenAdvancedCharts,
   onOpenVipIndicators,
   demoSignalStatus = 'available',
@@ -1282,12 +1285,15 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
           </div>
 
           {/* 1. Signals Main Menu */}
-          {subMode === 'signals' && (
+          {subMode === 'signals' && (() => {
+            const hasAdvChartsAccess = canAccessAdvancedCharts ?? canAccessVipTools;
+            const hasVipIndAccess = canAccessVipIndicators ?? canAccessVipTools;
+            return (
             <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-5 flex flex-col gap-3">
               <button
                 type="button"
                 onClick={() => {
-                  if (canAccessVipTools) {
+                  if (hasAdvChartsAccess) {
                     onOpenAdvancedCharts?.();
                   } else {
                     setSubMode('signals_advance_charts');
@@ -1296,21 +1302,19 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                    <CandlestickChart className="w-[18px] h-[18px] text-[#7AC7FF]" />
-                  </div>
+                  <GlossyNeonIcon variant="advanceCharts" size={44} />
                   <div className="min-w-0">
                     <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
                       ADVANCE CHARTS
                     </div>
-                    {!canAccessVipTools && (
+                    {!hasAdvChartsAccess && (
                       <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
                         2 candles ahead &bull; Min $500
                       </div>
                     )}
                   </div>
                 </div>
-                {canAccessVipTools ? (
+                {hasAdvChartsAccess ? (
                   <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#7AC7FF] transition-colors shrink-0" />
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1323,7 +1327,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (canAccessVipTools) {
+                  if (hasVipIndAccess) {
                     onOpenVipIndicators?.();
                   } else {
                     setSubMode('signals_vip_indicators');
@@ -1332,21 +1336,19 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                    <Sparkles className="w-[18px] h-[18px] text-[#2CE07F]" />
-                  </div>
+                  <GlossyNeonIcon variant="vipIndicators" size={44} />
                   <div className="min-w-0">
                     <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
                       VIP INDICATORS
                     </div>
-                    {!canAccessVipTools && (
+                    {!hasVipIndAccess && (
                       <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
                         BUY / SELL signals &bull; Min $300
                       </div>
                     )}
                   </div>
                 </div>
-                {canAccessVipTools ? (
+                {hasVipIndAccess ? (
                   <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#2CE07F] transition-colors shrink-0" />
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1425,80 +1427,141 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                 </a>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* 2. Normal User Promo Page: Advance Charts (2 Candles Ahead • Min $500 Deposit) */}
           {subMode === 'signals_advance_charts' && (
             <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 flex flex-col gap-3.5">
-              {/* Live Animated 2-Candle Ahead Preview */}
-              <div className="relative rounded-[10px] bg-[#131722] border border-[#2C354C] p-3.5 overflow-hidden">
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#7AC7FF]">
-                    <span className="w-[6px] h-[6px] rounded-full bg-[#0095FF] animate-pulse" />
-                    2 Candles Ahead Preview
+              {/* Larger Live Animated 2-Candle Ahead Preview */}
+              <div className="relative rounded-[12px] bg-[#111622] border border-[#0095FF]/40 p-3.5 overflow-hidden shadow-[0_10px_28px_rgba(0,118,255,0.16)]">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-[#7AC7FF]">
+                    <span className="w-[7px] h-[7px] rounded-full bg-[#0095FF] animate-pulse shadow-[0_0_8px_#0095FF]" />
+                    2 Candles Ahead Live
                   </span>
-                  <span className="text-[10px] font-bold text-[#8E96B0] uppercase">
+                  <span className="px-2 py-[2px] rounded-[4px] bg-[#0095FF]/15 border border-[#0095FF]/40 text-[9.5px] font-extrabold text-[#9BD6FF] uppercase tracking-[0.05em]">
                     Live Feed
                   </span>
                 </div>
 
-                <div className="relative h-[108px] rounded-[7px] bg-[#181D2B] border border-[#262E43] overflow-hidden flex items-end px-3 pb-3 pt-5 gap-2">
-                  {/* Subtle scan beam */}
+                <div className="relative h-[196px] rounded-[9px] bg-[#161C2B] border border-[#28334C] overflow-hidden flex items-end pl-3 pr-11 pb-4 pt-7 gap-2">
+                  {/* Subtle scan beam across advance zone */}
                   <div
                     aria-hidden="true"
-                    className="qx-adv-scan-sweep absolute inset-y-0 w-[44px] bg-gradient-to-r from-transparent via-[#0095FF]/18 to-transparent pointer-events-none"
+                    className="qx-adv-scan-sweep absolute inset-y-0 w-[68px] bg-gradient-to-r from-transparent via-[#0095FF]/22 to-transparent pointer-events-none"
                   />
 
-                  {/* Subtle horizontal guide lines */}
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[28%] border-t border-white/[0.05]" />
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[56%] border-t border-white/[0.05]" />
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[82%] border-t border-white/[0.05]" />
+                  {/* Subtle horizontal price grid + right-side labels */}
+                  {[
+                    { top: '18%', label: '1.0846' },
+                    { top: '40%', label: '1.0844' },
+                    { top: '62%', label: '1.0842' },
+                    { top: '84%', label: '1.0840' },
+                  ].map((g) => (
+                    <div
+                      key={g.label}
+                      aria-hidden="true"
+                      className="absolute inset-x-0 border-t border-white/[0.06] flex justify-end items-start pointer-events-none"
+                      style={{ top: g.top }}
+                    >
+                      <span className="text-[8.5px] font-mono-num text-[#6E7A96] pr-1.5 -mt-2 bg-[#161C2B]/80 px-0.5 rounded">
+                        {g.label}
+                      </span>
+                    </div>
+                  ))}
 
-                  {/* Past / Current Candles */}
+                  {/* Soft shaded zone behind the 2 advance projection candles */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-0 bottom-0 right-10 w-[86px] bg-gradient-to-l from-[#0095FF]/12 via-[#0095FF]/08 to-transparent pointer-events-none"
+                  />
+
+                  {/* Past / Current Market Candles (realistic staggered chart heights) */}
                   <div className="flex items-end gap-2 flex-1 h-full relative z-10">
                     {[
-                      { h: '42%', wick: '62%', up: true },
-                      { h: '30%', wick: '48%', up: false },
-                      { h: '52%', wick: '68%', up: true },
-                      { h: '38%', wick: '56%', up: true },
-                      { h: '60%', wick: '78%', up: false },
+                      { bodyB: 16, bodyH: 22, wickB: 10, wickH: 36, up: true },
+                      { bodyB: 24, bodyH: 18, wickB: 18, wickH: 30, up: false },
+                      { bodyB: 28, bodyH: 28, wickB: 20, wickH: 42, up: true },
+                      { bodyB: 42, bodyH: 16, wickB: 36, wickH: 30, up: false },
+                      { bodyB: 40, bodyH: 26, wickB: 32, wickH: 40, up: true },
                     ].map((c, idx) => (
-                      <div key={idx} className="relative flex-1 h-full flex items-end justify-center">
+                      <div key={idx} className="relative flex-1 h-full">
                         <div
-                          className={`w-[1.5px] rounded-full ${c.up ? 'bg-[#0FAF59]/70' : 'bg-[#EC5543]/70'}`}
-                          style={{ height: c.wick }}
+                          className={`absolute left-1/2 -translate-x-1/2 w-[2px] rounded-full ${
+                            c.up ? 'bg-[#0FAF59]/80' : 'bg-[#EC5543]/80'
+                          }`}
+                          style={{ bottom: `${c.wickB}%`, height: `${c.wickH}%` }}
                         />
                         <div
-                          className={`absolute bottom-[8%] w-full max-w-[12px] rounded-[2px] ${
+                          className={`absolute left-1/2 -translate-x-1/2 w-full max-w-[14px] rounded-[2.5px] ${
                             c.up ? 'bg-[#0FAF59]' : 'bg-[#EC5543]'
                           }`}
-                          style={{ height: c.h }}
+                          style={{ bottom: `${c.bodyB}%`, height: `${c.bodyH}%` }}
                         />
                       </div>
                     ))}
                   </div>
 
                   {/* LIVE Divider */}
-                  <div className="relative h-full flex flex-col items-center justify-between px-0.5 z-10 shrink-0">
-                    <span className="text-[8px] font-extrabold tracking-[0.06em] text-[#7AC7FF] -mt-3.5 uppercase">
+                  <div className="relative h-full flex flex-col items-center justify-between px-0.5 z-20 shrink-0">
+                    <span className="px-1.5 py-[2px] rounded-[3px] bg-[#0095FF]/25 border border-[#0095FF]/65 text-[8px] font-extrabold tracking-[0.06em] text-[#9BD6FF] -mt-5 uppercase">
                       Now
                     </span>
-                    <div className="flex-1 border-l border-dashed border-[#0095FF]/70 my-0.5" />
+                    <div className="flex-1 border-l-[1.5px] border-dashed border-[#38A8FF]/85 my-1" />
                   </div>
 
-                  {/* 2 Animated Advance Projection Candles */}
-                  <div className="flex items-end gap-2 w-[64px] h-full relative z-10 shrink-0">
-                    <div className="qx-adv-candle-1 relative flex-1 h-full flex flex-col items-center justify-end">
-                      <span className="text-[8.5px] font-extrabold text-[#7AC7FF] mb-0.5">+1</span>
-                      <div className="w-[1.5px] h-[68%] bg-[#0095FF]/85 rounded-full absolute bottom-[6%]" />
-                      <div className="relative w-[13px] h-[54%] mb-[12%] rounded-[2px] bg-[#0FAF59] border border-[#7AC7FF]/80 shadow-[0_0_12px_rgba(0,149,255,0.45)]" />
+                  {/* 2 Larger Animated Advance Projection Candles */}
+                  <div className="flex items-end gap-2.5 w-[72px] h-full relative z-20 shrink-0">
+                    <div className="qx-adv-candle-1 relative flex-1 h-full">
+                      <span className="absolute left-1/2 -translate-x-1/2 bottom-[80%] text-[9.5px] font-extrabold text-[#7AC7FF] whitespace-nowrap">
+                        +1
+                      </span>
+                      <div
+                        className="absolute left-1/2 -translate-x-1/2 w-[2px] bg-[#5CC0FF] rounded-full"
+                        style={{ bottom: '46%', height: '32%' }}
+                      />
+                      <div
+                        className="absolute left-1/2 -translate-x-1/2 w-[16px] rounded-[3px] bg-[#0FAF59] border border-[#7AC7FF] shadow-[0_0_16px_rgba(0,149,255,0.58)]"
+                        style={{ bottom: '52%', height: '22%' }}
+                      />
                     </div>
-                    <div className="qx-adv-candle-2 relative flex-1 h-full flex flex-col items-center justify-end">
-                      <span className="text-[8.5px] font-extrabold text-[#7AC7FF] mb-0.5">+2</span>
-                      <div className="w-[1.5px] h-[82%] bg-[#0095FF]/85 rounded-full absolute bottom-[6%]" />
-                      <div className="relative w-[13px] h-[68%] mb-[14%] rounded-[2px] bg-[#0FAF59] border border-[#7AC7FF]/80 shadow-[0_0_14px_rgba(15,175,89,0.5)]" />
+                    <div className="qx-adv-candle-2 relative flex-1 h-full">
+                      <span className="absolute left-1/2 -translate-x-1/2 bottom-[93%] text-[9.5px] font-extrabold text-[#7AC7FF] whitespace-nowrap">
+                        +2
+                      </span>
+                      <div
+                        className="absolute left-1/2 -translate-x-1/2 w-[2px] bg-[#7AD6FF] rounded-full"
+                        style={{ bottom: '56%', height: '34%' }}
+                      />
+                      <div
+                        className="absolute left-1/2 -translate-x-1/2 w-[16px] rounded-[3px] bg-[#16C96A] border border-[#9BE0FF] shadow-[0_0_20px_rgba(22,201,106,0.62)]"
+                        style={{ bottom: '62%', height: '24%' }}
+                      />
                     </div>
                   </div>
+
+                  {/* Subtle horizontal live price tracker dot */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 border-t border-dotted border-[#2CE07F]/55 pointer-events-none z-10"
+                    style={{ bottom: '66%' }}
+                  >
+                    <span className="absolute right-1 -top-[9px] px-1 py-[1px] rounded-[3px] bg-[#0FAF59] text-white text-[8px] font-extrabold font-mono-num">
+                      1.0845
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex items-center justify-between text-[10px] font-bold text-[#8E96B0]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-[2px] bg-[#0FAF59]" />
+                    Live Candles
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#7AC7FF]">
+                    <span className="w-2 h-2 rounded-[2px] bg-[#16C96A] ring-1 ring-[#7AC7FF]" />
+                    Advance Preview (+1 / +2)
+                  </span>
                 </div>
               </div>
 
@@ -1605,55 +1668,94 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
           {/* 3. Normal User Promo Page: VIP Indicators (BUY / SELL • Min $300 Deposit) */}
           {subMode === 'signals_vip_indicators' && (
             <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-4 flex flex-col gap-3.5">
-              {/* Live Animated BUY / SELL Signal Preview */}
-              <div className="relative rounded-[10px] bg-[#131722] border border-[#2C354C] p-3.5 overflow-hidden">
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#2CE07F]">
-                    <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59] animate-pulse" />
-                    BUY / SELL Signal Preview
+              {/* Larger Live Animated BUY / SELL Signal Preview */}
+              <div className="relative rounded-[12px] bg-[#111622] border border-[#0FAF59]/40 p-3.5 overflow-hidden shadow-[0_10px_28px_rgba(15,175,89,0.15)]">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-[#2CE07F]">
+                    <span className="w-[7px] h-[7px] rounded-full bg-[#0FAF59] animate-pulse shadow-[0_0_8px_#0FAF59]" />
+                    BUY / SELL Live Indicator
                   </span>
-                  <span className="text-[10px] font-bold text-[#8E96B0] uppercase">
+                  <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/15 border border-[#0FAF59]/40 text-[9.5px] font-extrabold text-[#7CF0AF] uppercase tracking-[0.05em]">
                     VIP Tool
                   </span>
                 </div>
 
-                <div className="relative h-[108px] rounded-[7px] bg-[#181D2B] border border-[#262E43] overflow-hidden flex items-end px-4 pb-3 pt-6 gap-2.5">
-                  {/* Subtle horizontal guide lines */}
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[28%] border-t border-white/[0.05]" />
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[56%] border-t border-white/[0.05]" />
-                  <div aria-hidden="true" className="absolute inset-x-0 top-[82%] border-t border-white/[0.05]" />
+                <div className="relative h-[196px] rounded-[9px] bg-[#161C2B] border border-[#28334C] overflow-hidden flex items-end pl-3 pr-11 pb-4 pt-8 gap-2">
+                  {/* Subtle horizontal price grid + right-side labels */}
+                  {[
+                    { top: '18%', label: '1.0852' },
+                    { top: '40%', label: '1.0849' },
+                    { top: '62%', label: '1.0847' },
+                    { top: '84%', label: '1.0844' },
+                  ].map((g) => (
+                    <div
+                      key={g.label}
+                      aria-hidden="true"
+                      className="absolute inset-x-0 border-t border-white/[0.06] flex justify-end items-start pointer-events-none"
+                      style={{ top: g.top }}
+                    >
+                      <span className="text-[8.5px] font-mono-num text-[#6E7A96] pr-1.5 -mt-2 bg-[#161C2B]/80 px-0.5 rounded">
+                        {g.label}
+                      </span>
+                    </div>
+                  ))}
 
                   {[
-                    { h: '44%', wick: '60%', up: false, signal: null as null | 'buy' | 'sell' },
-                    { h: '56%', wick: '70%', up: true, signal: 'buy' as const },
-                    { h: '48%', wick: '64%', up: true, signal: null },
-                    { h: '36%', wick: '54%', up: false, signal: 'sell' as const },
-                    { h: '58%', wick: '72%', up: true, signal: 'buy' as const },
-                    { h: '40%', wick: '58%', up: false, signal: null },
+                    { bodyB: 42, bodyH: 20, wickB: 34, wickH: 34, up: false, signal: null as null | 'buy' | 'sell' },
+                    { bodyB: 26, bodyH: 26, wickB: 18, wickH: 40, up: true, signal: 'buy' as const },
+                    { bodyB: 48, bodyH: 18, wickB: 42, wickH: 30, up: true, signal: null },
+                    { bodyB: 40, bodyH: 24, wickB: 32, wickH: 38, up: false, signal: 'sell' as const },
+                    { bodyB: 22, bodyH: 28, wickB: 14, wickH: 42, up: true, signal: 'buy' as const },
+                    { bodyB: 46, bodyH: 20, wickB: 38, wickH: 34, up: true, signal: null },
                   ].map((c, idx) => (
-                    <div key={idx} className="relative flex-1 h-full flex items-end justify-center">
+                    <div key={idx} className="relative flex-1 h-full">
                       {c.signal === 'buy' && (
-                        <div className="qx-vip-arrow-buy absolute top-[-14px] px-1.5 py-[2px] rounded-[4px] bg-[#0FAF59]/20 border border-[#0FAF59]/70 text-[#2CE07F] text-[8px] font-extrabold leading-none whitespace-nowrap z-20">
+                        <div
+                          className="qx-vip-arrow-buy absolute left-1/2 -translate-x-1/2 px-1.5 py-[3px] rounded-[5px] bg-[#0FAF59]/25 border border-[#2CE07F]/80 text-[#69FFAD] text-[8.5px] font-extrabold leading-none whitespace-nowrap z-20 shadow-[0_0_12px_rgba(44,224,127,0.45)]"
+                          style={{ bottom: `${Math.max(4, c.wickB - 15)}%` }}
+                        >
                           ▲ BUY
                         </div>
                       )}
                       {c.signal === 'sell' && (
-                        <div className="qx-vip-arrow-sell absolute top-[-14px] px-1.5 py-[2px] rounded-[4px] bg-[#EC5543]/20 border border-[#EC5543]/70 text-[#FF8C82] text-[8px] font-extrabold leading-none whitespace-nowrap z-20">
+                        <div
+                          className="qx-vip-arrow-sell absolute left-1/2 -translate-x-1/2 px-1.5 py-[3px] rounded-[5px] bg-[#EC5543]/25 border border-[#FF7B6B]/85 text-[#FFB0A7] text-[8.5px] font-extrabold leading-none whitespace-nowrap z-20 shadow-[0_0_12px_rgba(236,85,67,0.45)]"
+                          style={{ bottom: `${Math.min(86, c.wickB + c.wickH + 4)}%` }}
+                        >
                           ▼ SELL
                         </div>
                       )}
                       <div
-                        className={`w-[1.5px] rounded-full ${c.up ? 'bg-[#0FAF59]/75' : 'bg-[#EC5543]/75'}`}
-                        style={{ height: c.wick }}
+                        className={`absolute left-1/2 -translate-x-1/2 w-[2px] rounded-full ${
+                          c.up ? 'bg-[#0FAF59]/85' : 'bg-[#EC5543]/85'
+                        }`}
+                        style={{ bottom: `${c.wickB}%`, height: `${c.wickH}%` }}
                       />
                       <div
-                        className={`absolute bottom-[8%] w-full max-w-[13px] rounded-[2px] ${
+                        className={`absolute left-1/2 -translate-x-1/2 w-full max-w-[16px] rounded-[2.5px] ${
                           c.up ? 'bg-[#0FAF59]' : 'bg-[#EC5543]'
-                        } ${c.signal ? 'shadow-[0_0_10px_rgba(44,224,127,0.3)]' : ''}`}
-                        style={{ height: c.h }}
+                        } ${
+                          c.signal === 'buy'
+                            ? 'ring-1 ring-[#69FFAD]/70 shadow-[0_0_14px_rgba(44,224,127,0.45)]'
+                            : c.signal === 'sell'
+                            ? 'ring-1 ring-[#FF9E94]/70 shadow-[0_0_14px_rgba(236,85,67,0.45)]'
+                            : ''
+                        }`}
+                        style={{ bottom: `${c.bodyB}%`, height: `${c.bodyH}%` }}
                       />
                     </div>
                   ))}
+                </div>
+
+                <div className="mt-2.5 flex items-center justify-between text-[10px] font-bold">
+                  <span className="inline-flex items-center gap-1.5 text-[#2CE07F]">
+                    <span className="px-1.5 py-[1px] rounded-[3px] bg-[#0FAF59]/20 border border-[#0FAF59]/50 text-[8.5px]">▲ BUY</span>
+                    Up Entry Signal
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#FF9B92]">
+                    <span className="px-1.5 py-[1px] rounded-[3px] bg-[#EC5543]/20 border border-[#EC5543]/50 text-[8.5px]">▼ SELL</span>
+                    Down Entry Signal
+                  </span>
                 </div>
               </div>
 
@@ -1781,7 +1883,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     setDemoSignalNotice(res.message || 'You have already used.');
                   }
                 }}
-                className={`w-full h-[46px] px-4 rounded-[10px] border flex items-center justify-center gap-2 text-[13.5px] font-extrabold tracking-[0.02em] transition-all cursor-pointer ${
+                className={`w-full h-[50px] px-4 rounded-[10px] border flex items-center justify-center gap-2.5 text-[13.5px] font-extrabold tracking-[0.02em] transition-all cursor-pointer ${
                   demoSignalStatus === 'used'
                     ? 'bg-[#232838] border-[#343C54] text-[#8E96B0] hover:bg-[#282E40]'
                     : demoSignalStatus === 'active'
@@ -1791,12 +1893,12 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
               >
                 {demoSignalStatus === 'used' ? (
                   <>
-                    <Lock className="w-4 h-4 shrink-0" />
+                    <GlossyNeonIcon variant="demoSignalLocked" size={30} />
                     <span>Try Demo Signal</span>
                   </>
                 ) : demoSignalStatus === 'active' ? (
                   <>
-                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <GlossyNeonIcon variant="demoSignalActive" size={30} />
                     <span>Demo Signal Active</span>
                     <span className="ml-1 text-[11.5px] font-bold tabular-nums opacity-90">
                       ({Math.floor(Math.max(0, demoSignalRemainingMs) / 60000)}:
@@ -1805,7 +1907,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <GlossyNeonIcon variant="demoSignal" size={30} />
                     <span>Try Demo Signal</span>
                     <span className="ml-1 text-[11px] font-bold text-white/80">
                       (15 min)

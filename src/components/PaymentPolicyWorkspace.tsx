@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -123,16 +123,19 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
   const [qrFormError, setQrFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setActiveTab(initialTab);
-    setDraft({
-      ...policy,
-      qrRules: policy.qrRules.map((r) => ({ ...r })),
-    });
-    setFeedback(null);
-    setQrFormError(null);
+    if (open && !wasOpenRef.current) {
+      setActiveTab(initialTab);
+      setDraft({
+        ...policy,
+        qrRules: policy.qrRules.map((r) => ({ ...r })),
+      });
+      setFeedback(null);
+      setQrFormError(null);
+    }
+    wasOpenRef.current = open;
   }, [open, initialTab, policy]);
 
   useEffect(() => {
@@ -723,9 +726,13 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
                         disabled={!isSuperAdmin}
                         value={draft.withdrawalFeePercent}
                         onChange={(e) => {
+                          const raw = e.target.value;
+                          const parsed = raw === '' ? 0 : Number(raw);
                           setDraft((prev) => ({
                             ...prev,
-                            withdrawalFeePercent: Math.max(0, Math.min(50, Number(e.target.value) || 0)),
+                            withdrawalFeePercent: Number.isFinite(parsed)
+                              ? Math.max(0, Math.min(50, parsed))
+                              : 0,
                           }));
                           setFeedback(null);
                         }}

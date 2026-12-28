@@ -127,6 +127,15 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     policyMinDeposit,
     Number(paymentPolicy.maxDepositAmount) || 50000
   );
+  const isDepositsBlocked = paymentPolicy.maintenanceMode || !paymentPolicy.depositsEnabled;
+  const depositBlockedMessage = paymentPolicy.maintenanceMode
+    ? paymentPolicy.paymentNotice?.trim() || 'Deposits are temporarily under maintenance.'
+    : 'Deposits are currently paused by Payment Policy.';
+  const isSelectedBinanceBlocked = Boolean(
+    selectedMethod &&
+      selectedMethod.name.toLowerCase().includes('binance') &&
+      !paymentPolicy.binancePayEnabled
+  );
 
   const desktopScrollRef = useRef<HTMLDivElement>(null);
   const mobileScrollRef = useRef<HTMLDivElement>(null);
@@ -213,6 +222,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     })}`;
 
   const handleSelectMethod = (method: DepositPaymentMethod, _isMobileView: boolean) => {
+    if (isDepositsBlocked) return;
+    if (method.name.toLowerCase().includes('binance') && !paymentPolicy.binancePayEnabled) return;
     if (proceedTimerRef.current !== null) {
       window.clearTimeout(proceedTimerRef.current);
       proceedTimerRef.current = null;
@@ -459,7 +470,12 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     const maxVal = policyMaxDeposit;
     const isBelowMethodMin = parsedAmount < minVal;
     const isAboveMethodMax = parsedAmount > maxVal;
-    const isOrderBlocked = isBelowMethodMin || isAboveMethodMax || parsedAmount <= 0;
+    const isOrderBlocked =
+      isDepositsBlocked ||
+      isSelectedBinanceBlocked ||
+      isBelowMethodMin ||
+      isAboveMethodMax ||
+      parsedAmount <= 0;
     const isPromoEligible = Boolean(appliedPromo && parsedAmount >= appliedPromo.minDeposit);
     const bonusAmount =
       appliedPromo && isPromoEligible
@@ -493,6 +509,22 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           isMobileView ? 'px-3.5 pt-3.5 pb-8' : 'pt-3 pb-2'
         }`}
       >
+        {(isDepositsBlocked || isSelectedBinanceBlocked) && (
+          <div className="rounded-[7px] bg-[#DE4A3F]/16 border border-[#EC5543]/50 px-3.5 py-2.5 flex items-start gap-2.5 text-[12px] font-semibold text-[#FFB2AA] leading-snug">
+            <AlertCircle className="w-4 h-4 text-[#FF7A70] shrink-0 mt-[1px]" />
+            <span>
+              {isDepositsBlocked
+                ? depositBlockedMessage
+                : 'Binance Pay deposits are currently disabled by Payment Policy.'}
+            </span>
+          </div>
+        )}
+        {!isDepositsBlocked && paymentPolicy.paymentNotice?.trim() && (
+          <div className="rounded-[7px] bg-[#0095FF]/14 border border-[#0095FF]/40 px-3.5 py-2.5 flex items-start gap-2.5 text-[12px] font-semibold text-[#A5DBFF] leading-snug">
+            <AlertCircle className="w-4 h-4 text-[#4DB8FF] shrink-0 mt-[1px]" />
+            <span>{paymentPolicy.paymentNotice.trim()}</span>
+          </div>
+        )}
         {/* Single Selected Method Summary Card */}
         <div className="w-full bg-white rounded-[8px] px-4 py-3.5 text-[#1F2937] shadow-[0_6px_22px_rgba(0,0,0,0.2)]">
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-dashed border-[#DDE2EC]">
@@ -1040,6 +1072,18 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         </div>
 
         {/* Body */}
+        {isDepositsBlocked && !selectedMethod && (
+          <div className="mb-3 rounded-[7px] bg-[#DE4A3F]/16 border border-[#EC5543]/50 px-4 py-3 flex items-start gap-2.5 text-[12.5px] font-semibold text-[#FFB2AA] shrink-0">
+            <AlertCircle className="w-4 h-4 text-[#FF7A70] shrink-0 mt-[1px]" />
+            <span>{depositBlockedMessage}</span>
+          </div>
+        )}
+        {!isDepositsBlocked && paymentPolicy.paymentNotice?.trim() && !selectedMethod && (
+          <div className="mb-3 rounded-[7px] bg-[#0095FF]/14 border border-[#0095FF]/40 px-4 py-2.5 flex items-start gap-2.5 text-[12px] font-semibold text-[#A5DBFF] shrink-0">
+            <AlertCircle className="w-4 h-4 text-[#4DB8FF] shrink-0 mt-[1px]" />
+            <span>{paymentPolicy.paymentNotice.trim()}</span>
+          </div>
+        )}
         {selectedMethod ? (
           <div className="flex-1 min-h-0 overflow-y-auto dark-scroll pr-1">
             {showBonusTerms ? renderBonusTermsView(false) : renderCheckoutStep(false)}
@@ -1206,6 +1250,18 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           </button>
         </div>
 
+        {isDepositsBlocked && !selectedMethod && (
+          <div className="mx-2.5 mt-2.5 rounded-[7px] bg-[#DE4A3F]/16 border border-[#EC5543]/50 px-3.5 py-2.5 flex items-start gap-2 text-[12px] font-semibold text-[#FFB2AA] shrink-0">
+            <AlertCircle className="w-4 h-4 text-[#FF7A70] shrink-0 mt-[1px]" />
+            <span>{depositBlockedMessage}</span>
+          </div>
+        )}
+        {!isDepositsBlocked && paymentPolicy.paymentNotice?.trim() && !selectedMethod && (
+          <div className="mx-2.5 mt-2.5 rounded-[7px] bg-[#0095FF]/14 border border-[#0095FF]/40 px-3.5 py-2.5 flex items-start gap-2 text-[12px] font-semibold text-[#A5DBFF] shrink-0">
+            <AlertCircle className="w-4 h-4 text-[#4DB8FF] shrink-0 mt-[1px]" />
+            <span>{paymentPolicy.paymentNotice.trim()}</span>
+          </div>
+        )}
         {selectedMethod ? (
           <div className="flex-1 min-h-0 overflow-y-auto dark-scroll">
             {showBonusTerms ? renderBonusTermsView(true) : renderCheckoutStep(true)}

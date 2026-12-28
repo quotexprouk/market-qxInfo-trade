@@ -10,6 +10,19 @@ import {
   onServerClockSync,
   syncServerUtcClock,
 } from './utils/serverClock';
+import {
+  AdminChartsSettings,
+  AdminIndicatorSettings,
+  loadAdminChartsSettings,
+  loadAdminIndicatorSettings,
+  subscribeAdminPlatformSettings,
+} from './utils/adminPlatformSettings';
+import {
+  applyAdminDocumentBranding,
+  getMatchedAdminKey,
+  type AdminAccessKey,
+} from './utils/adminRoute';
+import { AdminDashboardShell } from './components/AdminDashboardShell';
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
   AccountMode,
@@ -1260,6 +1273,31 @@ function AppWorkspace() {
   const [vipAccessNotifVisible, setVipAccessNotifVisible] = useState(false);
   const [vipFinancialControlActive, setVipFinancialControlActive] = useState(false);
   const vipAccessNotifTimerRef = useRef<number | null>(null);
+  const [adminRouteKey, setAdminRouteKey] = useState<AdminAccessKey | null>(() =>
+    getMatchedAdminKey()
+  );
+  const isAdminAppMode = adminRouteKey !== null;
+  const [authResolved, setAuthResolved] = useState<boolean>(false);
+  const [adminCheckResolved, setAdminCheckResolved] = useState<boolean>(false);
+  const [adminSubView, setAdminSubView] = useState<'dashboard' | 'vipMembers' | 'advancedCharts'>(
+    'dashboard'
+  );
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setAdminRouteKey(getMatchedAdminKey());
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    applyAdminDocumentBranding(isAdminAppMode, adminRouteKey);
+  }, [isAdminAppMode, adminRouteKey]);
 
   useEffect(() => {
     try {
@@ -1317,6 +1355,24 @@ function AppWorkspace() {
   });
   const vipIndicatorConfigRef = useRef(vipIndicatorConfig);
   vipIndicatorConfigRef.current = vipIndicatorConfig;
+  const [adminChartsSettings, setAdminChartsSettings] = useState<AdminChartsSettings>(() =>
+    loadAdminChartsSettings()
+  );
+  const [adminIndicatorSettings, setAdminIndicatorSettings] = useState<AdminIndicatorSettings>(() =>
+    loadAdminIndicatorSettings()
+  );
+  const lastAppliedChartsAtRef = useRef<number>(adminChartsSettings.updatedAtMs);
+  const lastAppliedIndicatorAtRef = useRef<number>(adminIndicatorSettings.updatedAtMs);
+  useEffect(() => {
+    return subscribeAdminPlatformSettings((kind) => {
+      if (kind === 'charts' || kind === 'both') {
+        setAdminChartsSettings(loadAdminChartsSettings());
+      }
+      if (kind === 'indicators' || kind === 'both') {
+        setAdminIndicatorSettings(loadAdminIndicatorSettings());
+      }
+    });
+  }, []);
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
 
@@ -1603,6 +1659,7 @@ function AppWorkspace() {
   const [isCloudAdmin, setIsCloudAdmin] = useState<boolean>(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
   const [myVipMemberGranted, setMyVipMemberGranted] = useState<boolean>(false);
+  const [myVipIndicatorsGranted, setMyVipIndicatorsGranted] = useState<boolean>(false);
   const [myAdvancedChartsGranted, setMyAdvancedChartsGranted] = useState<boolean>(false);
   const [myAdvancedChartsExpiresAtMs, setMyAdvancedChartsExpiresAtMs] = useState<number>(0);
   const [advancedChartsConfig, setAdvancedChartsConfig] = useState<AdvancedChartsConfig>(() => {
@@ -2065,16 +2122,25 @@ function AppWorkspace() {
           typeof vipIndicatorsSession.expiresAtMs === 'number' &&
           utcNowMs < vipIndicatorsSession.expiresAtMs))
   );
-  const adminGrantedVipIndicators = Boolean(currentActiveUser?.vipIndicatorsEnabled);
+  const isAnyAdmin = isSuperAdmin || isCloudAdmin;
+  const adminGrantedVipIndicators =
+    isAnyAdmin || myVipIndicatorsGranted || Boolean(currentActiveUser?.vipIndicatorsEnabled);
   const effectiveVipIndicatorsAllowed = adminGrantedVipIndicators || hasActiveManualVipLicense;
   const effectiveVipMembersAllowed = currentActiveUser?.vipMembersEnabled ?? false;
-  const hasActiveAdvancedCharts = Boolean(
-    myAdvancedChartsGranted &&
-      (myAdvancedChartsExpiresAtMs === 0 || utcNowMs < myAdvancedChartsExpiresAtMs)
+  const userAdvChartsGranted = Boolean(
+    myAdvancedChartsGranted || currentActiveUser?.advancedChartsGranted
   );
+  const userAdvChartsExp = myAdvancedChartsGranted
+    ? myAdvancedChartsExpiresAtMs
+    : Math.max(0, Number(currentActiveUser?.advancedChartsExpiresAtMs ?? 0));
+  const hasActiveAdvancedCharts = Boolean(
+    userAdvChartsGranted &&
+      (userAdvChartsExp === 0 || utcNowMs < userAdvChartsExp)
+  );
+  const effectiveAdvancedChartsAllowed = isAnyAdmin || hasActiveAdvancedCharts;
 
   useEffect(() => {
-    if (activeSidebarSection === 'advancedCharts' && !isCloudAdmin) {
+    if (activeSidebarSection === 'advancedCharts' && !effectiveAdvancedChartsAllowed) {
       setActiveSidebarSection('trade');
       setMiniAdvanceChartOpen(false);
       try {
@@ -2083,10 +2149,10 @@ function AppWorkspace() {
         // Ignore storage error
       }
       showAdminVipNotice(
-        'Access denied: Only Super Admin and Sub-Admin accounts can open Advanced Charts.'
+        'Access denied: Advanced Charts access is not active for your account.'
       );
     }
-  }, [activeSidebarSection, isCloudAdmin, showAdminVipNotice]);
+  }, [activeSidebarSection, effectiveAdvancedChartsAllowed, showAdminVipNotice]);
 
   const handleUpdateManagedUser = useCallback(
     (userId: string, updater: (prev: ManagedUserRecord) => ManagedUserRecord) => {
@@ -2826,6 +2892,7 @@ function AppWorkspace() {
 
   useEffect(() => {
     const unsubAuth = subscribeAuthUser((u) => {
+      setAuthResolved(true);
       const nextUid = u ? u.uid : null;
       const nextVerified = Boolean(u?.emailVerified);
       setAuthUid(nextUid);
@@ -2835,7 +2902,9 @@ function AppWorkspace() {
         lastCheckedAuthIdentityRef.current = '';
         setIsCloudAdmin(false);
         setIsSuperAdmin(false);
+        setAdminCheckResolved(true);
         setMyVipMemberGranted(false);
+        setMyVipIndicatorsGranted(false);
         setMyAdvancedChartsGranted(false);
         setMyAdvancedChartsExpiresAtMs(0);
         setVipAdminsList([]);
@@ -2859,18 +2928,26 @@ function AppWorkspace() {
       }
       const identityKey = `${u.uid}|${nextVerified ? '1' : '0'}`;
       if (lastCheckedAuthIdentityRef.current === identityKey) {
+        setAdminCheckResolved(true);
         return;
       }
       lastCheckedAuthIdentityRef.current = identityKey;
+      setAdminCheckResolved(false);
       const superFlag = isVerifiedSuperAdmin(u);
       setIsSuperAdmin(superFlag);
-      void checkIsCloudAdmin(u).then((ok) => {
-        setIsCloudAdmin(ok);
-        if (!ok) {
-          setVipAccessSession(null);
-          setActiveSidebarSection((cur) => (cur === 'vipAccess' ? 'trade' : cur));
-        }
-      });
+      void checkIsCloudAdmin(u)
+        .then((ok) => {
+          setIsCloudAdmin(ok);
+          setAdminCheckResolved(true);
+          if (!ok) {
+            setVipAccessSession(null);
+            setActiveSidebarSection((cur) => (cur === 'vipAccess' ? 'trade' : cur));
+          }
+        })
+        .catch(() => {
+          setIsCloudAdmin(false);
+          setAdminCheckResolved(true);
+        });
     });
     return () => {
       unsubAuth();
@@ -2906,7 +2983,26 @@ function AppWorkspace() {
     };
   }, [authUid, authEmail, isSuperAdmin, showAdminVipNotice]);
 
-  const isVipAccessActive = activeSidebarSection === 'vipAccess' && Boolean(vipAccessSession);
+  // Auto-populate session in standalone Admin Dashboard mode once verified
+  useEffect(() => {
+    if (!isAdminAppMode || !isCloudAdmin || !authUid) return;
+    setVipAccessSession((prev) => {
+      const nextEmail = authEmail || activeAccountEmail;
+      const nextKey = isSuperAdmin ? 'SUPER-ADMIN' : 'SUB-ADMIN';
+      if (prev && prev.licenseKey === nextKey && prev.email === nextEmail) {
+        return prev;
+      }
+      return {
+        licenseKey: nextKey,
+        email: nextEmail,
+        verifiedAt: Date.now(),
+      };
+    });
+  }, [isAdminAppMode, isCloudAdmin, isSuperAdmin, authUid, authEmail, activeAccountEmail]);
+
+  const isVipAccessActive =
+    (isAdminAppMode && isCloudAdmin && Boolean(authUid)) ||
+    (activeSidebarSection === 'vipAccess' && Boolean(vipAccessSession));
 
   // Real-time list of approved Sub-Admins (Super Admin only, loaded while VIP Access is open)
   useEffect(() => {
@@ -3294,6 +3390,7 @@ function AppWorkspace() {
           );
         }
 
+        setMyVipIndicatorsGranted(Boolean(wallet.vipIndicatorsGranted));
         const vipSetAt = wallet.lastAdminVipUpdatedAtMs || 0;
         if (vipSetAt > 0 && vipSetAt > lastAppliedAdminVipUpdatedAtMsRef.current) {
           lastAppliedAdminVipUpdatedAtMsRef.current = vipSetAt;
@@ -4870,25 +4967,43 @@ function AppWorkspace() {
     [pairPayoutMap, liveVipBonus]
   );
 
+  const disabledPairSet = useMemo(
+    () => new Set(adminChartsSettings.disabledPairIds),
+    [adminChartsSettings.disabledPairIds]
+  );
+
+  const enabledPairsWithPayouts = useMemo(
+    () => allPairsWithPayouts.filter((p) => !disabledPairSet.has(p.id)),
+    [allPairsWithPayouts, disabledPairSet]
+  );
+
   const activePair = useMemo(
     () =>
+      enabledPairsWithPayouts.find((p) => p.id === activePairId) ??
+      enabledPairsWithPayouts[0] ??
       allPairsWithPayouts.find((p) => p.id === activePairId) ??
       allPairsWithPayouts[18] ??
       allPairsWithPayouts[0],
-    [allPairsWithPayouts, activePairId]
+    [enabledPairsWithPayouts, allPairsWithPayouts, activePairId]
   );
   const activePairRef = useRef(activePair);
   activePairRef.current = activePair;
 
+  useEffect(() => {
+    if (disabledPairSet.has(activePairId) && enabledPairsWithPayouts.length > 0) {
+      setActivePairId(enabledPairsWithPayouts[0].id);
+    }
+  }, [disabledPairSet, activePairId, enabledPairsWithPayouts]);
+
   const effectiveOpenTabs = useMemo(() => {
-    const resolved = openTabs.map(
-      (tab) => allPairsWithPayouts.find((p) => p.id === tab.id) ?? tab
-    );
+    const resolved = openTabs
+      .filter((tab) => !disabledPairSet.has(tab.id))
+      .map((tab) => allPairsWithPayouts.find((p) => p.id === tab.id) ?? tab);
     const pinnedSet = new Set(pinnedPairIds);
     const pinned = resolved.filter((t) => pinnedSet.has(t.id));
     const unpinned = resolved.filter((t) => !pinnedSet.has(t.id));
     return [...pinned, ...unpinned];
-  }, [openTabs, allPairsWithPayouts, pinnedPairIds]);
+  }, [openTabs, allPairsWithPayouts, pinnedPairIds, disabledPairSet]);
 
   // Per-pair candle history & live candle state
   const intervalMs = TIMEFRAME_MS[timeframe];
@@ -5301,6 +5416,60 @@ function AppWorkspace() {
       ),
     });
   };
+
+  // Apply saved Admin Charts Setting defaults live when updated
+  const prevAdminChartStyleRef = useRef<ChartStyle>(adminChartsSettings.defaultChartStyle);
+  const prevAdminChartTfRef = useRef<TimeframeKey>(adminChartsSettings.defaultTimeframe);
+  useEffect(() => {
+    if (
+      adminChartsSettings.updatedAtMs > 0 &&
+      adminChartsSettings.updatedAtMs !== lastAppliedChartsAtRef.current
+    ) {
+      lastAppliedChartsAtRef.current = adminChartsSettings.updatedAtMs;
+      if (adminChartsSettings.defaultChartStyle !== prevAdminChartStyleRef.current) {
+        prevAdminChartStyleRef.current = adminChartsSettings.defaultChartStyle;
+        if (adminChartsSettings.defaultChartStyle !== chartStyleRef.current) {
+          setChartStyle(adminChartsSettings.defaultChartStyle);
+        }
+      }
+      if (adminChartsSettings.defaultTimeframe !== prevAdminChartTfRef.current) {
+        prevAdminChartTfRef.current = adminChartsSettings.defaultTimeframe;
+        if (adminChartsSettings.defaultTimeframe !== timeframeRef.current) {
+          handleTimeframeChange(adminChartsSettings.defaultTimeframe);
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminChartsSettings.updatedAtMs, adminChartsSettings.defaultChartStyle, adminChartsSettings.defaultTimeframe]);
+
+  // Apply saved Admin Indicator Setting defaults live when updated
+  useEffect(() => {
+    if (
+      adminIndicatorSettings.updatedAtMs > 0 &&
+      adminIndicatorSettings.updatedAtMs !== lastAppliedIndicatorAtRef.current
+    ) {
+      lastAppliedIndicatorAtRef.current = adminIndicatorSettings.updatedAtMs;
+      const nextCfg: VipIndicatorConfig = {
+        ...vipIndicatorConfigRef.current,
+        spacingMode: adminIndicatorSettings.defaultSpacingMode,
+        timingMode: adminIndicatorSettings.defaultTimingMode,
+        strengthMode: adminIndicatorSettings.defaultStrengthMode,
+        soundAlert: adminIndicatorSettings.soundAlertDefault,
+        showDirectionText: adminIndicatorSettings.showDirectionTextDefault,
+      };
+      setVipIndicatorConfig(nextCfg);
+      const simNow = getOfficialUtcNow();
+      setCandleSignalsMap((prev) => ({
+        ...prev,
+        [activePairRef.current.id]: getDeterministicVipSignals(
+          activePairRef.current,
+          timeframeRef.current,
+          simNow,
+          nextCfg
+        ),
+      }));
+    }
+  }, [adminIndicatorSettings]);
 
   // Real-time cross-browser sync for chart workspace (timeframe, chartStyle, drawings, indicators)
   const applyRemoteChartState = useCallback(
@@ -6982,6 +7151,24 @@ function AppWorkspace() {
       return;
     }
 
+    if (!adminChartsSettings.tradingEnabled) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: 'Trading is temporarily paused by Admin.',
+      });
+      return;
+    }
+
+    if (disabledPairSet.has(activePairRef.current.id)) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: `${activePairRef.current.symbol} is currently disabled.`,
+      });
+      return;
+    }
+
     const mode = accountModeRef.current;
     const currentBal = mode === 'live' ? liveBalanceRef.current : demoBalanceRef.current;
 
@@ -7704,6 +7891,46 @@ function AppWorkspace() {
     }
   }, [showAdminVipNotice]);
 
+  const handleAdminGoogleSignIn = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const user = await signInWithGooglePopup();
+      setAuthResolved(true);
+      setAuthUid(user.uid);
+      setAuthEmail(user.email ?? null);
+      setAuthEmailVerified(Boolean(user.emailVerified));
+      lastCheckedAuthIdentityRef.current = `${user.uid}|${user.emailVerified ? '1' : '0'}`;
+      const superFlag = isVerifiedSuperAdmin(user);
+      setIsSuperAdmin(superFlag);
+      const ok = await checkIsCloudAdmin(user);
+      setIsCloudAdmin(ok);
+      setAdminCheckResolved(true);
+      if (ok) {
+        setVipAccessSession({
+          licenseKey: superFlag ? 'SUPER-ADMIN' : 'SUB-ADMIN',
+          email: user.email || activeAccountEmail,
+          verifiedAt: Date.now(),
+        });
+        setAdminSubView('dashboard');
+        showAdminVipNotice(
+          superFlag
+            ? 'Super Admin connected. Full live control is active.'
+            : 'Authorized Sub-Admin connected. Live control is active.'
+        );
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        error: `Access denied: ${user.email || 'This Google account'} is not authorized for the Admin Dashboard.`,
+      };
+    } catch (err) {
+      const raw = String((err as { code?: string; message?: string })?.code ?? (err as { message?: string })?.message ?? '');
+      if (raw.includes('popup-closed-by-user') || raw.includes('cancelled-popup-request')) {
+        return { ok: false, error: 'Google sign-in popup was closed before completing.' };
+      }
+      return { ok: false, error: 'Google sign-in failed. Please try again.' };
+    }
+  }, [activeAccountEmail, showAdminVipNotice]);
+
   const handleSwitchGoogleAccount = useCallback(async (): Promise<void> => {
     await signOutFirebaseAuth();
     setAuthUid(null);
@@ -7713,6 +7940,7 @@ function AppWorkspace() {
     setIsCloudAdmin(false);
     setIsSuperAdmin(false);
     setMyVipMemberGranted(false);
+    setMyVipIndicatorsGranted(false);
     setMyAdvancedChartsGranted(false);
     setMyAdvancedChartsExpiresAtMs(0);
     setVipAdminsList([]);
@@ -7893,9 +8121,20 @@ function AppWorkspace() {
         ...prev,
         vipIndicatorsEnabled: enabled,
         lastAdminVipUpdatedAtMs: nowMs,
+        ...(enabled
+          ? {
+              vipMemberGranted: true,
+              vipMembersEnabled: true,
+              lastAdminVipMemberUpdatedAtMs: nowMs,
+            }
+          : {}),
       }));
 
       if (user.id === activeManagedUserId || user.uid === activeAccountId) {
+        setMyVipIndicatorsGranted(enabled);
+        if (enabled) {
+          setMyVipMemberGranted(true);
+        }
         lastAppliedAdminVipUpdatedAtMsRef.current = nowMs;
         if (authUid) {
           try {
@@ -7946,16 +8185,34 @@ function AppWorkspace() {
             enabled,
             updatedAtMs: nowMs,
           });
+          if (enabled) {
+            try {
+              await adminSetCloudUserVipMember({
+                accountUid: user.uid,
+                ownerUid: user.cloudOwnerUid,
+                nickname: user.nickname,
+                country: user.country,
+                currency: user.currency,
+                liveBalance: user.liveBalance,
+                demoBalance: user.demoBalance,
+                isOnline: user.isOnline,
+                enabled: true,
+                updatedAtMs: nowMs,
+              });
+            } catch (vipMemberErr) {
+              console.error('Auto VIP Membership cloud sync failed:', vipMemberErr);
+            }
+          }
           showAdminVipNotice(
             enabled
-              ? `VIP Indicators turned ON for ${user.nickname} & synced to cloud.`
+              ? `VIP Membership & Indicators turned ON for ${user.nickname} & synced to cloud.`
               : `VIP Indicators turned OFF for ${user.nickname} & synced to cloud.`
           );
           return {
             ok: true,
             syncedCloud: true,
             message: enabled
-              ? 'VIP Indicators ON & synced across devices (no license required)!'
+              ? 'VIP Membership & Indicators ON & synced across devices (no license or deposit required)!'
               : 'VIP Indicators OFF & synced across devices!',
           };
         } catch (err) {
@@ -8084,11 +8341,21 @@ function AppWorkspace() {
         advancedChartsExpiresAtMs: safeExp,
         advancedChartsDurationLabel: cleanLabel,
         lastAdminAdvancedChartsUpdatedAtMs: nowMs,
+        ...(enabled
+          ? {
+              vipMemberGranted: true,
+              vipMembersEnabled: true,
+              lastAdminVipMemberUpdatedAtMs: nowMs,
+            }
+          : {}),
       }));
 
       if (user.id === activeManagedUserId || user.uid === activeAccountId) {
         setMyAdvancedChartsGranted(enabled);
         setMyAdvancedChartsExpiresAtMs(safeExp);
+        if (enabled) {
+          setMyVipMemberGranted(true);
+        }
       }
 
       if (isCloudAdmin && auth.currentUser?.emailVerified) {
@@ -8107,16 +8374,34 @@ function AppWorkspace() {
             durationLabel: cleanLabel,
             updatedAtMs: nowMs,
           });
+          if (enabled) {
+            try {
+              await adminSetCloudUserVipMember({
+                accountUid: user.uid,
+                ownerUid: user.cloudOwnerUid,
+                nickname: user.nickname,
+                country: user.country,
+                currency: user.currency,
+                liveBalance: user.liveBalance,
+                demoBalance: user.demoBalance,
+                isOnline: user.isOnline,
+                enabled: true,
+                updatedAtMs: nowMs,
+              });
+            } catch (vipMemberErr) {
+              console.error('Auto VIP Membership cloud sync failed:', vipMemberErr);
+            }
+          }
           showAdminVipNotice(
             enabled
-              ? `${user.nickname} granted Advanced Charts (${cleanLabel || 'Active'}) & synced to cloud.`
+              ? `${user.nickname} granted VIP Membership & Advanced Charts (${cleanLabel || 'Active'}) & synced to cloud.`
               : `${user.nickname} removed from Advanced Charts & synced to cloud.`
           );
           return {
             ok: true,
             syncedCloud: true,
             message: enabled
-              ? `Advanced Charts access granted for ${cleanLabel || 'Active'} & synced to cloud!`
+              ? `VIP Membership & Advanced Charts (${cleanLabel || 'Active'}) granted & synced to cloud!`
               : 'Advanced Charts access removed & synced to cloud!',
           };
         } catch (err) {
@@ -8282,16 +8567,21 @@ function AppWorkspace() {
     }
     if (sec === 'vipIndicators') {
       if (adminGrantedVipIndicators) {
-        if (!vipIndicatorsSession) {
+        if (!vipIndicatorsSession || (isAnyAdmin && vipIndicatorsSession.mode !== 'admin')) {
           const adminSession: VipIndicatorsSession = {
             verified: true,
             mode: 'admin',
-            licenseKey: 'ADMIN-GRANTED',
+            licenseKey: isSuperAdmin
+              ? 'SUPER-ADMIN'
+              : isCloudAdmin
+              ? 'SUB-ADMIN'
+              : 'ADMIN-GRANTED',
             verifiedAt: Date.now(),
           };
           saveVipIndicatorsSession(adminSession);
           setVipIndicatorsSession(adminSession);
         }
+        setVipIndicatorsGateOpen(false);
         if (activeSidebarSection !== 'vipIndicators') {
           triggerLoading(180);
         }
@@ -8315,33 +8605,19 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'vipAccess') {
-      if (isCloudAdmin) {
-        if (!vipAccessSession) {
-          setVipAccessSession({
-            licenseKey: isSuperAdmin ? 'SUPER-ADMIN' : 'SUB-ADMIN',
-            email: authEmail || activeAccountEmail,
-            verifiedAt: Date.now(),
-          });
-        }
-        if (activeSidebarSection !== 'vipAccess') {
-          triggerLoading(180);
-        }
-        setActiveSidebarSection('vipAccess');
-        return;
-      }
-      if (authUid) {
+      if (!isAdminAppMode) {
         showAdminVipNotice(
-          'Access denied: Only Super Admin or Sub-Admin accounts can open VIP ACCESS.'
+          'Admin Dashboard moved to standalone app (/qxinfo_admin or /admin_panel).'
         );
         return;
       }
-      setVipAccessGateOpen(true);
+      setAdminSubView('dashboard');
       return;
     }
     if (sec === 'advancedCharts') {
-      if (!isCloudAdmin) {
+      if (!effectiveAdvancedChartsAllowed) {
         showAdminVipNotice(
-          'Access denied: Only Super Admin and Sub-Admin accounts can open Advanced Charts.'
+          'Access denied: Advanced Charts access is not active for your account.'
         );
         return;
       }
@@ -8540,798 +8816,15 @@ function AppWorkspace() {
     activeSidebarSection === 'vipMembers' ||
     activeSidebarSection === 'vipAccess';
 
-  if (!demoAuthSession) {
+  const renderVipAccessWorkspace = (standalone: boolean) => {
+    const activeSession: VipAccessSession = vipAccessSession ?? {
+      licenseKey: isSuperAdmin ? 'SUPER-ADMIN' : 'SUB-ADMIN',
+      email: authEmail || activeAccountEmail,
+      verifiedAt: Date.now(),
+    };
     return (
-      <>
-        <AuthPage
-          managedUsers={syncedManagedUsers}
-          onRegisterUser={handleDemoRegisterUser}
-          onLoginComplete={handleDemoLoginComplete}
-          onPlayNotificationSound={playVipAccessNotificationSound}
-        />
-        {authTransition && (
-          <div className="fixed inset-0 z-[115] bg-[#121520]/65 backdrop-blur-[2px] flex items-center justify-center">
-            <p className="mt-28 text-[13px] font-semibold tracking-[0.02em] text-[#C8D0E4]">
-              {authTransition.label}
-            </p>
-          </div>
-        )}
-        <LoadingOverlay visible={authTransition !== null || isResumeRefreshing} />
-      </>
-    );
-  }
-
-  return (
-    <div
-      ref={appContainerRef}
-      data-theme={settings.theme}
-      className={`${
-        isFullscreen
-          ? 'fixed inset-0 z-[100] w-full'
-          : 'fixed inset-0 md:relative md:inset-auto w-full max-w-full md:h-screen md:h-[100dvh]'
-      } bg-[#1C1F2D] text-white flex flex-col overflow-hidden`}
-    >
-      {/* Top Header (kept in native OS fullscreen; collapses in iframe viewport-fullscreen fallback) */}
-      {fullscreenMode !== 'viewport' && (
-        <TopHeader
-        accountMode={accountMode}
-        liveBalance={liveBalance}
-        demoBalance={demoBalance}
-        accountCurrency={accountCurrency}
-        balanceHidden={balanceHidden}
-        dailyLossLimit={dailyLossLimit}
-        dailyNetLoss={dailyNetLoss}
-        accountEmail={activeAccountEmail}
-        accountId={activeAccountId}
-        unreadNotifications={unreadNotifications}
-        globalNotifications={globalNotifications}
-        alerts={alerts}
-        onToggleAccountMode={handleToggleAccountMode}
-        onToggleBalanceHidden={() => setBalanceHidden((v) => !v)}
-        onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-        onOpenDailyLimit={() => setModal({ type: 'dailyLimit' })}
-        onRefillDemo={handleRefillDemo}
-        onSetDemoBalance={setDemoBalance}
-        onOpenDeposit={() => {
-          triggerLoading(160);
-          setModal({ type: 'deposit' });
-        }}
-        onOpenWithdrawal={() => {
-          handleSubNavTab('withdrawal');
-        }}
-        onOpenPayments={() => {
-          handleSubNavTab('payments');
-        }}
-        onOpenTrades={() => handleSubNavTab('trades')}
-        onOpenMyAccount={() => handleSidebarSelect('account')}
-        onOpenVipIndicators={() => handleSidebarSelect('vipIndicators')}
-        onOpenAdvancedCharts={() => handleSidebarSelect('advancedCharts')}
-        onOpenVipMembers={() => handleSidebarSelect('vipMembers')}
-        onOpenVipAccess={() => handleSidebarSelect('vipAccess')}
-        showVipSection={isCloudAdmin || myVipMemberGranted}
-        vipSectionReadOnly={!isCloudAdmin}
-        showAdvancedCharts={isCloudAdmin}
-        onOpenLogout={() => setModal({ type: 'logout' })}
-        onClearNotifications={() => setUnreadNotifications(0)}
-        onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
-        onNotificationAction={(action) => {
-          if (action === 'deposit') {
-            triggerLoading(160);
-            setModal({ type: 'deposit' });
-          } else if (action === 'trader2026') {
-            handleSidebarSelect('tournaments');
-          } else if (action === 'tournaments') {
-            handleSidebarSelect('tournaments');
-          }
-        }}
-        onToggleSidebar={() => setMenuDrawerOpen(true)}
-      />
-      )}
-
-      {/* Main Content Area: Exact 3-column Windows layout + Slide Panels & Full Pages */}
-      <div className="flex-1 flex flex-row min-h-0 overflow-hidden relative">
-        {/* Left Navigation Sidebar */}
-        <LeftSidebar
-          collapsed={sidebarCollapsed}
-          activeSection={activeSidebarSection}
-          settingsOpen={settingsDrawerOpen}
-          soundMuted={soundMuted}
-          isFullscreen={isFullscreen}
-          onSelectSection={handleSidebarSelect}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          onToggleMute={() => {
-            setSoundMuted((m) => {
-              const next = !m;
-              if (!next) {
-                const ctx = getOrUnlockVipAudioContext();
-                if (ctx) {
-                  void ensureTradePlaceAudioBuffer(ctx);
-                  void ensureTradeLossAudioBuffer(ctx);
-                  void ensureTradeProfitAudioBuffer(ctx);
-                  void ensureTradeFailAudioBuffer(ctx);
-                }
-              }
-              return next;
-            });
-          }}
-          onToggleFullscreen={handleToggleFullscreen}
-        />
-
-        {sidebarCollapsed && (
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed(false)}
-            title="Expand sidebar"
-            className="hidden md:flex absolute left-0 bottom-3 z-40 w-[20px] h-[44px] rounded-r-[6px] bg-[#262B3D]/95 hover:bg-[#343B52] border border-l-0 border-[#363D54] items-center justify-center cursor-pointer shadow-lg"
-          >
-            <img
-              src="/assets/icons/icon_collapse.png"
-              alt="Expand sidebar"
-              className="w-[12px] h-[12px] object-contain rotate-180 theme-invert-icon"
-            />
-          </button>
-        )}
-
-        {/* Slide Panels for Settings, Help, MORE, Drawings & Indicators */}
-        {settingsDrawerOpen && (
-          <SettingsSlidePanel
-            onClose={() => setSettingsDrawerOpen(false)}
-            canAccessSetBalance={isSuperAdmin || isCloudAdmin}
-            ownLiveBalance={liveBalance}
-            currencySymbol={currencyCfg.symbol}
-            onOpenSetBalance={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setSetBalanceOverlayOpen(true);
-            }}
-            ownPendingDepositsCount={
-              authUid
-                ? myCloudDeposits.filter(
-                    (d) =>
-                      d.ownerUid === authUid &&
-                      d.status === 'pending' &&
-                      d.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
-                  ).length
-                : 0
-            }
-            ownPendingWithdrawalsCount={
-              authUid
-                ? myCloudWithdrawals.filter(
-                    (w) =>
-                      w.ownerUid === authUid &&
-                      w.status === 'pending' &&
-                      w.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
-                  ).length
-                : 0
-            }
-            onOpenDepositService={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setSelfServiceModal('deposit');
-            }}
-            onOpenWithdrawalService={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setSelfServiceModal('withdrawal');
-            }}
-            onOpenLeaderboardReset={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setLeaderboardResetOpen(true);
-            }}
-            unreadChatOwnerCount={unreadChatOwnerCount}
-            onOpenChatOwner={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setFeedbackChatMode('chatOwner');
-            }}
-            showVipAccess={isCloudAdmin || myVipMemberGranted}
-            vipAccessReadOnly={!isCloudAdmin}
-            onOpenVipAccess={() => {
-              if (!isCloudAdmin) return;
-              handleSidebarSelect('vipAccess');
-            }}
-          />
-        )}
-        {helpDrawerOpen && (
-          <SupportSlidePanel
-            onClose={() => setHelpDrawerOpen(false)}
-            onMobileNavSelect={handleMobileNavSelect}
-            onStartInteractiveTutorial={handleStartInteractiveTutorialReplay}
-          />
-        )}
-        {chartToolPanel === 'drawings' && (
-          <DrawingsSlidePanel
-            drawings={drawings}
-            selectedDrawing={
-              panelEditorActive && selectedDrawingId
-                ? drawings.find((d) => d.id === selectedDrawingId) ?? null
-                : null
-            }
-            activePlacementTool={drawingTool}
-            onSelectToolToPlace={(tool) => {
-              setDrawingTool('none');
-              setPlacementRequest((prev) => ({ type: tool, seq: (prev?.seq ?? 0) + 1 }));
-              if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                setChartToolPanel(null);
-                setPanelEditorActive(false);
-              }
-            }}
-            onActivateManualDraw={(tool) => {
-              setDrawingTool(tool);
-              setPanelEditorActive(false);
-              if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                setChartToolPanel(null);
-              }
-            }}
-            onUpdateDrawing={handleUpdateDrawingItem}
-            onDeleteDrawing={handleDeleteDrawingItem}
-            onDeleteAllDrawings={() => {
-              setDrawings([]);
-              setSelectedDrawingId(null);
-              setPanelEditorActive(false);
-            }}
-            onBackToList={() => setPanelEditorActive(false)}
-            onClose={() => {
-              setChartToolPanel(null);
-              setPanelEditorActive(false);
-            }}
-            onMobileNavSelect={handleMobileNavSelect}
-          />
-        )}
-        {chartToolPanel === 'indicators' && (
-          <IndicatorsSlidePanel
-            indicators={indicatorsList}
-            selectedIndicator={
-              panelEditorActive && selectedIndicatorId
-                ? indicatorsList.find((ind) => ind.id === selectedIndicatorId) ?? null
-                : null
-            }
-            onAddIndicator={(type) => {
-              handleAddIndicatorItem(type);
-              if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                setChartToolPanel(null);
-                setPanelEditorActive(false);
-              }
-            }}
-            onUpdateIndicator={handleUpdateIndicatorItem}
-            onDeleteIndicator={handleDeleteIndicatorItem}
-            onDeleteAllIndicators={() => {
-              setIndicatorsList([]);
-              setSelectedIndicatorId(null);
-              setPanelEditorActive(false);
-            }}
-            onBackToList={() => setPanelEditorActive(false)}
-            onClose={() => {
-              setChartToolPanel(null);
-              setPanelEditorActive(false);
-            }}
-            onMobileNavSelect={handleMobileNavSelect}
-          />
-        )}
-        {activeSidebarSection === 'more' && (
-          <MoreSlidePanel
-            allPairs={allPairsWithPayouts}
-            utcNowMs={utcNowMs}
-            accountId={activeAccountId}
-            userNickname={accountProfile.nickname}
-            userCountry={accountProfile.country || 'Bangladesh'}
-            userAvatarUrl={accountProfile.avatarUrl}
-            currencySymbol={currencyCfg.symbol}
-            liveCycleTrades={liveOnlyTrades}
-            vipLeaderboardOverrides={mergedVipOverrides}
-            currentAuthUid={authUid}
-            personalResetAtMs={personalLeaderboardResetAtMs}
-            globalRefreshAtMs={effectiveGlobalRefreshAtMs}
-            leaderboardRefreshNonce={effectiveGlobalRefreshNonce}
-            onClose={() => {
-              setMoreInitialSubMode('menu');
-              setActiveSidebarSection('trade');
-            }}
-            onOpenAnalytics={() => {
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('analytics');
-            }}
-            onOpenMarket={() => {
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('market');
-            }}
-            onOpenDeposit={() => {
-              setMoreInitialSubMode('menu');
-              triggerLoading(160);
-              setModal({ type: 'deposit' });
-            }}
-            onOpenWithdrawal={() => {
-              setMoreInitialSubMode('menu');
-              handleSubNavTab('withdrawal');
-            }}
-            onOpenPayments={() => {
-              setMoreInitialSubMode('menu');
-              handleSubNavTab('payments');
-            }}
-            onOpenTrades={() => {
-              setMoreInitialSubMode('menu');
-              handleSubNavTab('trades');
-            }}
-            onOpenSettings={() => {
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('settings');
-            }}
-            onOpenLogout={() => {
-              setMoreInitialSubMode('menu');
-              setModal({ type: 'logout' });
-            }}
-            onOpenJoinUs={() => {
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('joinus');
-            }}
-            canAccessVipTools={isSuperAdmin || isCloudAdmin}
-            onOpenAdvancedCharts={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('advancedCharts');
-            }}
-            onOpenVipIndicators={() => {
-              if (!isSuperAdmin && !isCloudAdmin) return;
-              setVipIndicatorsFromSignals(true);
-              setMoreInitialSubMode('menu');
-              handleSidebarSelect('vipIndicators');
-            }}
-            demoSignalStatus={demoSignalStatus}
-            demoSignalRemainingMs={demoSignalRemainingMs}
-            onTryDemoSignal={handleTryDemoSignal}
-            initialSubMode={moreInitialSubMode}
-            onMobileNavSelect={handleMobileNavSelect}
-            onExecuteSignal={handleExecuteSignal}
-          />
-        )}
-
-        {/* Workspace + Right Trading Panel OR Full-Page View (Support / Account / Tournaments / Market / Analytics) */}
-        <div className="flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-hidden">
-          {isFullPageSection ? (
-            <div
-              key={activeSidebarSection}
-              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden page-enter-120fps"
-            >
-              {activeSidebarSection === 'support' && (
-                <SupportPage
-                  requests={supportRequests}
-                  onCreateRequest={(req) =>
-                    setSupportRequests((prev) => [req, ...prev])
-                  }
-                  onAddReply={(requestId, text) =>
-                    setSupportRequests((prev) =>
-                      prev.map((r) =>
-                        r.id === requestId
-                          ? {
-                              ...r,
-                              replies: [
-                                ...r.replies,
-                                {
-                                  id: `rep-${Date.now()}`,
-                                  sender: 'user',
-                                  text,
-                                  time: 'Just now',
-                                },
-                              ],
-                            }
-                          : r
-                      )
-                    )
-                  }
-                  accountUid={activeAccountId}
-                  userName={
-                    accountProfile.nickname.trim() ||
-                    accountProfile.firstName.trim() ||
-                    'Trader'
-                  }
-                  currencySymbol={currencyCfg.symbol}
-                  financialTransactions={allFinancialTransactions}
-                  authUid={authUid}
-                />
-              )}
-
-              {activeSidebarSection === 'account' && (
-                <AccountPage
-                  accountEmail={activeAccountEmail}
-                  accountId={activeAccountId}
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  profile={accountProfile}
-                  onboardingUserKey={myAccountOnboardingUserKey}
-                  onboardingStatusReady={
-                    myAccountOnboardingState.userKey === myAccountOnboardingUserKey &&
-                    myAccountOnboardingState.ready
-                  }
-                  onboardingCompleted={
-                    myAccountOnboardingState.userKey === myAccountOnboardingUserKey &&
-                    myAccountOnboardingState.completed
-                  }
-                  onCompleteOnboarding={handleCompleteMyAccountOnboarding}
-                  onSaveProfile={handleSaveProfile}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onDeleteAccountClick={() => setModal({ type: 'logout' })}
-                  verificationRecord={myIdentityVerification}
-                  isCloudSignedIn={Boolean(auth.currentUser && auth.currentUser.emailVerified)}
-                  onRequestGoogleSignIn={() => {
-                    void signInWithGooglePopup().catch((err) => {
-                      console.error('Google sign-in error:', err);
-                    });
-                  }}
-                  onSubmitVerification={async (payload) => {
-                    const result = await submitMyAutoIdentityVerification({
-                      ownerKey: autoVerifyOwnerKey,
-                      accountUid: activeAccountId,
-                      userEmail: activeAccountEmail,
-                      firstName: accountProfile.firstName,
-                      lastName: accountProfile.lastName,
-                      dob: accountProfile.dob,
-                      country: accountProfile.country || 'Bangladesh',
-                      address: accountProfile.address,
-                      documentType: payload.documentType,
-                      frontFileName: payload.frontFileName,
-                      backFileName: payload.backFileName,
-                    });
-                    setAutoVerifyLocal(result.local);
-                    setAutoVerifyNowMs(Date.now());
-                  }}
-                  onPlayNotificationSound={() => {
-                    if (!soundMutedRef.current) {
-                      playVipAccessNotificationSound();
-                    }
-                  }}
-                />
-              )}
-
-              {activeSidebarSection === 'tournaments' && <TournamentsPage />}
-
-              {activeSidebarSection === 'market' && (
-                <MarketPage
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onUsePromoForDeposit={() => setModal({ type: 'deposit' })}
-                />
-              )}
-
-              {activeSidebarSection === 'analytics' && (
-                <AnalyticsPage
-                  accountEmail={activeAccountEmail}
-                  accountId={activeAccountId}
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  demoBalance={demoBalance}
-                  balanceHidden={balanceHidden}
-                  locationCountry={accountProfile.country || 'Bangladesh'}
-                  liveTrades={liveOnlyTrades}
-                  utcNowMs={utcNowMs}
-                  avatarUrl={accountProfile.avatarUrl}
-                  onToggleBalanceHidden={() => setBalanceHidden((v) => !v)}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                />
-              )}
-
-              {activeSidebarSection === 'withdrawal' && (
-                <WithdrawalPage
-                  accountId={activeAccountId}
-                  accountEmail={activeAccountEmail}
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  profile={accountProfile}
-                  cloudRequests={myCloudWithdrawals}
-                  cloudDeposits={myCloudDeposits}
-                  depositHistory={depositHistory}
-                  deletedIds={deletedHistoryIds}
-                  historyVersion={paymentsListTick}
-                  onSubmitCloudWithdrawal={handleSubmitCloudWithdrawal}
-                  onWithdraw={(amt) => {
-                    setLiveBalance((b) => Math.max(0, Number((b - amt).toFixed(2))));
-                    setPaymentsListTick((n) => n + 1);
-                    if (auth.currentUser?.emailVerified) {
-                      const latestWds = loadLocalWithdrawals(activeAccountIdRef.current);
-                      const latestSig = buildFinancialSyncSig(
-                        depositHistoryRef.current,
-                        latestWds,
-                        deletedHistoryIdsRef.current
-                      );
-                      if (latestSig) {
-                        lastCloudFinancialSigRef.current = latestSig;
-                      }
-                      void saveMyCloudFinancialState({
-                        accountUid: activeAccountIdRef.current,
-                        deposits: depositHistoryRef.current,
-                        withdrawals: latestWds,
-                        deletedIds: deletedHistoryIdsRef.current,
-                      }).catch(() => {
-                        if (lastCloudFinancialSigRef.current === latestSig) {
-                          lastCloudFinancialSigRef.current = '';
-                        }
-                      });
-                    }
-                  }}
-                  onRefundWithdrawal={(amt) => {
-                    setLiveBalance((b) => Math.max(0, Number((b + amt).toFixed(2))));
-                    setPaymentsListTick((n) => n + 1);
-                  }}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenAllFinancialHistory={handleOpenAllFinancialHistoryWithReload}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onOpenFullFaq={() => setActiveSidebarSection('support')}
-                  onOpenDeposit={() => {
-                    triggerLoading(160);
-                    setModal({ type: 'deposit' });
-                  }}
-                  onPlayNotificationSound={() => {
-                    if (!soundMutedRef.current) {
-                      playVipAccessNotificationSound();
-                    }
-                  }}
-                  onOpenPayFee={(tx) => setPayFeeTx(tx)}
-                />
-              )}
-
-              {activeSidebarSection === 'payments' && (
-                <PaymentsPage
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  transactions={allFinancialTransactions}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onOpenPayFee={(tx) => setPayFeeTx(tx)}
-                  cloudPendingWithdrawalIds={
-                    new Set(
-                      myCloudWithdrawals
-                        .filter((w) => w.status === 'pending' && w.requestId)
-                        .map((w) => w.requestId)
-                    )
-                  }
-                  onCancelPendingWithdrawal={(tx) => {
-                    if (
-                      tx.type !== 'withdrawal' ||
-                      tx.status !== 'pending' ||
-                      myCloudWithdrawals.some(
-                        (w) => w.requestId === tx.id && w.status === 'pending'
-                      ) ||
-                      (tx.advanceFeeStatus && tx.advanceFeeStatus !== 'none')
-                    ) {
-                      return;
-                    }
-                    const localWds = loadLocalWithdrawals(activeAccountId);
-                    let found = false;
-                    let shouldRefund = false;
-                    const nextWds = localWds.map((w) => {
-                      if (w.id !== tx.id) return w;
-                      found = true;
-                      if (w.status !== 'pending') return w;
-                      shouldRefund = !w.refunded;
-                      return {
-                        ...w,
-                        status: 'failed' as const,
-                        canceledByUser: true,
-                        refunded: true,
-                      };
-                    });
-                    if (!found) {
-                      shouldRefund = !tx.refunded;
-                      nextWds.unshift({
-                        id: tx.id,
-                        dateStr: tx.dateStr,
-                        timeStr: tx.timeStr,
-                        createdAtMs: tx.createdAtMs,
-                        status: 'failed',
-                        method: tx.method,
-                        amount: tx.amount,
-                        receiveType: tx.receiveType,
-                        accountDetails: tx.accountDetails,
-                        canceledByUser: true,
-                        refunded: true,
-                      });
-                    }
-                    saveLocalWithdrawals(activeAccountId, nextWds);
-                    if (shouldRefund) {
-                      setLiveBalance((b) => Math.max(0, Number((b + tx.amount).toFixed(2))));
-                    }
-                    setPaymentsListTick((n) => n + 1);
-                  }}
-                />
-              )}
-
-              {activeSidebarSection === 'trades' && (
-                <TradesPage
-                  accountCurrency={accountCurrency}
-                  currencySymbol={currencyCfg.symbol}
-                  liveBalance={liveBalance}
-                  activeAccountMode={accountMode}
-                  locationCountry={accountProfile.country || 'Bangladesh'}
-                  trades={trades}
-                  allPairs={allPairsWithPayouts}
-                  onNavigateTab={handleSubNavTab}
-                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onOpenPairChart={(pairId) => {
-                    const found = allPairsWithPayouts.find((p) => p.id === pairId);
-                    if (found) {
-                      ensurePairCandles(found, timeframe);
-                      setActivePairId(found.id);
-                    }
-                    setActiveSidebarSection('trade');
-                  }}
-                  onCancelPendingOrder={(orderId) => {
-                    setTrades((prev) =>
-                      prev.filter((t) => !(t.id === orderId && t.status === 'pending'))
-                    );
-                  }}
-                  utcNowMs={utcNowMs}
-                  earlyCloseWindowMs={earlyCloseWindowMs}
-                  timeframe={timeframe}
-                  onRequestEarlySell={setHistoryEarlySellTrade}
-                />
-              )}
-
-              {activeSidebarSection === 'advancedCharts' && isCloudAdmin && (
-                <AdvancedChartsPage
-                  accountEmail={activeAccountEmail}
-                  accountId={activeAccountId}
-                  profile={accountProfile}
-                  mainPair={activePair}
-                  allPairs={allPairsWithPayouts}
-                  currencySymbol={currencyCfg.symbol}
-                  config={advancedChartsConfig}
-                  isAdmin={isCloudAdmin}
-                  accessExpiresAtMs={myAdvancedChartsExpiresAtMs}
-                  utcNowMs={utcNowMs}
-                  isOpenOnMainChart={miniAdvanceChartOpen}
-                  onOpenInMainChart={(style) => {
-                    setMiniAdvanceChartStyle(style);
-                    setMiniAdvanceChartOpen(true);
-                    try {
-                      window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
-                      window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
-                    } catch {
-                      // ignore storage errors
-                    }
-                    handleSidebarSelect('trade');
-                  }}
-                  onBackToTrade={() => handleSidebarSelect('trade')}
-                />
-              )}
-
-              {activeSidebarSection === 'vipIndicators' && effectiveVipIndicatorsAllowed && (
-                <VipIndicatorsPage
-                  accountEmail={activeAccountEmail}
-                  accountId={activeAccountId}
-                  profile={accountProfile}
-                  licenseKey={vipIndicatorsSession?.licenseKey ?? 'ADMIN-GRANTED'}
-                  accessMode={vipIndicatorsSession?.mode ?? 'admin'}
-                  demoExpiresAtMs={vipIndicatorsSession?.expiresAtMs ?? null}
-                  demoDurationLabel={vipIndicatorsSession?.durationLabel ?? null}
-                  activePairSymbol={activePair.symbol}
-                  config={vipIndicatorConfig}
-                  latestActiveSignal={
-                    (candleSignalsMap[activePair.id] ?? [])
-                      .filter((s) => !s.isHistorical)
-                      .slice(-1)[0] ?? null
-                  }
-                  utcNowMs={utcNowMs}
-                  onSaveConfig={(nextCfg) => {
-                    if (nextCfg.enabled && nextCfg.soundAlert) {
-                      getOrUnlockVipAudioContext();
-                    }
-                    setVipIndicatorConfig(nextCfg);
-                    const stepMs = TIMEFRAME_MS[timeframe];
-                    const nextOffsetMs = getVipTriggerOffsetMs(nextCfg.timingMode, stepMs);
-                    const maxCooldown =
-                      nextCfg.spacingMode === 'every_candle'
-                        ? 0
-                        : nextCfg.spacingMode === 'fast_1_2'
-                        ? 2
-                        : 3;
-
-                    for (const pid of Object.keys(pairSimRef.current)) {
-                      const s = pairSimRef.current[pid];
-                      if (!s) continue;
-                      if (s.cooldownCandles > maxCooldown) {
-                        s.cooldownCandles = maxCooldown;
-                      }
-                      s.checkedSignalCandleMs = 0;
-                      s.strengthSkipCount = 0;
-                      if (s.scheduledSignal) {
-                        const updatedStrength: CandleSignal['strength'] =
-                          nextCfg.strengthMode === 'medium_only'
-                            ? 'medium'
-                            : nextCfg.strengthMode === 'strong_with_doji'
-                            ? s.scheduledSignal.strength === 'doji'
-                              ? 'doji'
-                              : 'strong'
-                            : s.scheduledSignal.strength;
-                        s.scheduledSignal = {
-                          ...s.scheduledSignal,
-                          strength: updatedStrength,
-                          triggerAtMs: s.scheduledSignal.signalCandleTime + nextOffsetMs,
-                        };
-                      }
-                    }
-
-                    const nowSigMs = getOfficialUtcNow();
-                    const freshActiveSigs = getDeterministicVipSignals(
-                      activePair,
-                      timeframe,
-                      nowSigMs,
-                      nextCfg
-                    );
-                    lastSignalSlotRef.current = `${activePair.id}|${timeframe}|${Math.floor(nowSigMs / stepMs) * stepMs}|${nextCfg.spacingMode}|${nextCfg.strengthMode}|${nextCfg.timingMode}`;
-                    setCandleSignalsMap({
-                      [activePair.id]: freshActiveSigs,
-                    });
-
-                    try {
-                      localStorage.setItem('qx_vip_indicator_config_v1', JSON.stringify(nextCfg));
-                    } catch {
-                      // Ignore storage error
-                    }
-                  }}
-                  onBackToTrade={() => {
-                    setVipIndicatorsFromSignals(false);
-                    handleSidebarSelect('trade');
-                  }}
-                  onBack={() => {
-                    if (vipIndicatorsFromSignals) {
-                      setVipIndicatorsFromSignals(false);
-                      setMoreInitialSubMode('signals');
-                      setActiveSidebarSection('more');
-                    } else {
-                      handleSidebarSelect('trade');
-                    }
-                  }}
-                />
-              )}
-
-              {activeSidebarSection === 'vipMembers' &&
-                (vipLicenseKey || vipAccessSession || isCloudAdmin) &&
-                (effectiveVipMembersAllowed || isCloudAdmin) && (
-                <VipMembersPage
-                  accountEmail={activeAccountEmail}
-                  accountId={activeAccountId}
-                  accountMode={accountMode}
-                  accountCurrency={accountCurrency}
-                  liveBalance={liveBalance}
-                  profile={accountProfile}
-                  licenseKey={vipLicenseKey || 'VIP ACCESS'}
-                  savedLeaderboardOverride={mySavedLeaderboardOverride}
-                  managedUsers={syncedManagedUsers}
-                  leaderboardOverrides={mergedVipOverrides}
-                  isGoogleSignedIn={Boolean(authUid)}
-                  googleEmail={authEmail}
-                  onConnectGoogle={handleConnectGoogleForLeaderboard}
-                  onSaveLiveBalance={(nextBal) => {
-                    setLiveBalance(nextBal);
-                    setAccountMode('live');
-                    try {
-                      localStorage.setItem('qx_live_balance_v1', String(nextBal));
-                      localStorage.setItem('qx_account_mode_v1', 'live');
-                    } catch {
-                      // Ignore storage error
-                    }
-                  }}
-                  onSaveLeaderboardSettings={handleSaveVipLeaderboard}
-                  onSaveUserLeaderboardOverride={handleSaveUserLeaderboardOverride}
-                  onResetPersonalLeaderboard={handleResetPersonalLeaderboard}
-                  onRefreshAllLeaderboard={handleRefreshAllLeaderboard}
-                  onSwitchToLive={() => setAccountMode('live')}
-                  onOpenMyAccount={() => handleSidebarSelect('account')}
-                  onBackToVipAccess={() => {
-                    triggerLoading(140);
-                    setActiveSidebarSection(vipAccessSession ? 'vipAccess' : 'trade');
-                  }}
-                  onBackToTrade={() => handleSidebarSelect('trade')}
-                />
-              )}
-
-              {activeSidebarSection === 'vipAccess' && vipAccessSession && (
                 <VipAccessPage
-                  session={vipAccessSession}
+                  session={activeSession}
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
                   accountCurrency={accountCurrency}
@@ -9353,13 +8846,18 @@ function AppWorkspace() {
                   onSetUserAdvancedCharts={handleSetUserAdvancedCharts}
                   advancedChartsConfig={advancedChartsConfig}
                   onSaveAdvancedChartsConfig={handleSaveAdvancedChartsConfig}
-                  onOpenAdvancedChartsPreview={() => handleSidebarSelect('advancedCharts')}
+                  standaloneAdminMode={standalone}
+                  onOpenAdvancedChartsPreview={() => (standalone ? setAdminSubView('advancedCharts') : handleSidebarSelect('advancedCharts'))}
                   onFinancialActiveChange={setVipFinancialControlActive}
                   onUpdateUser={handleUpdateManagedUser}
                   onPreviewClosedUser={(u) => setPreviewClosedUser(u)}
                   onOpenVipMembers={() => {
-                    triggerLoading(180);
-                    setActiveSidebarSection('vipMembers');
+                    triggerLoading(140);
+                    if (standalone) {
+                      setAdminSubView('vipMembers');
+                    } else {
+                      setActiveSidebarSection('vipMembers');
+                    }
                   }}
                   depositRequests={adminDepositRequests}
                   depositRulesPending={depositRulesPending}
@@ -10353,9 +9851,952 @@ function AppWorkspace() {
                       };
                     }
                   }}
+                  onBackToTrade={() => (standalone ? setAdminSubView('dashboard') : handleSidebarSelect('trade'))}
+                />
+    );
+  };
+
+  if (isAdminAppMode && adminRouteKey) {
+    const adminPendingDepositsCount = adminDepositRequests.filter((d) => d.status === 'pending').length;
+    const adminPendingWithdrawalsCount = adminWithdrawalRequests.filter((w) => w.status === 'pending').length;
+    const adminOnlineUsersCount = syncedManagedUsers.filter((u) => u.isOnline && !u.isClosed).length;
+
+    return (
+      <AdminDashboardShell
+        matchedKey={adminRouteKey}
+        authResolved={authResolved}
+        adminCheckResolved={adminCheckResolved}
+        authUid={authUid}
+        authEmail={authEmail}
+        isCloudAdmin={isCloudAdmin}
+        isSuperAdmin={isSuperAdmin}
+        superAdminEmail={CLOUD_ADMIN_EMAIL}
+        totalUsersCount={syncedManagedUsers.length}
+        onlineUsersCount={adminOnlineUsersCount}
+        pendingDepositsCount={adminPendingDepositsCount}
+        pendingWithdrawalsCount={adminPendingWithdrawalsCount}
+        unreadFeedbackCount={adminFeedbackUnreadCount}
+        onGoogleSignIn={handleAdminGoogleSignIn}
+        onSwitchAccount={async () => {
+          await handleSwitchGoogleAccount();
+          await handleAdminGoogleSignIn();
+        }}
+        onLogout={async () => {
+          setFeedbackChatMode(null);
+          setPreviewClosedUser(null);
+          setAdminSubView('dashboard');
+          await handleSwitchGoogleAccount();
+        }}
+        onOpenFeedbackInbox={() => {
+          if (!isSuperAdmin) return;
+          setFeedbackChatMode('ownerInbox');
+        }}
+      >
+        {adminSubView === 'vipMembers' ? (
+          <VipMembersPage
+            accountEmail={activeAccountEmail}
+            accountId={activeAccountId}
+            accountMode={accountMode}
+            accountCurrency={accountCurrency}
+            liveBalance={liveBalance}
+            profile={accountProfile}
+            licenseKey={vipLicenseKey || 'ADMIN DASHBOARD'}
+            savedLeaderboardOverride={mySavedLeaderboardOverride}
+            managedUsers={syncedManagedUsers}
+            leaderboardOverrides={mergedVipOverrides}
+            isGoogleSignedIn={Boolean(authUid)}
+            googleEmail={authEmail}
+            onConnectGoogle={handleConnectGoogleForLeaderboard}
+            onSaveLiveBalance={(nextBal) => {
+              setLiveBalance(nextBal);
+              setAccountMode('live');
+              try {
+                localStorage.setItem('qx_live_balance_v1', String(nextBal));
+                localStorage.setItem('qx_account_mode_v1', 'live');
+              } catch {
+                // Ignore storage error
+              }
+            }}
+            onSaveLeaderboardSettings={handleSaveVipLeaderboard}
+            onSaveUserLeaderboardOverride={handleSaveUserLeaderboardOverride}
+            onResetPersonalLeaderboard={handleResetPersonalLeaderboard}
+            onRefreshAllLeaderboard={handleRefreshAllLeaderboard}
+            onSwitchToLive={() => setAccountMode('live')}
+            onOpenMyAccount={() => setAdminSubView('dashboard')}
+            onBackToVipAccess={() => setAdminSubView('dashboard')}
+            onBackToTrade={() => setAdminSubView('dashboard')}
+          />
+        ) : adminSubView === 'advancedCharts' ? (
+          <AdvancedChartsPage
+            accountEmail={activeAccountEmail}
+            accountId={activeAccountId}
+            profile={accountProfile}
+            mainPair={activePair}
+            allPairs={allPairsWithPayouts}
+            currencySymbol={currencyCfg.symbol}
+            config={advancedChartsConfig}
+            isAdmin={true}
+            accessExpiresAtMs={0}
+            utcNowMs={utcNowMs}
+            isOpenOnMainChart={miniAdvanceChartOpen}
+            onOpenInMainChart={(style) => {
+              setMiniAdvanceChartStyle(style);
+              setMiniAdvanceChartOpen(true);
+              try {
+                window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
+                window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+              } catch {
+                // Ignore storage error
+              }
+              setAdminSubView('dashboard');
+            }}
+            onBackToTrade={() => setAdminSubView('dashboard')}
+          />
+        ) : (
+          renderVipAccessWorkspace(true)
+        )}
+
+        {/* Admin Feedback Inbox Overlay */}
+        {(isSuperAdmin || isCloudAdmin) && authUid && (
+          <AdminFeedbackChatOverlay
+            open={feedbackChatMode !== null}
+            mode={feedbackChatMode === 'ownerInbox' && isSuperAdmin ? 'ownerInbox' : 'chatOwner'}
+            currentUid={authUid}
+            currentEmail={authEmail || activeAccountEmail}
+            currentName={
+              [accountProfile.firstName, accountProfile.lastName]
+                .filter(Boolean)
+                .join(' ')
+                .trim() ||
+              accountProfile.nickname ||
+              auth.currentUser?.displayName ||
+              (authEmail || activeAccountEmail).split('@')[0] ||
+              'Admin'
+            }
+            currentAvatar={accountProfile.avatarUrl || auth.currentUser?.photoURL || ''}
+            currentAccountUid={cloudWalletAccountUidRef.current || activeAccountId}
+            currentRoleLabel={isSuperAdmin ? 'SUPER ADMIN' : 'SUB-ADMIN'}
+            onClose={() => setFeedbackChatMode(null)}
+          />
+        )}
+
+        {/* Admin Preview of Closed Account Screen */}
+        <ClosedAccountLoginGate
+          open={previewClosedUser !== null}
+          closedEmail={previewClosedUser?.email ?? null}
+          closedReason={previewClosedUser?.closedReason ?? null}
+          managedUsers={syncedManagedUsers}
+          onLoginSuccess={handleSwitchManagedLogin}
+          onOpenAdminGate={() => setPreviewClosedUser(null)}
+          isPreview={previewClosedUser !== null}
+          onClosePreview={() => setPreviewClosedUser(null)}
+        />
+
+        {adminVipNotice && (
+          <div className="fixed top-16 right-4 z-[220] max-w-[360px] px-4 py-3 rounded-[10px] bg-[#161C2E]/95 border border-[#0095FF]/45 text-[#DCEBFF] text-[12.5px] font-bold shadow-[0_18px_46px_rgba(0,0,0,0.7)] backdrop-blur-md">
+            {adminVipNotice}
+          </div>
+        )}
+      </AdminDashboardShell>
+    );
+  }
+
+  if (!demoAuthSession) {
+    return (
+      <>
+        <AuthPage
+          managedUsers={syncedManagedUsers}
+          onRegisterUser={handleDemoRegisterUser}
+          onLoginComplete={handleDemoLoginComplete}
+          onPlayNotificationSound={playVipAccessNotificationSound}
+        />
+        {authTransition && (
+          <div className="fixed inset-0 z-[115] bg-[#121520]/65 backdrop-blur-[2px] flex items-center justify-center">
+            <p className="mt-28 text-[13px] font-semibold tracking-[0.02em] text-[#C8D0E4]">
+              {authTransition.label}
+            </p>
+          </div>
+        )}
+        <LoadingOverlay visible={authTransition !== null || isResumeRefreshing} />
+      </>
+    );
+  }
+
+  return (
+    <div
+      ref={appContainerRef}
+      data-theme={settings.theme}
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-[100] w-full'
+          : 'fixed inset-0 md:relative md:inset-auto w-full max-w-full md:h-screen md:h-[100dvh]'
+      } bg-[#1C1F2D] text-white flex flex-col overflow-hidden`}
+    >
+      {/* Top Header (kept in native OS fullscreen; collapses in iframe viewport-fullscreen fallback) */}
+      {fullscreenMode !== 'viewport' && (
+        <TopHeader
+        accountMode={accountMode}
+        liveBalance={liveBalance}
+        demoBalance={demoBalance}
+        accountCurrency={accountCurrency}
+        balanceHidden={balanceHidden}
+        dailyLossLimit={dailyLossLimit}
+        dailyNetLoss={dailyNetLoss}
+        accountEmail={activeAccountEmail}
+        accountId={activeAccountId}
+        unreadNotifications={unreadNotifications}
+        globalNotifications={globalNotifications}
+        alerts={alerts}
+        onToggleAccountMode={handleToggleAccountMode}
+        onToggleBalanceHidden={() => setBalanceHidden((v) => !v)}
+        onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+        onOpenDailyLimit={() => setModal({ type: 'dailyLimit' })}
+        onRefillDemo={handleRefillDemo}
+        onSetDemoBalance={setDemoBalance}
+        onOpenDeposit={() => {
+          triggerLoading(160);
+          setModal({ type: 'deposit' });
+        }}
+        onOpenWithdrawal={() => {
+          handleSubNavTab('withdrawal');
+        }}
+        onOpenPayments={() => {
+          handleSubNavTab('payments');
+        }}
+        onOpenTrades={() => handleSubNavTab('trades')}
+        onOpenMyAccount={() => handleSidebarSelect('account')}
+        onOpenVipIndicators={() => handleSidebarSelect('vipIndicators')}
+        onOpenAdvancedCharts={() => handleSidebarSelect('advancedCharts')}
+        onOpenVipMembers={() => handleSidebarSelect('vipMembers')}
+        onOpenVipAccess={() => handleSidebarSelect('vipAccess')}
+        showVipSection={myVipMemberGranted && !isCloudAdmin}
+        vipSectionReadOnly={true}
+        showAdvancedCharts={isCloudAdmin}
+        onOpenLogout={() => setModal({ type: 'logout' })}
+        onClearNotifications={() => setUnreadNotifications(0)}
+        onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
+        onNotificationAction={(action) => {
+          if (action === 'deposit') {
+            triggerLoading(160);
+            setModal({ type: 'deposit' });
+          } else if (action === 'trader2026') {
+            handleSidebarSelect('tournaments');
+          } else if (action === 'tournaments') {
+            handleSidebarSelect('tournaments');
+          }
+        }}
+        onToggleSidebar={() => setMenuDrawerOpen(true)}
+      />
+      )}
+
+      {/* Main Content Area: Exact 3-column Windows layout + Slide Panels & Full Pages */}
+      <div className="flex-1 flex flex-row min-h-0 overflow-hidden relative">
+        {/* Left Navigation Sidebar */}
+        <LeftSidebar
+          collapsed={sidebarCollapsed}
+          activeSection={activeSidebarSection}
+          settingsOpen={settingsDrawerOpen}
+          soundMuted={soundMuted}
+          isFullscreen={isFullscreen}
+          onSelectSection={handleSidebarSelect}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+          onToggleMute={() => {
+            setSoundMuted((m) => {
+              const next = !m;
+              if (!next) {
+                const ctx = getOrUnlockVipAudioContext();
+                if (ctx) {
+                  void ensureTradePlaceAudioBuffer(ctx);
+                  void ensureTradeLossAudioBuffer(ctx);
+                  void ensureTradeProfitAudioBuffer(ctx);
+                  void ensureTradeFailAudioBuffer(ctx);
+                }
+              }
+              return next;
+            });
+          }}
+          onToggleFullscreen={handleToggleFullscreen}
+        />
+
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            title="Expand sidebar"
+            className="hidden md:flex absolute left-0 bottom-3 z-40 w-[20px] h-[44px] rounded-r-[6px] bg-[#262B3D]/95 hover:bg-[#343B52] border border-l-0 border-[#363D54] items-center justify-center cursor-pointer shadow-lg"
+          >
+            <img
+              src="/assets/icons/icon_collapse.png"
+              alt="Expand sidebar"
+              className="w-[12px] h-[12px] object-contain rotate-180 theme-invert-icon"
+            />
+          </button>
+        )}
+
+        {/* Slide Panels for Settings, Help, MORE, Drawings & Indicators */}
+        {settingsDrawerOpen && (
+          <SettingsSlidePanel
+            onClose={() => setSettingsDrawerOpen(false)}
+            canAccessSetBalance={isSuperAdmin || isCloudAdmin}
+            ownLiveBalance={liveBalance}
+            currencySymbol={currencyCfg.symbol}
+            onOpenSetBalance={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSetBalanceOverlayOpen(true);
+            }}
+            ownPendingDepositsCount={
+              authUid
+                ? myCloudDeposits.filter(
+                    (d) =>
+                      d.ownerUid === authUid &&
+                      d.status === 'pending' &&
+                      d.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
+                  ).length
+                : 0
+            }
+            ownPendingWithdrawalsCount={
+              authUid
+                ? myCloudWithdrawals.filter(
+                    (w) =>
+                      w.ownerUid === authUid &&
+                      w.status === 'pending' &&
+                      w.createdAtMs >= Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS
+                  ).length
+                : 0
+            }
+            onOpenDepositService={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSelfServiceModal('deposit');
+            }}
+            onOpenWithdrawalService={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setSelfServiceModal('withdrawal');
+            }}
+            onOpenLeaderboardReset={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setLeaderboardResetOpen(true);
+            }}
+            unreadChatOwnerCount={unreadChatOwnerCount}
+            onOpenChatOwner={() => {
+              if (!isSuperAdmin && !isCloudAdmin) return;
+              setFeedbackChatMode('chatOwner');
+            }}
+            showVipAccess={myVipMemberGranted && !isCloudAdmin}
+            vipAccessReadOnly={true}
+            onOpenVipAccess={() => {
+              showAdminVipNotice(
+                'Admin Dashboard moved to standalone app (/qxinfo_admin or /admin_panel).'
+              );
+            }}
+          />
+        )}
+        {helpDrawerOpen && (
+          <SupportSlidePanel
+            onClose={() => setHelpDrawerOpen(false)}
+            onMobileNavSelect={handleMobileNavSelect}
+            onStartInteractiveTutorial={handleStartInteractiveTutorialReplay}
+          />
+        )}
+        {chartToolPanel === 'drawings' && (
+          <DrawingsSlidePanel
+            drawings={drawings}
+            selectedDrawing={
+              panelEditorActive && selectedDrawingId
+                ? drawings.find((d) => d.id === selectedDrawingId) ?? null
+                : null
+            }
+            activePlacementTool={drawingTool}
+            onSelectToolToPlace={(tool) => {
+              setDrawingTool('none');
+              setPlacementRequest((prev) => ({ type: tool, seq: (prev?.seq ?? 0) + 1 }));
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                setChartToolPanel(null);
+                setPanelEditorActive(false);
+              }
+            }}
+            onActivateManualDraw={(tool) => {
+              setDrawingTool(tool);
+              setPanelEditorActive(false);
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                setChartToolPanel(null);
+              }
+            }}
+            onUpdateDrawing={handleUpdateDrawingItem}
+            onDeleteDrawing={handleDeleteDrawingItem}
+            onDeleteAllDrawings={() => {
+              setDrawings([]);
+              setSelectedDrawingId(null);
+              setPanelEditorActive(false);
+            }}
+            onBackToList={() => setPanelEditorActive(false)}
+            onClose={() => {
+              setChartToolPanel(null);
+              setPanelEditorActive(false);
+            }}
+            onMobileNavSelect={handleMobileNavSelect}
+          />
+        )}
+        {chartToolPanel === 'indicators' && (
+          <IndicatorsSlidePanel
+            indicators={indicatorsList}
+            selectedIndicator={
+              panelEditorActive && selectedIndicatorId
+                ? indicatorsList.find((ind) => ind.id === selectedIndicatorId) ?? null
+                : null
+            }
+            onAddIndicator={(type) => {
+              handleAddIndicatorItem(type);
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                setChartToolPanel(null);
+                setPanelEditorActive(false);
+              }
+            }}
+            onUpdateIndicator={handleUpdateIndicatorItem}
+            onDeleteIndicator={handleDeleteIndicatorItem}
+            onDeleteAllIndicators={() => {
+              setIndicatorsList([]);
+              setSelectedIndicatorId(null);
+              setPanelEditorActive(false);
+            }}
+            onBackToList={() => setPanelEditorActive(false)}
+            onClose={() => {
+              setChartToolPanel(null);
+              setPanelEditorActive(false);
+            }}
+            onMobileNavSelect={handleMobileNavSelect}
+          />
+        )}
+        {activeSidebarSection === 'more' && (
+          <MoreSlidePanel
+            allPairs={allPairsWithPayouts}
+            utcNowMs={utcNowMs}
+            accountId={activeAccountId}
+            userNickname={accountProfile.nickname}
+            userCountry={accountProfile.country || 'Bangladesh'}
+            userAvatarUrl={accountProfile.avatarUrl}
+            currencySymbol={currencyCfg.symbol}
+            liveCycleTrades={liveOnlyTrades}
+            vipLeaderboardOverrides={mergedVipOverrides}
+            currentAuthUid={authUid}
+            personalResetAtMs={personalLeaderboardResetAtMs}
+            globalRefreshAtMs={effectiveGlobalRefreshAtMs}
+            leaderboardRefreshNonce={effectiveGlobalRefreshNonce}
+            onClose={() => {
+              setMoreInitialSubMode('menu');
+              setActiveSidebarSection('trade');
+            }}
+            onOpenAnalytics={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('analytics');
+            }}
+            onOpenMarket={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('market');
+            }}
+            onOpenDeposit={() => {
+              setMoreInitialSubMode('menu');
+              triggerLoading(160);
+              setModal({ type: 'deposit' });
+            }}
+            onOpenWithdrawal={() => {
+              setMoreInitialSubMode('menu');
+              handleSubNavTab('withdrawal');
+            }}
+            onOpenPayments={() => {
+              setMoreInitialSubMode('menu');
+              handleSubNavTab('payments');
+            }}
+            onOpenTrades={() => {
+              setMoreInitialSubMode('menu');
+              handleSubNavTab('trades');
+            }}
+            onOpenSettings={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('settings');
+            }}
+            onOpenLogout={() => {
+              setMoreInitialSubMode('menu');
+              setModal({ type: 'logout' });
+            }}
+            onOpenJoinUs={() => {
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('joinus');
+            }}
+            canAccessVipTools={isAnyAdmin}
+            canAccessAdvancedCharts={effectiveAdvancedChartsAllowed}
+            canAccessVipIndicators={effectiveVipIndicatorsAllowed}
+            onOpenAdvancedCharts={() => {
+              if (!effectiveAdvancedChartsAllowed) return;
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('advancedCharts');
+            }}
+            onOpenVipIndicators={() => {
+              if (!effectiveVipIndicatorsAllowed) return;
+              setVipIndicatorsFromSignals(true);
+              setMoreInitialSubMode('menu');
+              handleSidebarSelect('vipIndicators');
+            }}
+            demoSignalStatus={demoSignalStatus}
+            demoSignalRemainingMs={demoSignalRemainingMs}
+            onTryDemoSignal={handleTryDemoSignal}
+            initialSubMode={moreInitialSubMode}
+            onMobileNavSelect={handleMobileNavSelect}
+            onExecuteSignal={handleExecuteSignal}
+          />
+        )}
+
+        {/* Workspace + Right Trading Panel OR Full-Page View (Support / Account / Tournaments / Market / Analytics) */}
+        <div className="flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-hidden">
+          {isFullPageSection ? (
+            <div
+              key={activeSidebarSection}
+              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden page-enter-120fps"
+            >
+              {activeSidebarSection === 'support' && (
+                <SupportPage
+                  requests={supportRequests}
+                  onCreateRequest={(req) =>
+                    setSupportRequests((prev) => [req, ...prev])
+                  }
+                  onAddReply={(requestId, text) =>
+                    setSupportRequests((prev) =>
+                      prev.map((r) =>
+                        r.id === requestId
+                          ? {
+                              ...r,
+                              replies: [
+                                ...r.replies,
+                                {
+                                  id: `rep-${Date.now()}`,
+                                  sender: 'user',
+                                  text,
+                                  time: 'Just now',
+                                },
+                              ],
+                            }
+                          : r
+                      )
+                    )
+                  }
+                  accountUid={activeAccountId}
+                  userName={
+                    accountProfile.nickname.trim() ||
+                    accountProfile.firstName.trim() ||
+                    'Trader'
+                  }
+                  currencySymbol={currencyCfg.symbol}
+                  financialTransactions={allFinancialTransactions}
+                  authUid={authUid}
+                />
+              )}
+
+              {activeSidebarSection === 'account' && (
+                <AccountPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  profile={accountProfile}
+                  onboardingUserKey={myAccountOnboardingUserKey}
+                  onboardingStatusReady={
+                    myAccountOnboardingState.userKey === myAccountOnboardingUserKey &&
+                    myAccountOnboardingState.ready
+                  }
+                  onboardingCompleted={
+                    myAccountOnboardingState.userKey === myAccountOnboardingUserKey &&
+                    myAccountOnboardingState.completed
+                  }
+                  onCompleteOnboarding={handleCompleteMyAccountOnboarding}
+                  onSaveProfile={handleSaveProfile}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                  onDeleteAccountClick={() => setModal({ type: 'logout' })}
+                  verificationRecord={myIdentityVerification}
+                  isCloudSignedIn={Boolean(auth.currentUser && auth.currentUser.emailVerified)}
+                  onRequestGoogleSignIn={() => {
+                    void signInWithGooglePopup().catch((err) => {
+                      console.error('Google sign-in error:', err);
+                    });
+                  }}
+                  onSubmitVerification={async (payload) => {
+                    const result = await submitMyAutoIdentityVerification({
+                      ownerKey: autoVerifyOwnerKey,
+                      accountUid: activeAccountId,
+                      userEmail: activeAccountEmail,
+                      firstName: accountProfile.firstName,
+                      lastName: accountProfile.lastName,
+                      dob: accountProfile.dob,
+                      country: accountProfile.country || 'Bangladesh',
+                      address: accountProfile.address,
+                      documentType: payload.documentType,
+                      frontFileName: payload.frontFileName,
+                      backFileName: payload.backFileName,
+                    });
+                    setAutoVerifyLocal(result.local);
+                    setAutoVerifyNowMs(Date.now());
+                  }}
+                  onPlayNotificationSound={() => {
+                    if (!soundMutedRef.current) {
+                      playVipAccessNotificationSound();
+                    }
+                  }}
+                />
+              )}
+
+              {activeSidebarSection === 'tournaments' && <TournamentsPage />}
+
+              {activeSidebarSection === 'market' && (
+                <MarketPage
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                  onUsePromoForDeposit={() => setModal({ type: 'deposit' })}
+                />
+              )}
+
+              {activeSidebarSection === 'analytics' && (
+                <AnalyticsPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  demoBalance={demoBalance}
+                  balanceHidden={balanceHidden}
+                  locationCountry={accountProfile.country || 'Bangladesh'}
+                  liveTrades={liveOnlyTrades}
+                  utcNowMs={utcNowMs}
+                  avatarUrl={accountProfile.avatarUrl}
+                  onToggleBalanceHidden={() => setBalanceHidden((v) => !v)}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                />
+              )}
+
+              {activeSidebarSection === 'withdrawal' && (
+                <WithdrawalPage
+                  accountId={activeAccountId}
+                  accountEmail={activeAccountEmail}
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  profile={accountProfile}
+                  cloudRequests={myCloudWithdrawals}
+                  cloudDeposits={myCloudDeposits}
+                  depositHistory={depositHistory}
+                  deletedIds={deletedHistoryIds}
+                  historyVersion={paymentsListTick}
+                  onSubmitCloudWithdrawal={handleSubmitCloudWithdrawal}
+                  onWithdraw={(amt) => {
+                    setLiveBalance((b) => Math.max(0, Number((b - amt).toFixed(2))));
+                    setPaymentsListTick((n) => n + 1);
+                    if (auth.currentUser?.emailVerified) {
+                      const latestWds = loadLocalWithdrawals(activeAccountIdRef.current);
+                      const latestSig = buildFinancialSyncSig(
+                        depositHistoryRef.current,
+                        latestWds,
+                        deletedHistoryIdsRef.current
+                      );
+                      if (latestSig) {
+                        lastCloudFinancialSigRef.current = latestSig;
+                      }
+                      void saveMyCloudFinancialState({
+                        accountUid: activeAccountIdRef.current,
+                        deposits: depositHistoryRef.current,
+                        withdrawals: latestWds,
+                        deletedIds: deletedHistoryIdsRef.current,
+                      }).catch(() => {
+                        if (lastCloudFinancialSigRef.current === latestSig) {
+                          lastCloudFinancialSigRef.current = '';
+                        }
+                      });
+                    }
+                  }}
+                  onRefundWithdrawal={(amt) => {
+                    setLiveBalance((b) => Math.max(0, Number((b + amt).toFixed(2))));
+                    setPaymentsListTick((n) => n + 1);
+                  }}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenAllFinancialHistory={handleOpenAllFinancialHistoryWithReload}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                  onOpenFullFaq={() => setActiveSidebarSection('support')}
+                  onOpenDeposit={() => {
+                    triggerLoading(160);
+                    setModal({ type: 'deposit' });
+                  }}
+                  onPlayNotificationSound={() => {
+                    if (!soundMutedRef.current) {
+                      playVipAccessNotificationSound();
+                    }
+                  }}
+                  onOpenPayFee={(tx) => setPayFeeTx(tx)}
+                />
+              )}
+
+              {activeSidebarSection === 'payments' && (
+                <PaymentsPage
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  transactions={allFinancialTransactions}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                  onOpenPayFee={(tx) => setPayFeeTx(tx)}
+                  cloudPendingWithdrawalIds={
+                    new Set(
+                      myCloudWithdrawals
+                        .filter((w) => w.status === 'pending' && w.requestId)
+                        .map((w) => w.requestId)
+                    )
+                  }
+                  onCancelPendingWithdrawal={(tx) => {
+                    if (
+                      tx.type !== 'withdrawal' ||
+                      tx.status !== 'pending' ||
+                      myCloudWithdrawals.some(
+                        (w) => w.requestId === tx.id && w.status === 'pending'
+                      ) ||
+                      (tx.advanceFeeStatus && tx.advanceFeeStatus !== 'none')
+                    ) {
+                      return;
+                    }
+                    const localWds = loadLocalWithdrawals(activeAccountId);
+                    let found = false;
+                    let shouldRefund = false;
+                    const nextWds = localWds.map((w) => {
+                      if (w.id !== tx.id) return w;
+                      found = true;
+                      if (w.status !== 'pending') return w;
+                      shouldRefund = !w.refunded;
+                      return {
+                        ...w,
+                        status: 'failed' as const,
+                        canceledByUser: true,
+                        refunded: true,
+                      };
+                    });
+                    if (!found) {
+                      shouldRefund = !tx.refunded;
+                      nextWds.unshift({
+                        id: tx.id,
+                        dateStr: tx.dateStr,
+                        timeStr: tx.timeStr,
+                        createdAtMs: tx.createdAtMs,
+                        status: 'failed',
+                        method: tx.method,
+                        amount: tx.amount,
+                        receiveType: tx.receiveType,
+                        accountDetails: tx.accountDetails,
+                        canceledByUser: true,
+                        refunded: true,
+                      });
+                    }
+                    saveLocalWithdrawals(activeAccountId, nextWds);
+                    if (shouldRefund) {
+                      setLiveBalance((b) => Math.max(0, Number((b + tx.amount).toFixed(2))));
+                    }
+                    setPaymentsListTick((n) => n + 1);
+                  }}
+                />
+              )}
+
+              {activeSidebarSection === 'trades' && (
+                <TradesPage
+                  accountCurrency={accountCurrency}
+                  currencySymbol={currencyCfg.symbol}
+                  liveBalance={liveBalance}
+                  activeAccountMode={accountMode}
+                  locationCountry={accountProfile.country || 'Bangladesh'}
+                  trades={trades}
+                  allPairs={allPairsWithPayouts}
+                  onNavigateTab={handleSubNavTab}
+                  onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
+                  onOpenPairChart={(pairId) => {
+                    const found = allPairsWithPayouts.find((p) => p.id === pairId);
+                    if (found) {
+                      ensurePairCandles(found, timeframe);
+                      setActivePairId(found.id);
+                    }
+                    setActiveSidebarSection('trade');
+                  }}
+                  onCancelPendingOrder={(orderId) => {
+                    setTrades((prev) =>
+                      prev.filter((t) => !(t.id === orderId && t.status === 'pending'))
+                    );
+                  }}
+                  utcNowMs={utcNowMs}
+                  earlyCloseWindowMs={earlyCloseWindowMs}
+                  timeframe={timeframe}
+                  onRequestEarlySell={setHistoryEarlySellTrade}
+                />
+              )}
+
+              {activeSidebarSection === 'advancedCharts' && effectiveAdvancedChartsAllowed && (
+                <AdvancedChartsPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  profile={accountProfile}
+                  mainPair={activePair}
+                  allPairs={allPairsWithPayouts}
+                  currencySymbol={currencyCfg.symbol}
+                  config={advancedChartsConfig}
+                  isAdmin={isAnyAdmin}
+                  accessExpiresAtMs={myAdvancedChartsExpiresAtMs}
+                  utcNowMs={utcNowMs}
+                  isOpenOnMainChart={miniAdvanceChartOpen}
+                  onOpenInMainChart={(style) => {
+                    setMiniAdvanceChartStyle(style);
+                    setMiniAdvanceChartOpen(true);
+                    try {
+                      window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
+                      window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                    } catch {
+                      // ignore storage errors
+                    }
+                    handleSidebarSelect('trade');
+                  }}
                   onBackToTrade={() => handleSidebarSelect('trade')}
                 />
               )}
+
+              {activeSidebarSection === 'vipIndicators' && effectiveVipIndicatorsAllowed && (
+                <VipIndicatorsPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  profile={accountProfile}
+                  licenseKey={
+                    vipIndicatorsSession?.licenseKey ??
+                    (isSuperAdmin ? 'SUPER-ADMIN' : isCloudAdmin ? 'SUB-ADMIN' : 'ADMIN-GRANTED')
+                  }
+                  accessMode={vipIndicatorsSession?.mode ?? 'admin'}
+                  demoExpiresAtMs={vipIndicatorsSession?.expiresAtMs ?? null}
+                  demoDurationLabel={vipIndicatorsSession?.durationLabel ?? null}
+                  activePairSymbol={activePair.symbol}
+                  config={vipIndicatorConfig}
+                  latestActiveSignal={
+                    (candleSignalsMap[activePair.id] ?? [])
+                      .filter((s) => !s.isHistorical)
+                      .slice(-1)[0] ?? null
+                  }
+                  utcNowMs={utcNowMs}
+                  onSaveConfig={(nextCfg) => {
+                    if (nextCfg.enabled && nextCfg.soundAlert) {
+                      getOrUnlockVipAudioContext();
+                    }
+                    setVipIndicatorConfig(nextCfg);
+                    const stepMs = TIMEFRAME_MS[timeframe];
+                    const nextOffsetMs = getVipTriggerOffsetMs(nextCfg.timingMode, stepMs);
+                    const maxCooldown =
+                      nextCfg.spacingMode === 'every_candle'
+                        ? 0
+                        : nextCfg.spacingMode === 'fast_1_2'
+                        ? 2
+                        : 3;
+
+                    for (const pid of Object.keys(pairSimRef.current)) {
+                      const s = pairSimRef.current[pid];
+                      if (!s) continue;
+                      if (s.cooldownCandles > maxCooldown) {
+                        s.cooldownCandles = maxCooldown;
+                      }
+                      s.checkedSignalCandleMs = 0;
+                      s.strengthSkipCount = 0;
+                      if (s.scheduledSignal) {
+                        const updatedStrength: CandleSignal['strength'] =
+                          nextCfg.strengthMode === 'medium_only'
+                            ? 'medium'
+                            : nextCfg.strengthMode === 'strong_with_doji'
+                            ? s.scheduledSignal.strength === 'doji'
+                              ? 'doji'
+                              : 'strong'
+                            : s.scheduledSignal.strength;
+                        s.scheduledSignal = {
+                          ...s.scheduledSignal,
+                          strength: updatedStrength,
+                          triggerAtMs: s.scheduledSignal.signalCandleTime + nextOffsetMs,
+                        };
+                      }
+                    }
+
+                    const nowSigMs = getOfficialUtcNow();
+                    const freshActiveSigs = getDeterministicVipSignals(
+                      activePair,
+                      timeframe,
+                      nowSigMs,
+                      nextCfg
+                    );
+                    lastSignalSlotRef.current = `${activePair.id}|${timeframe}|${Math.floor(nowSigMs / stepMs) * stepMs}|${nextCfg.spacingMode}|${nextCfg.strengthMode}|${nextCfg.timingMode}`;
+                    setCandleSignalsMap({
+                      [activePair.id]: freshActiveSigs,
+                    });
+
+                    try {
+                      localStorage.setItem('qx_vip_indicator_config_v1', JSON.stringify(nextCfg));
+                    } catch {
+                      // Ignore storage error
+                    }
+                  }}
+                  onBackToTrade={() => {
+                    setVipIndicatorsFromSignals(false);
+                    handleSidebarSelect('trade');
+                  }}
+                  onBack={() => {
+                    if (vipIndicatorsFromSignals) {
+                      setVipIndicatorsFromSignals(false);
+                      setMoreInitialSubMode('signals');
+                      setActiveSidebarSection('more');
+                    } else {
+                      handleSidebarSelect('trade');
+                    }
+                  }}
+                />
+              )}
+
+              {activeSidebarSection === 'vipMembers' &&
+                (vipLicenseKey || vipAccessSession || isCloudAdmin) &&
+                (effectiveVipMembersAllowed || isCloudAdmin) && (
+                <VipMembersPage
+                  accountEmail={activeAccountEmail}
+                  accountId={activeAccountId}
+                  accountMode={accountMode}
+                  accountCurrency={accountCurrency}
+                  liveBalance={liveBalance}
+                  profile={accountProfile}
+                  licenseKey={vipLicenseKey || 'VIP ACCESS'}
+                  savedLeaderboardOverride={mySavedLeaderboardOverride}
+                  managedUsers={syncedManagedUsers}
+                  leaderboardOverrides={mergedVipOverrides}
+                  isGoogleSignedIn={Boolean(authUid)}
+                  googleEmail={authEmail}
+                  onConnectGoogle={handleConnectGoogleForLeaderboard}
+                  onSaveLiveBalance={(nextBal) => {
+                    setLiveBalance(nextBal);
+                    setAccountMode('live');
+                    try {
+                      localStorage.setItem('qx_live_balance_v1', String(nextBal));
+                      localStorage.setItem('qx_account_mode_v1', 'live');
+                    } catch {
+                      // Ignore storage error
+                    }
+                  }}
+                  onSaveLeaderboardSettings={handleSaveVipLeaderboard}
+                  onSaveUserLeaderboardOverride={handleSaveUserLeaderboardOverride}
+                  onResetPersonalLeaderboard={handleResetPersonalLeaderboard}
+                  onRefreshAllLeaderboard={handleRefreshAllLeaderboard}
+                  onSwitchToLive={() => setAccountMode('live')}
+                  onOpenMyAccount={() => handleSidebarSelect('account')}
+                  onBackToVipAccess={() => {
+                    triggerLoading(140);
+                    setActiveSidebarSection(vipAccessSession ? 'vipAccess' : 'trade');
+                  }}
+                  onBackToTrade={() => handleSidebarSelect('trade')}
+                />
+              )}
+
+              {/* VIP ACCESS page transferred to standalone Admin Dashboard (/qxinfo_admin or /admin_panel) */}
 
               {/* Mobile Bottom Nav Bar matching IMG_0290/0291/0292 across all full-page views */}
               <MobileBottomNav
@@ -10370,7 +10811,7 @@ function AppWorkspace() {
               <main className="relative flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden md:mr-[10px] md:mb-[10px]">
                 <PairTabsBar
                   openTabs={effectiveOpenTabs}
-                  allPairs={allPairsWithPayouts}
+                  allPairs={enabledPairsWithPayouts}
                   activePairId={activePair.id}
                   favoriteIds={favoriteIds}
                   pinnedPairIds={pinnedPairIds}
@@ -10514,10 +10955,15 @@ function AppWorkspace() {
               liveTargetPriceRef={liveTargetPriceRef}
               vipIndicatorConfig={{
                 ...vipIndicatorConfig,
-                enabled: vipIndicatorConfig.enabled && effectiveVipIndicatorsAllowed,
+                enabled:
+                  vipIndicatorConfig.enabled &&
+                  effectiveVipIndicatorsAllowed &&
+                  adminIndicatorSettings.globalEnabled,
               }}
               candleSignals={
-                effectiveVipIndicatorsAllowed ? candleSignalsMap[activePair.id] ?? [] : []
+                effectiveVipIndicatorsAllowed && adminIndicatorSettings.globalEnabled
+                  ? candleSignalsMap[activePair.id] ?? []
+                  : []
               }
               hoveredTradeDirection={hoveredTradeDirection}
               tradeErrorToast={tradeErrorToast}
@@ -10546,7 +10992,7 @@ function AppWorkspace() {
                   </span>
                 </div>
               )}
-            {miniAdvanceChartOpen && isCloudAdmin && (
+            {miniAdvanceChartOpen && effectiveAdvancedChartsAllowed && (
                 <MiniAdvanceChartOverlay
                   pair={activePair}
                   allPairs={allPairsWithPayouts}
@@ -10728,8 +11174,8 @@ function AppWorkspace() {
       <Modals
         modal={modal}
         activePair={activePair}
-        allPairs={allPairsWithPayouts}
-        openTabIds={openTabs.map((p) => p.id)}
+        allPairs={enabledPairsWithPayouts}
+        openTabIds={effectiveOpenTabs.map((p) => p.id)}
         favoriteIds={favoriteIds}
         currentPrice={effectiveDisplayPrice}
         utcNowMs={utcNowMs}

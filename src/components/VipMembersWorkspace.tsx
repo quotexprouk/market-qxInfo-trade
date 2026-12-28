@@ -7,7 +7,6 @@ import {
   ShieldCheck,
   KeyRound,
   AlertCircle,
-  RotateCcw,
   RefreshCw,
   Globe,
   TrendingUp,
@@ -759,7 +758,6 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
   const [userLbListOpen, setUserLbListOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ManagedUserRecord | null>(null);
   const [userLbSearch, setUserLbSearch] = useState('');
-  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [refreshModalOpen, setRefreshModalOpen] = useState(false);
   const [actionBanner, setActionBanner] = useState<{
     text: string;
@@ -820,13 +818,11 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
 
   // Escape key closes the topmost open tab/modal cleanly
   useEffect(() => {
-    const anyOpen =
-      resetModalOpen || refreshModalOpen || Boolean(editingUser) || myLbPageOpen || userLbListOpen;
+    const anyOpen = refreshModalOpen || Boolean(editingUser) || myLbPageOpen || userLbListOpen;
     if (!anyOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (resetModalOpen) setResetModalOpen(false);
-        else if (refreshModalOpen) setRefreshModalOpen(false);
+        if (refreshModalOpen) setRefreshModalOpen(false);
         else if (editingUser) {
           setEditingUser(null);
           setLbNotice(null);
@@ -840,7 +836,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [resetModalOpen, refreshModalOpen, editingUser, myLbPageOpen, userLbListOpen]);
+  }, [refreshModalOpen, editingUser, myLbPageOpen, userLbListOpen]);
 
   const findUserOverride = (user: ManagedUserRecord): PublicLeaderboardOverride | undefined => {
     return leaderboardOverrides.find(
@@ -1022,27 +1018,6 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
     }
   };
 
-  const handlePersonalLeaderboardReset = async () => {
-    setLbSaving(true);
-    setActionBanner(null);
-    try {
-      await onResetPersonalLeaderboard();
-      lastSyncedSignatureRef.current = null;
-      setLbProfitInput('0.00');
-      setLbLossInput('0.00');
-      setLbPosition(0);
-      setLbCountry(profile.country || 'Bangladesh');
-      setResetModalOpen(false);
-      setActionBanner({
-        text: 'Personal account leaderboard profit/loss has been reset to $0.00.',
-        tone: 'success',
-      });
-      window.setTimeout(() => setActionBanner(null), 4500);
-    } finally {
-      setLbSaving(false);
-    }
-  };
-
   const handleAllLeaderboardRefresh = async () => {
     setLbSaving(true);
     setActionBanner(null);
@@ -1135,8 +1110,8 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
             </button>
           </div>
 
-          {/* 4 Interactive Box Buttons Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+          {/* 3 Interactive Box Buttons Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
             {/* BOX 1: My Leaderboard */}
             <button
               type="button"
@@ -1189,29 +1164,7 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
               <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
             </button>
 
-            {/* BOX 3: Leaderboard Reset */}
-            <button
-              type="button"
-              onClick={() => setResetModalOpen(true)}
-              className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#EC5543]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2D1A1C] border border-[#EC5543]/50 flex items-center justify-center shrink-0">
-                  <RotateCcw className="w-[18px] h-[18px] text-[#FF887A]" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                    LEADERBOARD RESET
-                  </div>
-                  <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                    Reset personal P&amp;L to $0
-                  </div>
-                </div>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF887A] transition-all shrink-0" />
-            </button>
-
-            {/* BOX 4: Leaderboard Refresh */}
+            {/* BOX 3: Leaderboard Refresh */}
             <button
               type="button"
               onClick={() => setRefreshModalOpen(true)}
@@ -1696,80 +1649,6 @@ export const VipMembersPage: React.FC<VipMembersPageProps> = ({
                 </div>
               </form>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* COMPACT MODAL: LEADERBOARD RESET */}
-      <AnimatePresence>
-        {resetModalOpen && (
-          <motion.div
-            key="lb-reset-modal"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={() => !lbSaving && setResetModalOpen(false)}
-            className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 6 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[420px] rounded-[10px] bg-[#212636] border border-[#2E354B] shadow-[0_24px_60px_rgba(0,0,0,0.7)] overflow-hidden"
-            >
-              <div className="px-5 py-4 bg-[#181C29] border-b border-[#2C3348] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-[34px] h-[34px] rounded-[7px] bg-[#2D1A1C] border border-[#EC5543]/50 flex items-center justify-center shrink-0">
-                    <RotateCcw className="w-4 h-4 text-[#FF887A]" />
-                  </div>
-                  <div>
-                    <h3 className="text-[14.5px] font-extrabold text-white">Leaderboard Reset</h3>
-                    <span className="text-[10.5px] font-bold text-[#FF887A] uppercase tracking-[0.04em]">
-                      Personal Account
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setResetModalOpen(false)}
-                  aria-label="Close Reset Dialog"
-                  className="w-[32px] h-[32px] rounded-[6px] bg-[#282E42] hover:bg-[#EC5543] text-[#CBD3E6] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 flex flex-col gap-4">
-                <p className="text-[12.5px] text-[#B5BDD4] leading-relaxed">
-                  Resets only your personal Live account profit or loss on the leaderboard to{' '}
-                  <span className="font-mono-num font-bold text-white">$0.00</span> regardless of
-                  current P&amp;L.
-                </p>
-
-                <div className="flex items-center justify-end gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    disabled={lbSaving}
-                    onClick={() => setResetModalOpen(false)}
-                    className="h-[38px] px-4 rounded-[6px] bg-[#2B3040] hover:bg-[#363E54] text-[#D6DBE8] text-[12px] font-bold cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={lbSaving}
-                    onClick={handlePersonalLeaderboardReset}
-                    className="h-[38px] px-5 rounded-[6px] bg-[#EC5543] hover:bg-[#F56553] text-white text-[12px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 stroke-[2.4]" />
-                    <span>{lbSaving ? 'Resetting...' : 'Leaderboard Reset'}</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

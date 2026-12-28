@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Activity,
   AlertCircle,
   ArrowDownToLine,
   ArrowLeft,
@@ -46,6 +47,7 @@ import {
   Trophy,
   Unlock,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
   Wallet,
@@ -61,8 +63,24 @@ import {
   TimeframeKey,
   UserLockState,
   UserReminderMessage,
+  VipSignalSpacingMode,
+  VipSignalStrengthMode,
+  VipSignalTimingMode,
 } from '../types/trading';
+import { ASSET_PAIRS } from '../data/pairs';
 import { getCurrencyConfig } from '../data/currencies';
+import {
+  AdminChartsSettings,
+  AdminIndicatorSettings,
+  ChartVolatilityPreset,
+  DEFAULT_ADMIN_CHARTS_SETTINGS,
+  DEFAULT_ADMIN_INDICATOR_SETTINGS,
+  loadAdminChartsSettings,
+  loadAdminIndicatorSettings,
+  saveAdminChartsSettings,
+  saveAdminIndicatorSettings,
+  subscribeAdminPlatformSettings,
+} from '../utils/adminPlatformSettings';
 import {
   AdvanceFeeStatus,
   CloudDepositRequest,
@@ -107,13 +125,7 @@ import {
 } from '../utils/financialHistory';
 import { AccountProfileState } from './WorkspacePages';
 import {
-  createDemoIndicatorLicense,
-  deleteDemoIndicatorLicense,
-  DEMO_LICENSE_DURATION_OPTIONS,
-  DemoIndicatorLicense,
-  DemoLicenseDurationKey,
   formatRemainingDuration,
-  loadDemoIndicatorLicenses,
 } from '../data/vipLicenses';
 
 export const VIP_ACCESS_ADMIN_EMAILS = [
@@ -1559,6 +1571,7 @@ interface VipAccessPageProps {
   onFinancialActiveChange?: (active: boolean) => void;
   adminFeedbackUnreadCount?: number;
   onOpenAdminFeedback?: () => void;
+  standaloneAdminMode?: boolean;
   onBackToTrade: () => void;
 }
 
@@ -1624,16 +1637,10 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   onUpdateVaultNote,
   onArchiveExistingApproved,
   onFinancialActiveChange,
+  standaloneAdminMode = false,
   onBackToTrade,
 }) => {
   const isBn = false;
-  const [demoLicenses, setDemoLicenses] = useState<DemoIndicatorLicense[]>(() =>
-    loadDemoIndicatorLicenses()
-  );
-  const [genDuration, setGenDuration] = useState<DemoLicenseDurationKey>('1h');
-  const [genNote, setGenNote] = useState('');
-  const [lastGeneratedKey, setLastGeneratedKey] = useState<string | null>(null);
-  const [copiedDemoKey, setCopiedDemoKey] = useState<string | null>(null);
   const [usersPageOpen, setUsersPageOpen] = useState(false);
   const [usersSubTab, setUsersSubTab] = useState<
     null | 'details' | 'balance' | 'vip' | 'lock' | 'close'
@@ -1647,20 +1654,20 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [serviceAccessVaultOpen, setServiceAccessVaultOpen] = useState(false);
   const [adminPermPageOpen, setAdminPermPageOpen] = useState(false);
   const [notifPageOpen, setNotifPageOpen] = useState(false);
-  const [licensePageOpen, setLicensePageOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<
-    null | 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'vipMembers' | 'chartsAccess'
+    null | 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess'
   >(null);
   const toggleSection = (
-    key: 'website' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'vipMembers' | 'chartsAccess'
+    key: 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess'
   ) => {
     setExpandedSection((prev) => (prev === key ? null : key));
   };
-  const [vipMembersModalView, setVipMembersModalView] = useState<null | 'all' | 'add'>(null);
-  const [vipMembersSearch, setVipMembersSearch] = useState('');
-  const [managingVipUser, setManagingVipUser] = useState<ManagedUserRecord | null>(null);
-  const [vipMemberBusy, setVipMemberBusy] = useState(false);
-  const [vipMemberStatusMsg, setVipMemberStatusMsg] = useState<{ ok: boolean; text: string } | null>(
+  const [giveVipPageView, setGiveVipPageView] = useState<null | 'indicators' | 'advancedCharts'>(
+    null
+  );
+  const [giveVipSearch, setGiveVipSearch] = useState('');
+  const [giveVipBusyUserId, setGiveVipBusyUserId] = useState<string | null>(null);
+  const [giveVipStatusMsg, setGiveVipStatusMsg] = useState<{ ok: boolean; text: string } | null>(
     null
   );
   const [chartsAccessModalView, setChartsAccessModalView] = useState<
@@ -1675,7 +1682,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     ok: boolean;
     text: string;
   } | null>(null);
-  const [chartsPlaceholderNotice, setChartsPlaceholderNotice] = useState<string | null>(null);
   const effectiveAdvChartsConfig = advancedChartsConfig ?? DEFAULT_ADVANCED_CHARTS_CONFIG;
   const [advanceChartsAdminOpen, setAdvanceChartsAdminOpen] = useState(false);
   const [advDraft, setAdvDraft] = useState<AdvancedChartsConfig>(() => effectiveAdvChartsConfig);
@@ -1684,6 +1690,46 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   useEffect(() => {
     setAdvDraft(advancedChartsConfig ?? DEFAULT_ADVANCED_CHARTS_CONFIG);
   }, [advancedChartsConfig]);
+
+  // Charts Setting (+ Pair Manage) & Indicator Setting states
+  const [chartsSettings, setChartsSettings] = useState<AdminChartsSettings>(() =>
+    loadAdminChartsSettings()
+  );
+  const [chartsDraft, setChartsDraft] = useState<AdminChartsSettings>(() =>
+    loadAdminChartsSettings()
+  );
+  const [chartsSettingOpen, setChartsSettingOpen] = useState(false);
+  const [chartsStatusMsg, setChartsStatusMsg] = useState<{ ok: boolean; text: string } | null>(
+    null
+  );
+  const [pairManageOpen, setPairManageOpen] = useState(false);
+  const [pairManageSearch, setPairManageSearch] = useState('');
+  const [pairManageCategory, setPairManageCategory] = useState<
+    'all' | 'currencies' | 'crypto' | 'commodities' | 'stocks'
+  >('all');
+
+  const [indicatorSettings, setIndicatorSettings] = useState<AdminIndicatorSettings>(() =>
+    loadAdminIndicatorSettings()
+  );
+  const [indicatorDraft, setIndicatorDraft] = useState<AdminIndicatorSettings>(() =>
+    loadAdminIndicatorSettings()
+  );
+  const [indicatorSettingOpen, setIndicatorSettingOpen] = useState(false);
+  const [indicatorStatusMsg, setIndicatorStatusMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    return subscribeAdminPlatformSettings((kind) => {
+      if (kind === 'charts' || kind === 'both') {
+        setChartsSettings(loadAdminChartsSettings());
+      }
+      if (kind === 'indicators' || kind === 'both') {
+        setIndicatorSettings(loadAdminIndicatorSettings());
+      }
+    });
+  }, []);
   const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
   const [paymentPolicyOpen, setPaymentPolicyOpen] = useState(false);
   const [paymentPolicyTab, setPaymentPolicyTab] = useState<PaymentPolicyTab>('binance');
@@ -1835,27 +1881,29 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       !usersPageOpen &&
       !adminPermPageOpen &&
       !notifPageOpen &&
-      !licensePageOpen &&
       !panelSearchOpen &&
-      !vipMembersModalView &&
-      !managingVipUser &&
+      !giveVipPageView &&
       !chartsAccessModalView &&
       !managingChartUser &&
-      !advanceChartsAdminOpen
+      !advanceChartsAdminOpen &&
+      !chartsSettingOpen &&
+      !pairManageOpen &&
+      !indicatorSettingOpen
     ) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !controlModal) {
-        if (managingChartUser) setManagingChartUser(null);
+        if (pairManageOpen) setPairManageOpen(false);
+        else if (chartsSettingOpen) setChartsSettingOpen(false);
+        else if (indicatorSettingOpen) setIndicatorSettingOpen(false);
+        else if (managingChartUser) setManagingChartUser(null);
         else if (chartsAccessModalView) setChartsAccessModalView(null);
         else if (advanceChartsAdminOpen) setAdvanceChartsAdminOpen(false);
-        else if (managingVipUser) setManagingVipUser(null);
-        else if (vipMembersModalView) setVipMembersModalView(null);
+        else if (giveVipPageView) setGiveVipPageView(null);
         else if (panelSearchOpen) setPanelSearchOpen(false);
         else if (notifPageOpen) setNotifPageOpen(false);
         else if (adminPermPageOpen) setAdminPermPageOpen(false);
-        else if (licensePageOpen) setLicensePageOpen(false);
         else if (usersPageOpen) {
           setUsersSubTab(null);
           setUsersPageOpen(false);
@@ -1869,13 +1917,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     usersSubTab,
     adminPermPageOpen,
     notifPageOpen,
-    licensePageOpen,
     panelSearchOpen,
-    vipMembersModalView,
-    managingVipUser,
+    giveVipPageView,
     chartsAccessModalView,
     managingChartUser,
     advanceChartsAdminOpen,
+    chartsSettingOpen,
+    pairManageOpen,
+    indicatorSettingOpen,
     controlModal,
   ]);
 
@@ -2357,16 +2406,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       onOpen: () => onOpenVipMembers?.(),
     },
     {
-      id: 'trade-terminal',
-      title: 'Trade Terminal',
-      category: 'Website Control',
-      keywords: 'trade chart terminal live trading back home',
-      icon: <ArrowLeft className="w-[18px] h-[18px] text-[#4DB8FF]" />,
-      iconBg: 'bg-[#16263A]',
-      iconBorder: 'border-[#0095FF]/45',
-      onOpen: () => onBackToTrade(),
-    },
-    {
       id: 'admin-permission',
       title: 'Admin Permission',
       category: 'Website Control',
@@ -2385,16 +2424,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       iconBg: 'bg-[#2B2214]',
       iconBorder: 'border-[#F5A623]/55',
       onOpen: () => setNotifPageOpen(true),
-    },
-    {
-      id: 'generate-license',
-      title: 'Generate License',
-      category: 'Website Control',
-      keywords: 'license key generate demo indicator duration token',
-      icon: <KeyRound className="w-[18px] h-[18px] text-[#4DB8FF]" />,
-      iconBg: 'bg-[#14253B]',
-      iconBorder: 'border-[#0095FF]/50',
-      onOpen: () => setLicensePageOpen(true),
     },
     ...(isSuperAdmin
       ? [
@@ -2462,13 +2491,31 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     },
     {
       id: 'users-vip',
-      title: 'VIP Access (VIP Indicators)',
-      category: 'VIP Members',
-      keywords: 'vip access indicator enable disable user',
-      icon: <Sliders className="w-[18px] h-[18px] text-[#D8B8FF]" />,
-      iconBg: 'bg-[#211836]',
-      iconBorder: 'border-[#6E34BC]/70',
-      onOpen: () => openUsersFullscreen('vip'),
+      title: 'VIP Indicator Access',
+      category: 'Give VIP Access',
+      keywords: 'give vip access indicator enable disable user add remove',
+      icon: <Sliders className="w-[18px] h-[18px] text-[#2CE07F]" />,
+      iconBg: 'bg-[#132920]',
+      iconBorder: 'border-[#0FAF59]/55',
+      onOpen: () => {
+        setGiveVipSearch('');
+        setGiveVipStatusMsg(null);
+        setGiveVipPageView('indicators');
+      },
+    },
+    {
+      id: 'give-vip-advanced-charts',
+      title: 'Advanced Charts Access',
+      category: 'Give VIP Access',
+      keywords: 'give vip access advanced charts enable disable user add remove',
+      icon: <CandlestickChart className="w-[18px] h-[18px] text-[#7AC7FF]" />,
+      iconBg: 'bg-[#14253B]',
+      iconBorder: 'border-[#0095FF]/55',
+      onOpen: () => {
+        setGiveVipSearch('');
+        setGiveVipStatusMsg(null);
+        setGiveVipPageView('advancedCharts');
+      },
     },
     {
       id: 'users-lock',
@@ -2530,34 +2577,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       iconBorder: 'border-[#0095FF]/55',
       onOpen: () => setServiceAccessVaultOpen(true),
     },
-    {
-      id: 'vip-members-all',
-      title: 'All VIP Members',
-      category: 'VIP Members',
-      keywords: 'vip members all users manage add remove black section',
-      icon: <Users className="w-[18px] h-[18px] text-[#D8B8FF]" />,
-      iconBg: 'bg-[#211836]',
-      iconBorder: 'border-[#8F4DFF]/55',
-      onOpen: () => {
-        setVipMembersSearch('');
-        setVipMemberStatusMsg(null);
-        setVipMembersModalView('all');
-      },
-    },
-    {
-      id: 'vip-members-add',
-      title: 'Add Members',
-      category: 'VIP Members',
-      keywords: 'add vip members normal users enable black section',
-      icon: <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />,
-      iconBg: 'bg-[#132920]',
-      iconBorder: 'border-[#0FAF59]/55',
-      onOpen: () => {
-        setVipMembersSearch('');
-        setVipMemberStatusMsg(null);
-        setVipMembersModalView('add');
-      },
-    },
     ...(isSuperAdmin
       ? [
           {
@@ -2569,10 +2588,41 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             iconBg: 'bg-[#211836]',
             iconBorder: 'border-[#8F4DFF]/55',
             onOpen: () => {
-              setChartsPlaceholderNotice(null);
               setAdvStatusMsg(null);
               setAdvDraft(effectiveAdvChartsConfig);
               setAdvanceChartsAdminOpen(true);
+            },
+          },
+          {
+            id: 'charts-access-charts-setting',
+            title: 'Charts Setting',
+            category: 'Charts Access',
+            keywords: 'charts setting pair manage pairs market otc enable disable trading volatility',
+            icon: <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />,
+            iconBg: 'bg-[#2E2414]',
+            iconBorder: 'border-[#F59E0B]/55',
+            onOpen: () => {
+              const latest = loadAdminChartsSettings();
+              setChartsSettings(latest);
+              setChartsDraft(latest);
+              setChartsStatusMsg(null);
+              setChartsSettingOpen(true);
+            },
+          },
+          {
+            id: 'charts-access-indicator-setting',
+            title: 'Indicator Setting',
+            category: 'Charts Access',
+            keywords: 'indicator setting vip indicators spacing timing accuracy sound alerts',
+            icon: <Activity className="w-[18px] h-[18px] text-[#49EA8F]" />,
+            iconBg: 'bg-[#122B22]',
+            iconBorder: 'border-[#0FAF59]/55',
+            onOpen: () => {
+              const latest = loadAdminIndicatorSettings();
+              setIndicatorSettings(latest);
+              setIndicatorDraft(latest);
+              setIndicatorStatusMsg(null);
+              setIndicatorSettingOpen(true);
             },
           },
         ]
@@ -2601,41 +2651,65 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 bg-[#1C1F2D] overflow-y-auto dark-scroll overscroll-contain px-3.5 py-4 sm:p-6 select-none">
-      <div className="max-w-[1320px] mx-auto flex flex-col gap-4 sm:gap-5 pb-6">
-        {/* SEPARATE TOP HEADER SECTION: QUOTEX PRO | VERIFIED ADMIN + Broker Website Admin Control + Right Search Button */}
-        <section className="bg-[#212636] border border-[#2E354B] rounded-[10px] px-4 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-[0_10px_30px_rgba(0,0,0,0.28)]">
-          <div className="flex flex-col gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-2 shrink-0">
-                <img
-                  src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
-                  alt="QUOTEX PRO Logo"
-                  className="w-[24px] h-[24px] object-contain shrink-0 theme-invert-icon"
-                />
-                <span className="text-[15px] sm:text-[16px] font-extrabold tracking-[0.04em] text-white leading-none">
-                  QUOTEX PRO
+    <div
+      className={`flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-3.5 py-3.5 sm:px-6 sm:py-5 select-none ${
+        standaloneAdminMode ? 'bg-transparent' : 'bg-[#1C1F2D]'
+      }`}
+    >
+      <div
+        className={`mx-auto flex flex-col gap-3.5 sm:gap-4 pb-8 ${
+          standaloneAdminMode ? 'max-w-[1380px]' : 'max-w-[1320px]'
+        }`}
+      >
+        {/* SEPARATE TOP HEADER SECTION */}
+        <section
+          className={`rounded-[12px] px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 border ${
+            standaloneAdminMode
+              ? 'bg-[#101625]/90 backdrop-blur-md border-white/[0.08] shadow-[0_14px_38px_rgba(0,0,0,0.34)]'
+              : 'bg-[#212636] border-[#2E354B] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+          }`}
+        >
+          <div className="flex flex-col gap-1.5 min-w-0">
+            {!standaloneAdminMode && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 shrink-0">
+                  <img
+                    src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
+                    alt="QUOTEX PRO Logo"
+                    className="w-[24px] h-[24px] object-contain shrink-0 theme-invert-icon"
+                  />
+                  <span className="text-[15px] sm:text-[16px] font-extrabold tracking-[0.04em] text-white leading-none">
+                    QUOTEX PRO
+                  </span>
+                </div>
+                <span className="h-4 w-[1px] bg-[#323A52] hidden sm:inline-block" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] bg-[#162721] border border-[#0FAF59]/60 text-[#2CE07F] text-[10.5px] font-extrabold uppercase tracking-[0.04em] shadow-[0_0_12px_rgba(15,175,89,0.16)]">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>VERIFIED ADMIN</span>
                 </span>
               </div>
-              <span className="h-4 w-[1px] bg-[#323A52] hidden sm:inline-block" />
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] bg-[#162721] border border-[#0FAF59]/60 text-[#2CE07F] text-[10.5px] font-extrabold uppercase tracking-[0.04em] shadow-[0_0_12px_rgba(15,175,89,0.16)]">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>VERIFIED ADMIN</span>
-              </span>
-            </div>
+            )}
 
             <div className="min-w-0">
-              <h1 className="text-[18px] sm:text-[21px] font-extrabold text-white leading-snug">
-                Broker Website Admin Control
+              <h1
+                className={`font-extrabold text-white leading-snug ${
+                  standaloneAdminMode ? 'text-[16.5px] sm:text-[19px]' : 'text-[18px] sm:text-[21px]'
+                }`}
+              >
+                {standaloneAdminMode
+                  ? 'Platform Control Modules'
+                  : 'Broker Website Admin Control'}
               </h1>
-              <p className="text-[12.5px] text-[#8E96B0] mt-0.5 leading-relaxed">
-                Open any admin workspace directly from the 6 control panels below.
+              <p className="text-[12px] text-[#8E9BB5] mt-0.5 leading-relaxed">
+                {standaloneAdminMode
+                  ? 'Instant live sync control across users, payments, verification, charts, and VIP access.'
+                  : 'Open any admin workspace directly from the 6 control panels below.'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {!isCloudAdminConnected && onConnectCloudAdmin && (
+            {!standaloneAdminMode && !isCloudAdminConnected && onConnectCloudAdmin && (
               <button
                 type="button"
                 disabled={connectingCloud}
@@ -2654,10 +2728,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                 setPanelSearchOpen(true);
               }}
               aria-label="Search admin sections and buttons"
-              className="h-[40px] px-4 rounded-[7px] bg-[#181C29] hover:bg-[#1D2233] border border-[#343C54] hover:border-[#0095FF]/65 text-[#DCE1EE] hover:text-white text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer transition-all shrink-0"
+              className={`h-[40px] px-4 rounded-[9px] text-[#DCE1EE] hover:text-white text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer transition-all shrink-0 border ${
+                standaloneAdminMode
+                  ? 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.11] hover:border-[#0095FF]/60'
+                  : 'bg-[#181C29] hover:bg-[#1D2233] border-[#343C54] hover:border-[#0095FF]/65'
+              }`}
             >
               <Search className="w-4 h-4 text-[#4DB8FF] shrink-0" />
-              <span>Search</span>
+              <span>Search Controls</span>
             </button>
           </div>
         </section>
@@ -2666,7 +2744,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         <div className="flex flex-col gap-3">
           {/* SECTION 1: WEBSITE CONTROL */}
           <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
               expandedSection === 'website'
                 ? 'border-[#0095FF]/55'
                 : 'border-[#2E354B] hover:border-[#0095FF]/45'
@@ -2803,28 +2885,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
                       </button>
 
-                      {/* BOX 3: TRADE TERMINAL */}
-                      <button
-                        type="button"
-                        onClick={onBackToTrade}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/65 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#16263A] border border-[#0095FF]/45 flex items-center justify-center shrink-0">
-                            <ArrowLeft className="w-[18px] h-[18px] text-[#4DB8FF]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                              {isBn ? 'ট্রেড টার্মিনাল' : 'TRADE TERMINAL'}
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              {isBn ? 'লাইভ ট্রেডিং চার্টে ফিরে যান' : 'Return to live trading chart'}
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
-                      </button>
-
                       {/* BOX 4: ADMIN PERMISSION (Opens Dedicated Sub-Admin Tab/Page) */}
                       <button
                         type="button"
@@ -2875,28 +2935,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         </div>
                         <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
                       </button>
-
-                      {/* BOX 6: GENERATE LICENSE (Opens Dedicated License Generator Tab/Page) */}
-                      <button
-                        type="button"
-                        onClick={() => setLicensePageOpen(true)}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/50 flex items-center justify-center shrink-0">
-                            <KeyRound className="w-[18px] h-[18px] text-[#4DB8FF]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                              {isBn ? 'লাইসেন্স জেনারেট' : 'GENERATE LICENSE'}
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                              {demoLicenses.length} {isBn ? 'টি লাইসেন্স সেভ আছে' : 'saved licenses'}
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
-                      </button>
                     </div>
 
                     {/* Compact Session Metadata Strip */}
@@ -2931,6 +2969,137 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             </AnimatePresence>
           </section>
 
+          {/* GIVE VIP ACCESS (Right below Website Control) */}
+          {(() => {
+            const indicatorGrantedCount = managedUsers.filter((u) =>
+              Boolean(u.vipIndicatorsEnabled)
+            ).length;
+            const advChartsGrantedCount = managedUsers.filter((u) => {
+              if (!u.advancedChartsGranted) return false;
+              const exp = u.advancedChartsExpiresAtMs ?? 0;
+              return exp === 0 || utcNowMs < exp;
+            }).length;
+            const isOpen = expandedSection === 'giveVipAccess';
+            return (
+              <section
+                className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
+                  isOpen
+                    ? 'border-[#8F4DFF]/65'
+                    : 'border-[#2E354B] hover:border-[#8F4DFF]/45'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleSection('giveVipAccess')}
+                  aria-expanded={isOpen}
+                  className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#211836] border border-[#8F4DFF]/60 flex items-center justify-center shrink-0">
+                      <UserPlus className="w-5 h-5 text-[#D8B8FF]" />
+                    </div>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        Give VIP Access
+                      </h2>
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10.5px] font-extrabold font-mono-num shrink-0">
+                        2 Controls
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronDown
+                    className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
+                      isOpen ? 'rotate-180 text-[#D8B8FF]' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
+                        <p className="text-[12px] text-[#8E96B0] leading-relaxed">
+                          Add or remove free access for any user live across devices — no license key or verification code required.
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGiveVipSearch('');
+                              setGiveVipStatusMsg(null);
+                              setGiveVipPageView('indicators');
+                            }}
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                                <Sliders className="w-[18px] h-[18px] text-[#2CE07F]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    VIP Indicator Access
+                                  </span>
+                                  <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#49EA8F] text-[10px] font-extrabold font-mono-num shrink-0">
+                                    {indicatorGrantedCount}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  {indicatorGrantedCount} active &bull; Add / Remove users
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGiveVipSearch('');
+                              setGiveVipStatusMsg(null);
+                              setGiveVipPageView('advancedCharts');
+                            }}
+                            className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                                <CandlestickChart className="w-[18px] h-[18px] text-[#7AC7FF]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                    Advanced Charts Access
+                                  </span>
+                                  <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0095FF]/18 border border-[#0095FF]/45 text-[#7AC7FF] text-[10px] font-extrabold font-mono-num shrink-0">
+                                    {advChartsGrantedCount}
+                                  </span>
+                                </div>
+                                <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                  {advChartsGrantedCount} active &bull; Add / Remove users
+                                </div>
+                              </div>
+                            </div>
+                            <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#7AC7FF] transition-all shrink-0" />
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </section>
+            );
+          })()}
+
           {/* SECTION 2 (SUPER ADMIN ONLY): FINANCIAL CONTROL */}
           {isSuperAdmin && (() => {
             const pendingDepositCount = depositRequests.filter(
@@ -2951,7 +3120,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             const isOpen = expandedSection === 'financial';
             return (
               <section
-                className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+                className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
                   isOpen
                     ? 'border-[#0FAF59]/60'
                     : 'border-[#2E354B] hover:border-[#0FAF59]/45'
@@ -3120,7 +3293,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
           {/* SECTION 3: ALL ACTIVE USER */}
           <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_8px_28px_rgba(0,0,0,0.25)] overflow-hidden transition-colors ${
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_8px_28px_rgba(0,0,0,0.25)]'
+            } border overflow-hidden transition-colors ${
               expandedSection === 'users'
                 ? 'border-[#6E34BC]'
                 : 'border-[#2E354B] hover:border-[#6E34BC]/65'
@@ -3264,7 +3441,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
           {/* SECTION 4: DOCUMENT VERIFICATION */}
           <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
               expandedSection === 'documents'
                 ? 'border-[#0095FF]/55'
                 : 'border-[#2E354B] hover:border-[#0095FF]/45'
@@ -3469,7 +3650,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
           {/* SECTION 5: PAYMENT POLICY (Placed directly above Support Center) */}
           <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
               expandedSection === 'paymentPolicy'
                 ? 'border-[#0095FF]/55'
                 : 'border-[#2E354B] hover:border-[#0095FF]/45'
@@ -3631,9 +3816,243 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             </AnimatePresence>
           </section>
 
-          {/* SECTION 6: SUPPORT CENTER (Member Support Tickets Only) */}
+          {/* SECTION 8: CHARTS ACCESS (Super Admin Only — Advance Charts & Charts Setting) */}
+          {isSuperAdmin && (
+            <section
+              className={`${
+                standaloneAdminMode
+                  ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                  : 'bg-[#1F2434] rounded-[10px] shadow-[0_6px_24px_rgba(0,0,0,0.22)]'
+              } border overflow-hidden transition-colors ${
+                expandedSection === 'chartsAccess'
+                  ? 'border-[#0095FF]/60'
+                  : 'border-[#2E354B] hover:border-[#0095FF]/45'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSection('chartsAccess')}
+                aria-expanded={expandedSection === 'chartsAccess'}
+                className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                    <CandlestickChart className="w-[22px] h-[22px] text-[#7AC7FF]" />
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                      Charts Access
+                    </h2>
+                    <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#D8B8FF] text-[10px] font-extrabold uppercase shrink-0">
+                      Super Admin Only
+                    </span>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
+                    expandedSection === 'chartsAccess' ? 'rotate-180 text-[#7AC7FF]' : ''
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence initial={false}>
+                {expandedSection === 'chartsAccess' && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="overflow-hidden"
+                  >
+                    <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
+                      <p className="text-[12px] text-[#8E96B0] leading-relaxed">
+                        Super Admin only controls for <strong className="text-white">Advance Charts</strong>, <strong className="text-white">Charts Setting</strong>, and <strong className="text-white">Indicator Setting</strong>. Sub-Admins and normal users cannot access this section.
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {/* Advance Charts (Admin Settings & Management) */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdvStatusMsg(null);
+                            setAdvDraft(effectiveAdvChartsConfig);
+                            setAdvanceChartsAdminOpen(true);
+                          }}
+                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
+                              <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                  Advance Charts
+                                </span>
+                                <span
+                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                                    effectiveAdvChartsConfig.enabled
+                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                                  }`}
+                                >
+                                  {effectiveAdvChartsConfig.enabled ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
+                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                +{effectiveAdvChartsConfig.advanceCandles}{' '}
+                                {effectiveAdvChartsConfig.advanceCandles === 1
+                                  ? 'Candle'
+                                  : 'Candles'}{' '}
+                                &bull; {effectiveAdvChartsConfig.defaultTimeframe} &bull; Manage
+                                &amp; Settings
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
+                        </button>
+
+                        {/* Charts Setting (Trading Chart & Pair Manage) */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const latest = loadAdminChartsSettings();
+                            setChartsSettings(latest);
+                            setChartsDraft(latest);
+                            setChartsStatusMsg(null);
+                            setChartsSettingOpen(true);
+                          }}
+                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F59E0B]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
+                              <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                  Charts Setting
+                                </span>
+                                <span
+                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                                    chartsSettings.tradingEnabled
+                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                                  }`}
+                                >
+                                  {chartsSettings.tradingEnabled ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
+                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                                {Math.max(0, ASSET_PAIRS.length - chartsSettings.disabledPairIds.length)}/
+                                {ASSET_PAIRS.length} Pairs &bull; Pair Manage
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] transition-all shrink-0" />
+                        </button>
+
+                        {/* Indicator Setting (VIP Indicators Control) */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const latest = loadAdminIndicatorSettings();
+                            setIndicatorSettings(latest);
+                            setIndicatorDraft(latest);
+                            setIndicatorStatusMsg(null);
+                            setIndicatorSettingOpen(true);
+                          }}
+                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#122B22] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                              <Activity className="w-[18px] h-[18px] text-[#49EA8F]" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                                  Indicator Setting
+                                </span>
+                                <span
+                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                                    indicatorSettings.globalEnabled
+                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                                  }`}
+                                >
+                                  {indicatorSettings.globalEnabled ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
+                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                                {indicatorSettings.defaultTimingMode === 'exact_30'
+                                  ? '30s'
+                                  : indicatorSettings.defaultTimingMode === 'before_1m'
+                                  ? '1m'
+                                  : '20s'}{' '}
+                                &bull;{' '}
+                                {indicatorSettings.defaultSpacingMode === 'every_candle'
+                                  ? 'Every'
+                                  : indicatorSettings.defaultSpacingMode === 'fast_1_2'
+                                  ? '1–2'
+                                  : '1–3'}{' '}
+                                Candle &bull; VIP Control
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#49EA8F] transition-all shrink-0" />
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
+          )}
+
+          {/* FINAL SECTION: ADMIN FEEDBACK (Live Inbox for Chat Owner Messages — Super Admin Only) */}
+          {isSuperAdmin && (
+            <section className="bg-[#1F2434] border border-[#F5A623]/45 hover:border-[#F5A623]/80 rounded-[10px] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.22)] transition-colors">
+              <button
+                type="button"
+                onClick={() => onOpenAdminFeedback?.()}
+                className="group w-full px-4 py-4 sm:px-6 sm:py-4.5 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#2B2214] border border-[#F5A623]/60 flex items-center justify-center shrink-0">
+                    <MessageSquareText className="w-[22px] h-[22px] text-[#FFC470]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        Admin Feedback
+                      </h2>
+                      {adminFeedbackUnreadCount > 0 && (
+                        <span className="px-2 py-[2px] rounded-full bg-[#EC5543] text-white text-[10px] font-extrabold tabular-nums shrink-0">
+                          {adminFeedbackUnreadCount} New
+                        </span>
+                      )}
+                      <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F]" />
+                        <span>Live Chat</span>
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] sm:text-[12px] text-[#8E96B0] truncate mt-0.5">
+                      Reply live to messages &amp; feedback sent from Settings &rarr; ! - Chat Owner
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="w-5 h-5 text-[#8E96B0] group-hover:text-[#FFC470] shrink-0 transition-colors" />
+              </button>
+            </section>
+          )}
+
+          {/* BOTTOM SECTION: SUPPORT CENTER (Placed directly below Admin Feedback) */}
           <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
               expandedSection === 'support'
                 ? 'border-[#F5A623]/60'
                 : 'border-[#2E354B] hover:border-[#F5A623]/45'
@@ -3715,330 +4134,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               )}
             </AnimatePresence>
           </section>
-
-          {/* SECTION 7 (BOTTOM): VIP MEMBERS — View-only Dark VIP Section Access Control */}
-          <section
-            className={`bg-[#212636] border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)] overflow-hidden transition-colors ${
-              expandedSection === 'vipMembers'
-                ? 'border-[#8F4DFF]/60'
-                : 'border-[#2E354B] hover:border-[#8F4DFF]/45'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => toggleSection('vipMembers')}
-              aria-expanded={expandedSection === 'vipMembers'}
-              className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
-                  <img
-                    src="/assets/icons/icon_live_vip.png"
-                    alt="VIP Members"
-                    className="w-[22px] h-[22px] object-contain"
-                  />
-                </div>
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                    VIP Members
-                  </h2>
-                  <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10.5px] font-extrabold font-mono-num shrink-0">
-                    {managedUsers.filter((u) => Boolean(u.vipMemberGranted)).length} VIP
-                  </span>
-                </div>
-              </div>
-              <ChevronDown
-                className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
-                  expandedSection === 'vipMembers' ? 'rotate-180 text-[#D8B8FF]' : ''
-                }`}
-              />
-            </button>
-
-            <AnimatePresence initial={false}>
-              {expandedSection === 'vipMembers' && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="overflow-hidden"
-                >
-                  <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
-                    <p className="text-[12px] text-[#8E96B0] leading-relaxed">
-                      Normal users only see the standard balance modal. Users added to VIP Members see the dark VIP section (VIP Indicators &amp; VIP ACCESS) in view-only mode and cannot open those pages. Authorized Admin &amp; Sub-Admin Gmail accounts always have full access.
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVipMembersSearch('');
-                          setVipMemberStatusMsg(null);
-                          setVipMembersModalView('all');
-                        }}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
-                            <Users className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                All VIP Members
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {managedUsers.length}
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                              All users list &bull;{' '}
-                              {managedUsers.filter((u) => Boolean(u.vipMemberGranted)).length} VIP active
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVipMembersSearch('');
-                          setVipMemberStatusMsg(null);
-                          setVipMembersModalView('add');
-                        }}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                            <UserPlus className="w-[18px] h-[18px] text-[#2CE07F]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                Add Members
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#49EA8F] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {managedUsers.filter((u) => !u.vipMemberGranted).length}
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Normal users list &bull; Enable VIP view-only panel
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openUsersFullscreen('vip')}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/75 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#6E34BC]/70 flex items-center justify-center shrink-0">
-                            <Sliders className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                VIP Access
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {vipEnabledCount} VIP
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                              {vipEnabledCount} with VIP indicators ON
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
-
-          {/* SECTION 8: CHARTS ACCESS (Super Admin Only — Advance Charts & Charts Setting) */}
-          {isSuperAdmin && (
-            <section
-              className={`bg-[#1F2434] border rounded-[10px] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.22)] transition-colors ${
-                expandedSection === 'chartsAccess'
-                  ? 'border-[#0095FF]/60'
-                  : 'border-[#2E354B] hover:border-[#0095FF]/45'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => toggleSection('chartsAccess')}
-                aria-expanded={expandedSection === 'chartsAccess'}
-                className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                    <CandlestickChart className="w-[22px] h-[22px] text-[#7AC7FF]" />
-                  </div>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                      Charts Access
-                    </h2>
-                    <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#D8B8FF] text-[10px] font-extrabold uppercase shrink-0">
-                      Super Admin Only
-                    </span>
-                  </div>
-                </div>
-                <ChevronDown
-                  className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
-                    expandedSection === 'chartsAccess' ? 'rotate-180 text-[#7AC7FF]' : ''
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence initial={false}>
-                {expandedSection === 'chartsAccess' && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
-                      <p className="text-[12px] text-[#8E96B0] leading-relaxed">
-                        Super Admin only controls for <strong className="text-white">Advance Charts</strong> and <strong className="text-white">Charts Setting</strong>. Sub-Admins and normal users cannot access this section.
-                      </p>
-
-                      {chartsPlaceholderNotice && (
-                        <div className="px-3.5 py-2.5 rounded-[7px] bg-[#14253B] border border-[#0095FF]/45 text-[12px] text-[#9ED4FF] font-semibold flex items-center justify-between gap-2">
-                          <span>{chartsPlaceholderNotice}</span>
-                          <button
-                            type="button"
-                            onClick={() => setChartsPlaceholderNotice(null)}
-                            className="opacity-75 hover:opacity-100 cursor-pointer"
-                            aria-label="Dismiss"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Advance Charts (Admin Settings & Management) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChartsPlaceholderNotice(null);
-                            setAdvStatusMsg(null);
-                            setAdvDraft(effectiveAdvChartsConfig);
-                            setAdvanceChartsAdminOpen(true);
-                          }}
-                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
-                              <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  Advance Charts
-                                </span>
-                                <span
-                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
-                                    effectiveAdvChartsConfig.enabled
-                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
-                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
-                                  }`}
-                                >
-                                  {effectiveAdvChartsConfig.enabled ? 'ON' : 'OFF'}
-                                </span>
-                              </div>
-                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                +{effectiveAdvChartsConfig.advanceCandles}{' '}
-                                {effectiveAdvChartsConfig.advanceCandles === 1
-                                  ? 'Candle'
-                                  : 'Candles'}{' '}
-                                &bull; {effectiveAdvChartsConfig.defaultTimeframe} &bull; Manage
-                                &amp; Settings
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                        </button>
-
-                        {/* Charts Setting (placeholder for next step) */}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setChartsPlaceholderNotice(
-                              'Charts Setting section will be configured in the next update.'
-                            )
-                          }
-                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F59E0B]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
-                              <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  Charts Setting
-                                </span>
-                              </div>
-                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                                Coming in next update
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] transition-all shrink-0" />
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </section>
-          )}
-
-          {/* FINAL SECTION: ADMIN FEEDBACK (Live Inbox for Chat Owner Messages — Super Admin Only) */}
-          {isSuperAdmin && (
-            <section className="bg-[#1F2434] border border-[#F5A623]/45 hover:border-[#F5A623]/80 rounded-[10px] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.22)] transition-colors">
-              <button
-                type="button"
-                onClick={() => onOpenAdminFeedback?.()}
-                className="group w-full px-4 py-4 sm:px-6 sm:py-4.5 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#2B2214] border border-[#F5A623]/60 flex items-center justify-center shrink-0">
-                    <MessageSquareText className="w-[22px] h-[22px] text-[#FFC470]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                        Admin Feedback
-                      </h2>
-                      {adminFeedbackUnreadCount > 0 && (
-                        <span className="px-2 py-[2px] rounded-full bg-[#EC5543] text-white text-[10px] font-extrabold tabular-nums shrink-0">
-                          {adminFeedbackUnreadCount} New
-                        </span>
-                      )}
-                      <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F]" />
-                        <span>Live Chat</span>
-                      </span>
-                    </div>
-                    <p className="text-[11.5px] sm:text-[12px] text-[#8E96B0] truncate mt-0.5">
-                      Reply live to messages &amp; feedback sent from Settings &rarr; ! - Chat Owner
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="w-5 h-5 text-[#8E96B0] group-hover:text-[#FFC470] shrink-0 transition-colors" />
-              </button>
-            </section>
-          )}
         </div>
 
       </div>
@@ -4280,19 +4375,92 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         />
       )}
 
-      {/* FULLSCREEN OVERLAY: VIP MEMBERS — ALL VIP MEMBERS / ADD MEMBERS LIST */}
+      {/* FULLSCREEN OVERLAY: GIVE VIP ACCESS (VIP Indicator Access & Advanced Charts Access) */}
       <AnimatePresence>
-        {vipMembersModalView !== null && (() => {
-          const isAddMode = vipMembersModalView === 'add';
-          const q = vipMembersSearch.trim().toLowerCase();
-          const sourceList = isAddMode
-            ? managedUsers.filter((u) => !u.vipMemberGranted)
-            : managedUsers;
-          const filteredList = q
-            ? sourceList.filter((u) =>
+        {giveVipPageView !== null && (() => {
+          const isIndicatorsPage = giveVipPageView === 'indicators';
+          const q = giveVipSearch.trim().toLowerCase();
+          const filteredUsers = q
+            ? managedUsers.filter((u) =>
                 `${u.nickname} ${u.email} ${u.uid} ${u.country}`.toLowerCase().includes(q)
               )
-            : sourceList;
+            : managedUsers;
+
+          const hasAccess = (u: ManagedUserRecord) => {
+            if (isIndicatorsPage) return Boolean(u.vipIndicatorsEnabled);
+            if (!u.advancedChartsGranted) return false;
+            const exp = u.advancedChartsExpiresAtMs ?? 0;
+            return exp === 0 || utcNowMs < exp;
+          };
+
+          const activeCount = managedUsers.filter(hasAccess).length;
+
+          const handleToggleAccess = async (user: ManagedUserRecord, nextEnabled: boolean) => {
+            if (giveVipBusyUserId) return;
+            setGiveVipBusyUserId(user.id);
+            try {
+              if (isIndicatorsPage) {
+                if (onSetUserVipIndicators) {
+                  const res = await onSetUserVipIndicators(user, nextEnabled);
+                  setGiveVipStatusMsg({ ok: res.ok, text: `${user.nickname || user.email}: ${res.message}` });
+                } else {
+                  const nowTs = Date.now();
+                  onUpdateUser(user.id, (prev) => ({
+                    ...prev,
+                    vipIndicatorsEnabled: nextEnabled,
+                    lastAdminVipUpdatedAtMs: nowTs,
+                    ...(nextEnabled
+                      ? {
+                          vipMemberGranted: true,
+                          vipMembersEnabled: true,
+                          lastAdminVipMemberUpdatedAtMs: nowTs,
+                        }
+                      : {}),
+                  }));
+                  setGiveVipStatusMsg({
+                    ok: true,
+                    text: nextEnabled
+                      ? `${user.nickname || user.email} granted VIP Membership & Indicator Access.`
+                      : `${user.nickname || user.email} removed from VIP Indicator Access.`,
+                  });
+                }
+              } else {
+                if (onSetUserAdvancedCharts) {
+                  const res = await onSetUserAdvancedCharts(
+                    user,
+                    nextEnabled,
+                    0,
+                    nextEnabled ? 'Permanent' : ''
+                  );
+                  setGiveVipStatusMsg({ ok: res.ok, text: `${user.nickname || user.email}: ${res.message}` });
+                } else {
+                  const nowTs = Date.now();
+                  onUpdateUser(user.id, (prev) => ({
+                    ...prev,
+                    advancedChartsGranted: nextEnabled,
+                    advancedChartsExpiresAtMs: 0,
+                    advancedChartsDurationLabel: nextEnabled ? 'Permanent' : '',
+                    lastAdminAdvancedChartsUpdatedAtMs: nowTs,
+                    ...(nextEnabled
+                      ? {
+                          vipMemberGranted: true,
+                          vipMembersEnabled: true,
+                          lastAdminVipMemberUpdatedAtMs: nowTs,
+                        }
+                      : {}),
+                  }));
+                  setGiveVipStatusMsg({
+                    ok: true,
+                    text: nextEnabled
+                      ? `${user.nickname || user.email} granted VIP Membership & Advanced Charts Access.`
+                      : `${user.nickname || user.email} removed from Advanced Charts Access.`,
+                  });
+                }
+              }
+            } finally {
+              setGiveVipBusyUserId(null);
+            }
+          };
 
           return (
             <motion.div
@@ -4308,8 +4476,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setManagingVipUser(null);
-                        setVipMembersModalView(null);
+                        setGiveVipStatusMsg(null);
+                        setGiveVipPageView(null);
                       }}
                       className="w-9 h-9 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] border border-[#353D56] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                       aria-label="Back to VIP ACCESS"
@@ -4318,15 +4486,23 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </button>
                     <div className="min-w-0">
                       <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-white truncate flex items-center gap-2">
-                        <span>{isAddMode ? 'Add Members' : 'All VIP Members'}</span>
-                        <span className="px-2 py-[1px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#E5D0FF] text-[10.5px] font-extrabold font-mono-num">
-                          {filteredList.length}
+                        <span>
+                          {isIndicatorsPage ? 'VIP Indicator Access' : 'Advanced Charts Access'}
+                        </span>
+                        <span
+                          className={`px-2 py-[1px] rounded-[4px] border text-[10.5px] font-extrabold font-mono-num shrink-0 ${
+                            isIndicatorsPage
+                              ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                              : 'bg-[#0095FF]/18 border-[#0095FF]/45 text-[#7AC7FF]'
+                          }`}
+                        >
+                          {activeCount} Active
                         </span>
                       </h2>
                       <p className="text-[11.5px] text-[#8E96B0] truncate">
-                        {isAddMode
-                          ? 'Select any normal user and click Manage to add or remove VIP Members access.'
-                          : 'Complete list of all users. Click Manage to Add to VIP or Remove from VIP.'}
+                        {isIndicatorsPage
+                          ? 'Add or remove free VIP Indicators access for any user (live sync, no license needed).'
+                          : 'Add or remove free Advanced Charts access for any user (live sync, no license needed).'}
                       </p>
                     </div>
                   </div>
@@ -4334,12 +4510,12 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setVipMembersModalView(isAddMode ? 'all' : 'add');
-                        setVipMemberStatusMsg(null);
+                        setGiveVipStatusMsg(null);
+                        setGiveVipPageView(isIndicatorsPage ? 'advancedCharts' : 'indicators');
                       }}
-                      className="px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors"
+                      className="px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors whitespace-nowrap"
                     >
-                      {isAddMode ? 'All VIP Members' : 'Add Members'}
+                      {isIndicatorsPage ? 'Advanced Charts Access' : 'VIP Indicator Access'}
                     </button>
                   </div>
                 </div>
@@ -4351,15 +4527,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     <Search className="w-4 h-4 text-[#7D86A2] shrink-0" />
                     <input
                       type="text"
-                      value={vipMembersSearch}
-                      onChange={(e) => setVipMembersSearch(e.target.value)}
+                      value={giveVipSearch}
+                      onChange={(e) => setGiveVipSearch(e.target.value)}
                       placeholder="Search by email, nickname, user ID, or country..."
                       className="flex-1 bg-transparent text-[13px] text-white placeholder-[#68718C] focus:outline-none"
                     />
-                    {vipMembersSearch && (
+                    {giveVipSearch && (
                       <button
                         type="button"
-                        onClick={() => setVipMembersSearch('')}
+                        onClick={() => setGiveVipSearch('')}
                         className="text-[#7D86A2] hover:text-white cursor-pointer"
                         aria-label="Clear search"
                       >
@@ -4368,18 +4544,18 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     )}
                   </div>
 
-                  {vipMemberStatusMsg && (
+                  {giveVipStatusMsg && (
                     <div
                       className={`px-3.5 py-2.5 rounded-[7px] border text-[12px] font-semibold flex items-center justify-between gap-2 ${
-                        vipMemberStatusMsg.ok
+                        giveVipStatusMsg.ok
                           ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#7CF0AF]'
                           : 'bg-[#EC5543]/14 border-[#EC5543]/45 text-[#FF9E94]'
                       }`}
                     >
-                      <span>{vipMemberStatusMsg.text}</span>
+                      <span>{giveVipStatusMsg.text}</span>
                       <button
                         type="button"
-                        onClick={() => setVipMemberStatusMsg(null)}
+                        onClick={() => setGiveVipStatusMsg(null)}
                         className="opacity-75 hover:opacity-100 cursor-pointer"
                         aria-label="Dismiss"
                       >
@@ -4388,21 +4564,21 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </div>
                   )}
 
-                  {filteredList.length === 0 ? (
+                  {filteredUsers.length === 0 ? (
                     <div className="bg-[#1B2030] border border-[#2D344A] rounded-[10px] py-12 px-6 text-center text-[#8E96B0] text-[13px]">
-                      {isAddMode
-                        ? 'No normal users found matching your search.'
-                        : 'No users found matching your search.'}
+                      No users found matching your search.
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2">
-                      {filteredList.map((u) => {
-                        const isVip = Boolean(u.vipMemberGranted);
+                      {filteredUsers.map((u) => {
+                        const granted = hasAccess(u);
+                        const isBusy = giveVipBusyUserId === u.id;
                         const isAdminEmail =
                           u.email.toLowerCase() === superAdminEmail.toLowerCase() ||
                           vipAdminsList.some(
                             (adm) => adm.email.toLowerCase() === u.email.toLowerCase()
                           );
+
                         return (
                           <div
                             key={u.id}
@@ -4411,8 +4587,10 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             <div className="flex items-center gap-3 min-w-0">
                               <div
                                 className={`w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0 border font-extrabold text-[12px] ${
-                                  isVip
-                                    ? 'bg-[#211836] border-[#8F4DFF]/60 text-[#E5D0FF]'
+                                  granted
+                                    ? isIndicatorsPage
+                                      ? 'bg-[#132920] border-[#0FAF59]/60 text-[#49EA8F]'
+                                      : 'bg-[#14253B] border-[#0095FF]/60 text-[#7AC7FF]'
                                     : 'bg-[#252B3E] border-[#353D56] text-[#AEB6CC]'
                                 }`}
                               >
@@ -4420,7 +4598,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                               </div>
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[13px] font-bold text-white truncate max-w-[200px] sm:max-w-[320px]">
+                                  <span className="text-[13px] font-bold text-white truncate max-w-[180px] sm:max-w-[320px]">
                                     {u.nickname || u.email}
                                   </span>
                                   {isAdminEmail && (
@@ -4430,12 +4608,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                                   )}
                                   <span
                                     className={`px-1.5 py-[1px] rounded-[4px] border text-[9.5px] font-extrabold uppercase shrink-0 ${
-                                      isVip
-                                        ? 'bg-[#8F4DFF]/22 border-[#A36BFF]/55 text-[#E5D0FF]'
+                                      granted
+                                        ? isIndicatorsPage
+                                          ? 'bg-[#0FAF59]/20 border-[#0FAF59]/55 text-[#49EA8F]'
+                                          : 'bg-[#0095FF]/20 border-[#0095FF]/55 text-[#7AC7FF]'
                                         : 'bg-[#282F44] border-[#3B4460] text-[#9BA3BC]'
                                     }`}
                                   >
-                                    {isVip ? 'VIP' : 'Normal'}
+                                    {granted ? 'Access Active' : 'No Access'}
                                   </span>
                                 </div>
                                 <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
@@ -4444,16 +4624,35 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setVipMemberStatusMsg(null);
-                                setManagingVipUser(u);
-                              }}
-                              className="shrink-0 px-3.5 py-2 rounded-[6px] bg-[#282E42] hover:bg-[#026FD3] border border-[#3E4868] hover:border-[#2491F2] text-[12px] font-bold text-white cursor-pointer transition-colors"
-                            >
-                              Manage
-                            </button>
+                            {granted ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleAccess(u, false)}
+                                aria-label={`Remove access for ${u.nickname || u.email}`}
+                                title="Remove access"
+                                className="shrink-0 h-[36px] px-3 rounded-[7px] bg-[#361D22] hover:bg-[#4D262D] disabled:opacity-50 border border-[#EC5543]/55 text-[#FF9E94] hover:text-white text-[12px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <UserMinus className="w-4 h-4 shrink-0" />
+                                <span>{isBusy ? '...' : 'Remove'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleAccess(u, true)}
+                                aria-label={`Add access for ${u.nickname || u.email}`}
+                                title="Add access"
+                                className={`shrink-0 h-[36px] px-3 rounded-[7px] disabled:opacity-50 border text-white text-[12px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                  isIndicatorsPage
+                                    ? 'bg-[#0FAF59]/20 hover:bg-[#0FAF59] border-[#0FAF59]/65 text-[#69FFAD] hover:text-white'
+                                    : 'bg-[#0095FF]/20 hover:bg-[#0095FF] border-[#0095FF]/65 text-[#88CEFF] hover:text-white'
+                                }`}
+                              >
+                                <UserPlus className="w-4 h-4 shrink-0" />
+                                <span>{isBusy ? '...' : 'Add'}</span>
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -4461,121 +4660,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   )}
                 </div>
               </div>
-            </motion.div>
-          );
-        })()}
-      </AnimatePresence>
-
-      {/* MANAGE VIP MEMBERSHIP ACTION MODAL (ADD TO VIP / REMOVE FROM VIP) */}
-      <AnimatePresence>
-        {managingVipUser && (() => {
-          const liveUser =
-            managedUsers.find((u) => u.id === managingVipUser.id || u.uid === managingVipUser.uid) ??
-            managingVipUser;
-          const isVip = Boolean(liveUser.vipMemberGranted);
-          const applyVipChange = async (enabled: boolean) => {
-            if (vipMemberBusy) return;
-            setVipMemberBusy(true);
-            try {
-              if (onSetUserVipMember) {
-                const res = await onSetUserVipMember(liveUser, enabled);
-                setVipMemberStatusMsg({ ok: res.ok, text: res.message });
-              } else {
-                onUpdateUser(liveUser.id, (prev) => ({
-                  ...prev,
-                  vipMemberGranted: enabled,
-                  lastAdminVipMemberUpdatedAtMs: Date.now(),
-                }));
-                setVipMemberStatusMsg({
-                  ok: true,
-                  text: enabled
-                    ? `${liveUser.nickname} added to VIP Members.`
-                    : `${liveUser.nickname} removed from VIP Members.`,
-                });
-              }
-              setManagingVipUser(null);
-            } finally {
-              setVipMemberBusy(false);
-            }
-          };
-
-          return (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              onClick={() => !vipMemberBusy && setManagingVipUser(null)}
-              className="keep-light-text fixed inset-0 z-[130] bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-4"
-            >
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96, y: 8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[420px] rounded-[10px] bg-[#1E2334] border border-[#343D56] shadow-[0_24px_64px_rgba(0,0,0,0.7)] overflow-hidden"
-              >
-                <div className="px-5 py-4 bg-[#171B29] border-b border-[#2C344A] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="text-[14.5px] font-extrabold text-white truncate">
-                      Manage VIP Membership
-                    </h3>
-                    <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                      {liveUser.email} &bull; ID: {liveUser.uid}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={vipMemberBusy}
-                    onClick={() => setManagingVipUser(null)}
-                    className="w-8 h-8 rounded-[6px] bg-[#252B3E] hover:bg-[#323A54] text-[#9BA3BC] hover:text-white flex items-center justify-center cursor-pointer"
-                    aria-label="Close"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="p-5 flex flex-col gap-4">
-                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-[7px] bg-[#151824] border border-[#2C344A]">
-                    <span className="text-[12px] text-[#9BA3BC] font-semibold">Current Status</span>
-                    <span
-                      className={`px-2 py-[2px] rounded-[4px] border text-[10.5px] font-extrabold uppercase ${
-                        isVip
-                          ? 'bg-[#8F4DFF]/22 border-[#A36BFF]/55 text-[#E5D0FF]'
-                          : 'bg-[#282F44] border-[#3B4460] text-[#9BA3BC]'
-                      }`}
-                    >
-                      {isVip ? 'VIP Member (View Only)' : 'Normal User'}
-                    </span>
-                  </div>
-
-                  <p className="text-[11.5px] text-[#8E96B0] leading-relaxed">
-                    Adding this user to VIP shows the dark VIP section (VIP Indicators &amp; VIP ACCESS) inside their balance dropdown in view-only mode. They cannot open those pages.
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={vipMemberBusy}
-                      onClick={() => applyVipChange(true)}
-                      className="h-[42px] px-4 rounded-[7px] bg-[#6E34BC] hover:bg-[#8244D6] disabled:opacity-50 border border-[#A36BFF]/60 text-[12.5px] font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <UserCheck className="w-4 h-4 shrink-0" />
-                      <span>Add to VIP</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={vipMemberBusy}
-                      onClick={() => applyVipChange(false)}
-                      className="h-[42px] px-4 rounded-[7px] bg-[#361D22] hover:bg-[#4D262D] disabled:opacity-50 border border-[#EC5543]/55 text-[12.5px] font-extrabold text-[#FFB0A7] flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <X className="w-4 h-4 shrink-0" />
-                      <span>Remove from VIP</span>
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
             </motion.div>
           );
         })()}
@@ -5378,6 +5462,791 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       </AnimatePresence>
 
       {/* ====================================================================
+          FULLSCREEN OVERLAY: CHARTS SETTING (TRADING CHART & PAIR MANAGE)
+          ==================================================================== */}
+      <AnimatePresence>
+        {isSuperAdmin && chartsSettingOpen && (() => {
+          const tfChoices: TimeframeKey[] = ['5s', '10s', '15s', '30s', '1m', '2m', '5m', '15m'];
+          const styleChoices: Array<{ id: ChartStyle; label: string }> = [
+            { id: 'candles', label: 'Candles' },
+            { id: 'hollow', label: 'Hollow' },
+            { id: 'bars', label: 'Bars' },
+            { id: 'area', label: 'Area' },
+            { id: 'heiken', label: 'Heiken Ashi' },
+          ];
+          const volChoices: Array<{ id: ChartVolatilityPreset; label: string; desc: string }> = [
+            { id: 'low', label: 'Low', desc: 'Calm movement' },
+            { id: 'normal', label: 'Normal', desc: 'Standard OTC' },
+            { id: 'high', label: 'High', desc: 'Faster swings' },
+          ];
+          const disabledCount = chartsDraft.disabledPairIds.length;
+          const enabledCount = Math.max(0, ASSET_PAIRS.length - disabledCount);
+
+          const handleSaveChartsSettings = () => {
+            const saved = saveAdminChartsSettings({
+              ...chartsDraft,
+              updatedAtMs: Date.now(),
+            });
+            setChartsSettings(saved);
+            setChartsDraft(saved);
+            setChartsStatusMsg({
+              ok: true,
+              text: 'Charts Setting saved & applied live to the trading platform.',
+            });
+          };
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[115] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/70 flex items-center justify-center shrink-0">
+                      <Settings className="w-4 h-4 text-[#FCD34D]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
+                        Charts Setting
+                      </h2>
+                      <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
+                        Control live trading charts, default timeframe/style, and manage all OTC markets.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChartsSettingOpen(false)}
+                    aria-label="Close Charts Setting"
+                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </header>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-5 sm:py-6">
+                <div className="max-w-[1060px] mx-auto flex flex-col gap-5 pb-10">
+                  {chartsStatusMsg && (
+                    <div
+                      className={`px-4 py-3 rounded-[8px] border text-[12.5px] font-semibold flex items-center gap-2 ${
+                        chartsStatusMsg.ok
+                          ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#49EA8F]'
+                          : 'bg-[#DE4A3F]/14 border-[#EC5543]/45 text-[#FF9B92]'
+                      }`}
+                    >
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{chartsStatusMsg.text}</span>
+                    </div>
+                  )}
+
+                  {/* Trading Status & Pair Manage Launcher */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="flex items-center justify-between gap-4 bg-[#181C29] border border-[#2C3348] rounded-[8px] px-4 py-3.5">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-extrabold text-white flex items-center gap-2">
+                          <Power
+                            className={`w-4 h-4 shrink-0 ${
+                              chartsDraft.tradingEnabled ? 'text-[#2CE07F]' : 'text-[#FF8C82]'
+                            }`}
+                          />
+                          <span>Global Trading Status</span>
+                        </div>
+                        <p className="text-[11.5px] text-[#8E96B0] mt-1">
+                          {chartsDraft.tradingEnabled
+                            ? 'Live trade placement is open for enabled markets.'
+                            : 'New trade placement is temporarily paused across the website.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setChartsDraft((prev) => ({
+                            ...prev,
+                            tradingEnabled: !prev.tradingEnabled,
+                          }))
+                        }
+                        aria-pressed={chartsDraft.tradingEnabled}
+                        className={`relative w-[56px] h-[30px] rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          chartsDraft.tradingEnabled
+                            ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                            : 'bg-[#2B3145] border-[#3F4863]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-all ${
+                            chartsDraft.tradingEnabled ? 'left-[29px]' : 'left-[3px]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPairManageSearch('');
+                        setPairManageCategory('all');
+                        setPairManageOpen(true);
+                      }}
+                      className="group bg-[#181C29] hover:bg-[#1E2436] border border-[#F59E0B]/45 hover:border-[#F59E0B]/85 rounded-[8px] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-all"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-[42px] h-[42px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
+                          <Sliders className="w-5 h-5 text-[#FCD34D]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-extrabold text-white flex items-center gap-2">
+                            <span>Pair Manage</span>
+                            <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#49EA8F] text-[10px] font-extrabold tabular-nums">
+                              {enabledCount} ON
+                            </span>
+                            {disabledCount > 0 && (
+                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#DE4A3F]/18 border border-[#EC5543]/45 text-[#FF9B92] text-[10px] font-extrabold tabular-nums">
+                                {disabledCount} OFF
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11.5px] text-[#8E96B0] mt-0.5 truncate">
+                            Turn any OTC market pair ON or OFF live across the pair selector.
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-[#FCD34D] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                    </button>
+                  </div>
+
+                  {/* Default Timeframe, Chart Style & Market Volatility */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-5">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="flex flex-col gap-2.5">
+                        <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                          Default Chart Timeframe
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {tfChoices.map((tf) => {
+                            const active = chartsDraft.defaultTimeframe === tf;
+                            return (
+                              <button
+                                key={tf}
+                                type="button"
+                                onClick={() =>
+                                  setChartsDraft((prev) => ({ ...prev, defaultTimeframe: tf }))
+                                }
+                                className={`h-[38px] rounded-[6px] border text-[12px] font-extrabold font-mono-num cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#0077CC] border-[#44B3FF] text-white'
+                                    : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                                }`}
+                              >
+                                {tf}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2.5">
+                        <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                          Default Chart Style
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {styleChoices.map((st) => {
+                            const active = chartsDraft.defaultChartStyle === st.id;
+                            return (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() =>
+                                  setChartsDraft((prev) => ({ ...prev, defaultChartStyle: st.id }))
+                                }
+                                className={`h-[38px] px-2.5 rounded-[6px] border text-[12px] font-bold cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#0077CC] border-[#44B3FF] text-white'
+                                    : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="h-[1px] bg-[#2E354B]" />
+
+                    <div className="flex flex-col gap-2.5">
+                      <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                        Market Volatility Preset
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {volChoices.map((v) => {
+                          const active = chartsDraft.volatilityPreset === v.id;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() =>
+                                setChartsDraft((prev) => ({ ...prev, volatilityPreset: v.id }))
+                              }
+                              className={`px-4 py-3 rounded-[8px] border text-left cursor-pointer transition-all ${
+                                active
+                                  ? 'bg-[#2E2414] border-[#F59E0B] text-white'
+                                  : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                              }`}
+                            >
+                              <div className="text-[13px] font-extrabold">{v.label}</div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5">{v.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Footer */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-[11.5px] text-[#9BA3BC]">
+                      Applies instantly on this device. Pair ON/OFF changes sync live immediately.
+                    </div>
+                    <div className="flex items-center gap-2.5 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reset = {
+                            ...DEFAULT_ADMIN_CHARTS_SETTINGS,
+                            disabledPairIds: [],
+                          };
+                          setChartsDraft(reset);
+                          setChartsStatusMsg(null);
+                        }}
+                        className="h-[40px] px-4 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-[12px] font-bold text-[#D2D8E8] cursor-pointer transition-colors"
+                      >
+                        Reset Default
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveChartsSettings}
+                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>Save &amp; Apply Live</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* ====================================================================
+          NESTED FULLSCREEN OVERLAY: PAIR MANAGE (ALL OTC MARKETS ON / OFF)
+          ==================================================================== */}
+      <AnimatePresence>
+        {isSuperAdmin && pairManageOpen && (() => {
+          const disabledSet = new Set(chartsDraft.disabledPairIds);
+          const q = pairManageSearch.trim().toLowerCase();
+          const filteredPairs = ASSET_PAIRS.filter((pair) => {
+            if (pairManageCategory !== 'all' && pair.category !== pairManageCategory) return false;
+            if (!q) return true;
+            return `${pair.symbol} ${pair.shortLabel} ${pair.id} ${pair.category}`
+              .toLowerCase()
+              .includes(q);
+          });
+          const enabledCount = Math.max(0, ASSET_PAIRS.length - disabledSet.size);
+          const disabledCount = disabledSet.size;
+
+          const applyDisabledList = (nextDisabledIds: string[]) => {
+            const next = saveAdminChartsSettings({
+              ...chartsDraft,
+              disabledPairIds: nextDisabledIds,
+              updatedAtMs: Date.now(),
+            });
+            setChartsSettings(next);
+            setChartsDraft(next);
+          };
+
+          const togglePair = (pairId: string) => {
+            const nextSet = new Set(chartsDraft.disabledPairIds);
+            if (nextSet.has(pairId)) nextSet.delete(pairId);
+            else nextSet.add(pairId);
+            applyDisabledList(Array.from(nextSet));
+          };
+
+          const categories: Array<{
+            id: 'all' | 'currencies' | 'crypto' | 'commodities' | 'stocks';
+            label: string;
+          }> = [
+            { id: 'all', label: 'All' },
+            { id: 'currencies', label: 'Currencies' },
+            { id: 'crypto', label: 'Crypto' },
+            { id: 'commodities', label: 'Commodities' },
+            { id: 'stocks', label: 'Stocks' },
+          ];
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[117] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setPairManageOpen(false)}
+                      aria-label="Back to Charts Setting"
+                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
+                        Pair Manage
+                      </h2>
+                      <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate tabular-nums">
+                        {enabledCount} Active &bull; {disabledCount} Disabled &bull; {ASSET_PAIRS.length} Total Markets
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => applyDisabledList([])}
+                      className="h-[34px] px-3 rounded-[6px] bg-[#122B22] hover:bg-[#17392D] border border-[#0FAF59]/55 text-[#49EA8F] text-[11.5px] font-bold cursor-pointer transition-colors"
+                    >
+                      Enable All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyDisabledList(ASSET_PAIRS.map((p) => p.id))}
+                      className="h-[34px] px-3 rounded-[6px] bg-[#2D1A1C] hover:bg-[#3B2124] border border-[#EC5543]/55 text-[#FF9B92] text-[11.5px] font-bold cursor-pointer transition-colors"
+                    >
+                      Disable All
+                    </button>
+                  </div>
+                </div>
+              </header>
+
+              <div className="shrink-0 bg-[#1B2030]/75 border-b border-[#2D344A] px-4 sm:px-6 py-3">
+                <div className="max-w-[1060px] mx-auto flex flex-col sm:flex-row gap-2.5">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-[#7C85A2] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={pairManageSearch}
+                      onChange={(e) => setPairManageSearch(e.target.value)}
+                      placeholder="Search market pair (e.g. EUR/JPY, BTC, Gold)..."
+                      className="w-full h-[38px] pl-9 pr-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#F59E0B] outline-none text-[12.5px] text-white placeholder-[#6D7692]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                    {categories.map((cat) => {
+                      const active = pairManageCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setPairManageCategory(cat.id)}
+                          className={`h-[38px] px-3 rounded-[7px] border text-[11.5px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#F59E0B]/20 border-[#F59E0B]/70 text-[#FCD34D]'
+                              : 'bg-[#141824] hover:bg-[#1E2436] border-[#2E354B] text-[#9BA3BC]'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-4">
+                <div className="max-w-[1060px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pb-10">
+                  {filteredPairs.map((pair) => {
+                    const isEnabled = !disabledSet.has(pair.id);
+                    return (
+                      <div
+                        key={pair.id}
+                        className={`rounded-[8px] border px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                          isEnabled
+                            ? 'bg-[#181C29] border-[#2C3348]'
+                            : 'bg-[#1B171D] border-[#EC5543]/35 opacity-80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={pair.icon}
+                            alt={pair.symbol}
+                            className="w-[26px] h-[26px] rounded-full object-contain shrink-0 bg-[#121622] border border-[#2C3348]"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-extrabold text-white truncate">
+                              {pair.symbol}
+                            </div>
+                            <div className="text-[10.5px] text-[#8E96B0] uppercase tracking-[0.03em] truncate tabular-nums">
+                              {pair.category} &bull; {pair.payout}%
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => togglePair(pair.id)}
+                          aria-pressed={isEnabled}
+                          aria-label={`${isEnabled ? 'Disable' : 'Enable'} ${pair.symbol}`}
+                          className={`shrink-0 h-[30px] px-2.5 rounded-[6px] border inline-flex items-center gap-1.5 text-[11px] font-extrabold cursor-pointer transition-colors ${
+                            isEnabled
+                              ? 'bg-[#0FAF59]/18 hover:bg-[#0FAF59]/28 border-[#0FAF59]/60 text-[#49EA8F]'
+                              : 'bg-[#DE4A3F]/18 hover:bg-[#DE4A3F]/28 border-[#EC5543]/55 text-[#FF9B92]'
+                          }`}
+                        >
+                          {isEnabled ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 stroke-[2.6]" />
+                              <span>ON</span>
+                            </>
+                          ) : (
+                            <>
+                              <X className="w-3.5 h-3.5 stroke-[2.6]" />
+                              <span>OFF</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {filteredPairs.length === 0 && (
+                    <div className="col-span-full py-12 text-center text-[13px] font-semibold text-[#8E96B0]">
+                      No market pairs matched your search.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* ====================================================================
+          FULLSCREEN OVERLAY: INDICATOR SETTING (VIP INDICATORS CONTROL)
+          ==================================================================== */}
+      <AnimatePresence>
+        {isSuperAdmin && indicatorSettingOpen && (() => {
+          const spacingChoices: Array<{ id: VipSignalSpacingMode; label: string; desc: string }> = [
+            { id: 'random_1_3', label: '1–3 Candles', desc: 'Balanced default spacing' },
+            { id: 'fast_1_2', label: 'Fast (1–2)', desc: 'Higher signal frequency' },
+            { id: 'every_candle', label: 'Every Candle', desc: 'Signal on every candle' },
+          ];
+          const timingChoices: Array<{ id: VipSignalTimingMode; label: string; desc: string }> = [
+            { id: 'exact_20', label: '20s Before', desc: 'Default trigger window' },
+            { id: 'exact_30', label: '30s Before', desc: 'Early entry alert' },
+            { id: 'before_1m', label: '1m Before', desc: 'Next candle ahead' },
+          ];
+          const strengthChoices: Array<{ id: VipSignalStrengthMode; label: string; desc: string }> = [
+            { id: 'all_candles', label: 'All Candles', desc: 'Standard + Doji signals' },
+            { id: 'medium_only', label: 'Medium Only', desc: 'Excludes Doji candles' },
+            { id: 'strong_with_doji', label: 'Strong & Doji', desc: 'High conviction filter' },
+          ];
+
+          const handleSaveIndicatorSettings = () => {
+            const saved = saveAdminIndicatorSettings({
+              ...indicatorDraft,
+              updatedAtMs: Date.now(),
+            });
+            setIndicatorSettings(saved);
+            setIndicatorDraft(saved);
+            setIndicatorStatusMsg({
+              ok: true,
+              text: 'Indicator Setting saved & applied live to VIP Indicators.',
+            });
+          };
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="keep-light-text fixed inset-0 z-[115] bg-[#151824] flex flex-col overflow-hidden"
+            >
+              <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
+                <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-[38px] h-[38px] rounded-[8px] bg-[#122B22] border border-[#0FAF59]/70 flex items-center justify-center shrink-0">
+                      <Activity className="w-4 h-4 text-[#49EA8F]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
+                        Indicator Setting
+                      </h2>
+                      <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
+                        Control VIP Indicators global availability, default signal timing, spacing, and permissions.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIndicatorSettingOpen(false)}
+                    aria-label="Close Indicator Setting"
+                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </header>
+
+              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-5 sm:py-6">
+                <div className="max-w-[1060px] mx-auto flex flex-col gap-5 pb-10">
+                  {indicatorStatusMsg && (
+                    <div className="px-4 py-3 rounded-[8px] border bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#49EA8F] text-[12.5px] font-semibold flex items-center gap-2">
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{indicatorStatusMsg.text}</span>
+                    </div>
+                  )}
+
+                  {/* Global Enable Switch */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-extrabold text-white flex items-center gap-2">
+                        <Power
+                          className={`w-4 h-4 shrink-0 ${
+                            indicatorDraft.globalEnabled ? 'text-[#2CE07F]' : 'text-[#FF8C82]'
+                          }`}
+                        />
+                        <span>Global VIP Indicators Status</span>
+                      </div>
+                      <p className="text-[11.5px] text-[#8E96B0] mt-1">
+                        {indicatorDraft.globalEnabled
+                          ? 'VIP Indicators signals are active on charts for authorized users.'
+                          : 'VIP Indicators output is paused globally on the trading chart.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIndicatorDraft((prev) => ({
+                          ...prev,
+                          globalEnabled: !prev.globalEnabled,
+                        }))
+                      }
+                      aria-pressed={indicatorDraft.globalEnabled}
+                      className={`relative w-[56px] h-[30px] rounded-full border transition-colors cursor-pointer shrink-0 ${
+                        indicatorDraft.globalEnabled
+                          ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                          : 'bg-[#2B3145] border-[#3F4863]'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-all ${
+                          indicatorDraft.globalEnabled ? 'left-[29px]' : 'left-[3px]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Signal Defaults */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-5">
+                    <div className="flex flex-col gap-2.5">
+                      <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                        Default Signal Spacing
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {spacingChoices.map((opt) => {
+                          const active = indicatorDraft.defaultSpacingMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setIndicatorDraft((prev) => ({
+                                  ...prev,
+                                  defaultSpacingMode: opt.id,
+                                }))
+                              }
+                              className={`px-4 py-3 rounded-[8px] border text-left cursor-pointer transition-all ${
+                                active
+                                  ? 'bg-[#122B22] border-[#0FAF59] text-white'
+                                  : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                              }`}
+                            >
+                              <div className="text-[13px] font-extrabold">{opt.label}</div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5">{opt.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2.5">
+                      <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                        Default Trigger Timing
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {timingChoices.map((opt) => {
+                          const active = indicatorDraft.defaultTimingMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setIndicatorDraft((prev) => ({
+                                  ...prev,
+                                  defaultTimingMode: opt.id,
+                                }))
+                              }
+                              className={`px-4 py-3 rounded-[8px] border text-left cursor-pointer transition-all ${
+                                active
+                                  ? 'bg-[#14253B] border-[#0095FF] text-white'
+                                  : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                              }`}
+                            >
+                              <div className="text-[13px] font-extrabold">{opt.label}</div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5">{opt.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2.5">
+                      <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white">
+                        Default Accuracy / Strength Filter
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {strengthChoices.map((opt) => {
+                          const active = indicatorDraft.defaultStrengthMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setIndicatorDraft((prev) => ({
+                                  ...prev,
+                                  defaultStrengthMode: opt.id,
+                                }))
+                              }
+                              className={`px-4 py-3 rounded-[8px] border text-left cursor-pointer transition-all ${
+                                active
+                                  ? 'bg-[#211836] border-[#8F4DFF] text-white'
+                                  : 'bg-[#181C29] hover:bg-[#1E2436] border-[#2C3348] text-[#B8C0D6]'
+                              }`}
+                            >
+                              <div className="text-[13px] font-extrabold">{opt.label}</div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5">{opt.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Behavior Toggles */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          key: 'soundAlertDefault',
+                          title: 'Sound Alert Default',
+                          desc: 'Play signal sound alert by default.',
+                        },
+                        {
+                          key: 'showDirectionTextDefault',
+                          title: 'Show Direction Text',
+                          desc: 'Display BUY / SELL labels on chart arrows.',
+                        },
+                        {
+                          key: 'allowUserControls',
+                          title: 'Allow User Controls',
+                          desc: 'Let users customize timing & spacing settings.',
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const checked = indicatorDraft[item.key];
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() =>
+                            setIndicatorDraft((prev) => ({
+                              ...prev,
+                              [item.key]: !prev[item.key],
+                            }))
+                          }
+                          aria-pressed={checked}
+                          className="px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2334] border border-[#2C3348] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-bold text-white truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] text-[#8E96B0] mt-0.5 leading-snug">
+                              {item.desc}
+                            </div>
+                          </div>
+                          <span
+                            className={`relative w-[44px] h-[24px] rounded-full border shrink-0 transition-colors ${
+                              checked
+                                ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                                : 'bg-[#2B3145] border-[#3F4863]'
+                            }`}
+                          >
+                            <span
+                              className={`absolute top-[2px] w-[18px] h-[18px] rounded-full bg-white shadow transition-all ${
+                                checked ? 'left-[22px]' : 'left-[2px]'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Action Footer */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-[11.5px] text-[#9BA3BC]">
+                      Saving updates the live VIP Indicators configuration immediately.
+                    </div>
+                    <div className="flex items-center gap-2.5 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIndicatorDraft({ ...DEFAULT_ADMIN_INDICATOR_SETTINGS });
+                          setIndicatorStatusMsg(null);
+                        }}
+                        className="h-[40px] px-4 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-[12px] font-bold text-[#D2D8E8] cursor-pointer transition-colors"
+                      >
+                        Reset Default
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveIndicatorSettings}
+                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>Save &amp; Apply Live</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* ====================================================================
           FULLSCREEN TAB 4: ADMIN PERMISSION (SUB-ADMIN GMAIL MANAGER)
           ==================================================================== */}
       <AnimatePresence>
@@ -5849,246 +6718,6 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                           </button>
                         </div>
                       ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ====================================================================
-          FULLSCREEN TAB 6: GENERATE DEMO INDICATOR LICENSE
-          ==================================================================== */}
-      <AnimatePresence>
-        {licensePageOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="keep-light-text fixed inset-0 z-[114] bg-[#151824] flex flex-col overflow-hidden"
-          >
-            <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
-              <div className="max-w-[1100px] mx-auto flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-[38px] h-[38px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                    <KeyRound className="w-4 h-4 text-[#4DB8FF]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
-                      {isBn
-                        ? 'ডেমো ইন্ডিকেটর লাইসেন্স জেনারেটর'
-                        : 'Demo Indicator License Generator'}
-                    </h2>
-                    <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
-                      {isBn
-                        ? 'লিমিটেড টাইম লাইসেন্স তৈরি করুন এবং সেভ করা লিস্ট পরিচালনা করুন।'
-                        : 'Generate timed practice licenses and manage saved keys.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLicensePageOpen(false)}
-                  aria-label="Close License Generator"
-                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </header>
-
-            <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-5 sm:py-6">
-              <div className="max-w-[1100px] mx-auto flex flex-col gap-5 pb-8">
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-6 flex flex-col gap-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2C3348]">
-                    <p className="text-[12px] text-[#8E96B0]">
-                      {isBn
-                        ? 'প্র্যাকটিসের জন্য লিমিটেড টাইম লাইসেন্স তৈরি করুন। সময় শেষ হলে অটোমেটিক্যালি এক্সপায়ার ও অফ হয়ে যাবে।'
-                        : 'Generate timed practice licenses for VIP Indicators. They auto-expire and turn off when time ends.'}
-                    </p>
-                    <span className="px-2.5 py-1 rounded-[5px] bg-[#181C29] border border-[#2E354B] text-[11px] font-bold text-[#9BA3BC] tabular-nums shrink-0">
-                      {demoLicenses.length} {isBn ? 'টি লাইসেন্স' : 'licenses'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {DEMO_LICENSE_DURATION_OPTIONS.map((opt) => {
-                      const active = genDuration === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => setGenDuration(opt.key)}
-                          className={`h-[34px] px-3 rounded-[5px] text-[11.5px] font-extrabold border cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[#0095FF] border-[#3DB1FF] text-white'
-                              : 'bg-[#181C29] border-[#2C3348] text-[#B6BED4] hover:border-[#424B68] hover:text-white'
-                          }`}
-                        >
-                          {isBn ? opt.labelBn : opt.labelEn}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <input
-                      type="text"
-                      value={genNote}
-                      onChange={(e) => setGenNote(e.target.value)}
-                      placeholder={
-                        isBn
-                          ? 'ঐচ্ছিক নোট (যেমন: মেম্বারের নাম বা আইডি)'
-                          : 'Optional note (e.g. member name or ID)'
-                      }
-                      className="flex-1 h-[40px] px-3.5 rounded-[6px] bg-[#141824] border border-[#323A52] focus:border-[#0095FF] text-[12.5px] text-white placeholder-[#565E78] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const created = createDemoIndicatorLicense(genDuration, genNote);
-                        setDemoLicenses(loadDemoIndicatorLicenses());
-                        setLastGeneratedKey(created.key);
-                        setGenNote('');
-                      }}
-                      className="h-[40px] px-5 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[12.5px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>{isBn ? 'লাইসেন্স জেনারেট করুন' : 'Generate License'}</span>
-                    </button>
-                  </div>
-
-                  {lastGeneratedKey && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-[6px] bg-[#0FAF59]/12 border border-[#0FAF59]/40">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[11px] font-bold text-[#2CE07F]">
-                          {isBn ? 'নতুন তৈরি:' : 'Generated:'}
-                        </span>
-                        <span className="font-mono-num text-[13.5px] font-extrabold text-white tracking-[0.04em] break-all">
-                          {lastGeneratedKey}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            void navigator.clipboard.writeText(lastGeneratedKey);
-                          } catch {
-                            // Ignore clipboard error
-                          }
-                          setCopiedDemoKey(lastGeneratedKey);
-                          window.setTimeout(() => setCopiedDemoKey(null), 1800);
-                        }}
-                        className="h-[30px] px-3 rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedDemoKey === lastGeneratedKey ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{isBn ? 'কপি হয়েছে' : 'Copied'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{isBn ? 'কপি' : 'Copy'}</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
-
-                  {demoLicenses.length === 0 ? (
-                    <div className="px-4 py-5 rounded-[6px] bg-[#141824] border border-[#2B3246] text-center text-[12.5px] text-[#7D859F]">
-                      {isBn
-                        ? 'এখনো কোনো লাইসেন্স তৈরি করা হয়নি।'
-                        : 'No licenses generated yet.'}
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {demoLicenses.map((lic) => {
-                        const isExpired = lic.expiresAtMs !== null && utcNowMs >= lic.expiresAtMs;
-                        const isActive = lic.expiresAtMs !== null && !isExpired;
-                        const remaining = isActive ? lic.expiresAtMs! - utcNowMs : 0;
-                        return (
-                          <div
-                            key={lic.key}
-                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-[6px] bg-[#181C29] border border-[#2C3348]"
-                          >
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <span className="font-mono-num text-[12.5px] font-extrabold text-white tracking-[0.04em] break-all">
-                                {lic.key}
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded bg-[#262C3E] text-[10px] font-bold text-[#9BA3BC]">
-                                {lic.durationLabel}
-                              </span>
-                              {lic.note && (
-                                <span className="text-[11px] text-[#8E96B0] truncate max-w-[180px]">
-                                  {lic.note}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`px-2 py-[2px] rounded text-[10px] font-extrabold tabular-nums ${
-                                  isExpired
-                                    ? 'bg-[#EC5543]/15 text-[#FF8C82]'
-                                    : isActive
-                                    ? 'bg-[#0FAF59]/15 text-[#2CE07F]'
-                                    : 'bg-[#0095FF]/15 text-[#4DB8FF]'
-                                }`}
-                              >
-                                {isExpired
-                                  ? isBn
-                                    ? 'এক্সপায়ার্ড'
-                                    : 'Expired'
-                                  : isActive
-                                  ? `${formatRemainingDuration(remaining)}`
-                                  : isBn
-                                  ? 'রেডি'
-                                  : 'Ready'}
-                              </span>
-
-                              <button
-                                type="button"
-                                title="Copy"
-                                onClick={() => {
-                                  try {
-                                    void navigator.clipboard.writeText(lic.key);
-                                  } catch {
-                                    // Ignore clipboard error
-                                  }
-                                  setCopiedDemoKey(lic.key);
-                                  window.setTimeout(() => setCopiedDemoKey(null), 1500);
-                                }}
-                                className="p-1.5 rounded bg-[#262C3E] hover:bg-[#333B52] text-[#B6BED4] hover:text-white cursor-pointer"
-                              >
-                                {copiedDemoKey === lic.key ? (
-                                  <Check className="w-3.5 h-3.5 text-[#2CE07F]" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                title="Revoke"
-                                onClick={() => {
-                                  const nextList = deleteDemoIndicatorLicense(lic.key);
-                                  setDemoLicenses(nextList);
-                                  if (lastGeneratedKey === lic.key) setLastGeneratedKey(null);
-                                  onRevokeDemoLicense?.(lic.key);
-                                }}
-                                className="p-1.5 rounded bg-[#262C3E] hover:bg-[#EC5543] text-[#B6BED4] hover:text-white cursor-pointer transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
                     </div>
                   )}
                 </div>

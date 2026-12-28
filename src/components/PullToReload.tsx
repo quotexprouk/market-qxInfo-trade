@@ -185,6 +185,7 @@ export const PullToReload: React.FC = () => {
       if (!areAncestorsAtTop(e.target)) return;
 
       const t = e.touches[0];
+      if (t.clientY > window.innerHeight * 0.2) return;
       stateRef.current.active = true;
       stateRef.current.engaged = false;
       stateRef.current.identifier = t.identifier;
