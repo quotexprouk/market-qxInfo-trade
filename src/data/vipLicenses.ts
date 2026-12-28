@@ -226,3 +226,65 @@ export function formatRemainingDuration(ms: number): string {
   const s = safeSec % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+
+export const DEMO_SIGNAL_LICENSE_KEY = 'FREE-DEMO-15M';
+export const DEMO_SIGNAL_DURATION_MS = 15 * 60 * 1000;
+const DEMO_SIGNAL_USAGE_KEY_PREFIX = 'qx_demo_signal_used_v1_';
+
+export interface DemoSignalUsageRecord {
+  used: true;
+  activatedAtMs: number;
+  expiresAtMs: number;
+}
+
+function normalizeDemoAccountKeys(keys: Array<string | null | undefined>): string[] {
+  const out = new Set<string>();
+  for (const k of keys) {
+    const clean = String(k || '').trim().toLowerCase();
+    if (clean) out.add(clean);
+  }
+  return Array.from(out);
+}
+
+export function getAccountDemoSignalUsage(
+  keys: Array<string | null | undefined>
+): DemoSignalUsageRecord | null {
+  const normalized = normalizeDemoAccountKeys(keys);
+  for (const key of normalized) {
+    try {
+      const raw = localStorage.getItem(`${DEMO_SIGNAL_USAGE_KEY_PREFIX}${key}`);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<DemoSignalUsageRecord>;
+      if (
+        parsed &&
+        parsed.used === true &&
+        typeof parsed.activatedAtMs === 'number' &&
+        typeof parsed.expiresAtMs === 'number'
+      ) {
+        return {
+          used: true,
+          activatedAtMs: parsed.activatedAtMs,
+          expiresAtMs: parsed.expiresAtMs,
+        };
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return null;
+}
+
+export function markAccountDemoSignalUsed(
+  keys: Array<string | null | undefined>,
+  record: DemoSignalUsageRecord
+): void {
+  const normalized = normalizeDemoAccountKeys(keys);
+  const serialized = JSON.stringify(record);
+  for (const key of normalized) {
+    try {
+      localStorage.setItem(`${DEMO_SIGNAL_USAGE_KEY_PREFIX}${key}`, serialized);
+    } catch {
+      // Ignore storage error
+    }
+  }
+}

@@ -22,6 +22,7 @@ import {
   SupportChatRecord,
   SupportMessageRecord,
 } from '../firebase';
+import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface EpaySupportOverlayProps {
   open: boolean;
@@ -81,6 +82,13 @@ function formatAmountClean(amount: number): string {
     : amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function getInitials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, onClose }) => {
   const [chats, setChats] = useState<SupportChatRecord[]>([]);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -96,10 +104,14 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const chatSleep = useChatSleepMode(open);
 
-  // Live subscription to all E-Pay support threads
+  // Live subscription to all E-Pay support threads (sleeps when hidden/closed/idle)
   useEffect(() => {
-    if (!open) return;
+    if (!open || !chatSleep.isLiveConnected) {
+      setLoadingChats(false);
+      return;
+    }
     setLoadingChats(true);
     setErrorMsg(null);
     const unsub = subscribeAllSupportChats(
@@ -114,17 +126,22 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
     );
     void cleanupExpiredSupportRecordsIfDue('chats');
     return () => unsub();
-  }, [open]);
+  }, [open, chatSleep.isLiveConnected]);
 
   const selectedChat = useMemo(
     () => chats.find((c) => c.chatId === selectedChatId) ?? null,
     [chats, selectedChatId]
   );
 
-  // Live subscription to selected thread messages
+  // Live subscription to selected thread messages (sleeps when hidden/closed/idle)
   useEffect(() => {
     if (!open || !selectedChatId) {
       setMessages([]);
+      setLoadingMessages(false);
+      return;
+    }
+    if (!chatSleep.isLiveConnected) {
+      setLoadingMessages(false);
       return;
     }
     setLoadingMessages(true);
@@ -139,7 +156,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
       }
     );
     return () => unsub();
-  }, [open, selectedChatId]);
+  }, [open, selectedChatId, chatSleep.isLiveConnected]);
 
   // Clear unreadByAdmin when admin is viewing the thread
   useEffect(() => {
@@ -196,6 +213,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
     if (!selectedChat) return;
     const text = (customText ?? replyDraft).trim();
     if (!text || sending) return;
+    chatSleep.wake();
     setSending(true);
     setErrorMsg(null);
     try {
@@ -259,11 +277,28 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                 <h1 className="text-[15px] sm:text-[16.5px] font-extrabold text-white leading-tight truncate">
                   bKash / Nagad Live Support
                 </h1>
-                <div className="text-[11px] text-[#8E96B0] flex items-center gap-1.5 mt-0.5 tabular-nums">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F]" />
-                  <span>{counts.open} Open</span>
+                <div className="text-[11px] text-[#8E96B0] flex flex-wrap items-center gap-1.5 mt-0.5 tabular-nums">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7F88A4]'
+                    }`}
+                  />
+                  <span className={chatSleep.isLiveConnected ? 'text-[#2CE07F] font-semibold' : ''}>
+                    {chatSleep.isLiveConnected ? 'Live' : 'Sleep Mode'}
+                  </span>
+                  <span>&bull; {counts.open} Open</span>
                   {counts.unread > 0 && (
                     <span className="text-[#FFC470] font-bold">&bull; {counts.unread} Unread</span>
+                  )}
+                  <span>&bull; Last 3 days</span>
+                  {chatSleep.isSleeping && (
+                    <button
+                      type="button"
+                      onClick={() => chatSleep.wake()}
+                      className="ml-0.5 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer hover:bg-[#0088FF]/30"
+                    >
+                      Wake
+                    </button>
                   )}
                 </div>
               </div>
@@ -504,7 +539,10 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                   </div>
 
                   {/* Message Stream */}
-                  <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3 dark-scroll">
+                  <div
+                    onClick={() => chatSleep.keepAlive()}
+                    className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3 dark-scroll"
+                  >
                     {loadingMessages ? (
                       <div className="my-auto flex flex-col items-center gap-2 text-[#8E96B0] text-[12px]">
                         <Loader2 className="w-5 h-5 animate-spin text-[#FFC470]" />
@@ -520,12 +558,19 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                         return (
                           <div
                             key={msg.messageId}
-                            className={`flex flex-col ${isAdminMsg ? 'items-end' : 'items-start'}`}
+                            className={`w-full flex items-end gap-2 ${
+                              isAdminMsg ? 'justify-end' : 'justify-start'
+                            }`}
                           >
+                            {!isAdminMsg && (
+                              <div className="w-7 h-7 rounded-full bg-[#2B3349] border border-[#3B4561] text-[#FFC470] text-[10px] font-extrabold flex items-center justify-center shrink-0 mb-0.5">
+                                {getInitials(msg.senderName || selectedChat.userName)}
+                              </div>
+                            )}
                             <div
-                              className={`max-w-[82%] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-[1.45] whitespace-pre-wrap break-words ${
+                              className={`max-w-[78%] sm:max-w-[70%] rounded-[15px] px-3.5 py-2.5 text-[13px] leading-[1.45] whitespace-pre-wrap break-words ${
                                 isAdminMsg
-                                  ? 'bg-[#2B6CB0] text-white rounded-br-[4px]'
+                                  ? 'bg-[#0088FF] text-white rounded-br-[4px]'
                                   : 'bg-[#22283A] border border-[#323A52] text-[#EDF1F7] rounded-bl-[4px]'
                               }`}
                             >
@@ -535,7 +580,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                                     isAdminMsg ? 'text-[#DCEBFF]' : 'text-[#FFC470]'
                                   }
                                 >
-                                  {isAdminMsg ? 'Support Team (You)' : msg.senderName}
+                                  {isAdminMsg ? 'You (Support)' : msg.senderName}
                                 </span>
                                 {msg.orderId && !isAdminMsg && (
                                   <span className="text-[10px] text-[#8E96B0] tabular-nums">
@@ -585,7 +630,11 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                       ref={composerRef}
                       rows={2}
                       value={replyDraft}
-                      onChange={(e) => setReplyDraft(e.target.value)}
+                      onFocus={() => chatSleep.wake()}
+                      onChange={(e) => {
+                        setReplyDraft(e.target.value);
+                        chatSleep.keepAlive();
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();

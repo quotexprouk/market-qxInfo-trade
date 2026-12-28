@@ -33,6 +33,8 @@ import {
   ADMIN_FEEDBACK_RULES_PENDING_CODE,
   AdminFeedbackChatRecord,
   AdminFeedbackMessageRecord,
+  cleanupExpiredSupportRecordsIfDue,
+  getMyAdminFeedbackProfileOnce,
   isFirestorePermissionDenied,
   markAdminFeedbackReadByAdmin,
   markAdminFeedbackReadByOwner,
@@ -43,6 +45,7 @@ import {
   subscribeAllAdminFeedbackChats,
   subscribeMyAdminFeedbackChat,
 } from '../firebase';
+import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 const TYPING_FRESH_MS = 5000;
 const TYPING_PING_INTERVAL_MS = 2500;
@@ -275,15 +278,15 @@ interface SavedChatOwnerProfile {
   agreedAtMs: number;
 }
 
+const DEVICE_PROFILE_STORAGE_KEY = 'qx_chat_owner_profile_device_v1';
+
 function getProfileStorageKey(uid: string): string {
   return `qx_chat_owner_profile_v1_${uid || 'anon'}`;
 }
 
-function loadSavedChatProfile(uid: string): SavedChatOwnerProfile | null {
-  if (!uid) return null;
+function parseSavedProfileRaw(raw: string | null): SavedChatOwnerProfile | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(getProfileStorageKey(uid));
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedChatOwnerProfile>;
     if (!parsed.firstName || !parsed.lastName || !parsed.fullPhone || !parsed.agreedAtMs) {
       return null;
@@ -301,10 +304,58 @@ function loadSavedChatProfile(uid: string): SavedChatOwnerProfile | null {
   }
 }
 
-function saveChatProfileLocal(uid: string, profile: SavedChatOwnerProfile): void {
-  if (!uid) return;
+function loadSavedChatProfile(uid: string): SavedChatOwnerProfile | null {
   try {
-    localStorage.setItem(getProfileStorageKey(uid), JSON.stringify(profile));
+    if (uid) {
+      const accountProfile = parseSavedProfileRaw(localStorage.getItem(getProfileStorageKey(uid)));
+      if (accountProfile) return accountProfile;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function loadDeviceChatProfile(): SavedChatOwnerProfile | null {
+  try {
+    return parseSavedProfileRaw(localStorage.getItem(DEVICE_PROFILE_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function profileFromFeedbackChat(chat: AdminFeedbackChatRecord | null): SavedChatOwnerProfile | null {
+  if (!chat) return null;
+  const fullName = String(chat.senderName || '').trim();
+  const fullPhone = String(chat.senderPhone || '').trim();
+  if (!fullName || !fullPhone) return null;
+  const parts = fullName.split(/\s+/).filter(Boolean);
+  const firstName = parts[0] || fullName;
+  const lastName = parts.slice(1).join(' ') || firstName;
+  const matchedCode =
+    COUNTRY_CODES.map((c) => c.code)
+      .sort((a, b) => b.length - a.length)
+      .find((code) => fullPhone.startsWith(code)) || '+880';
+  const mobile = fullPhone.startsWith(matchedCode)
+    ? fullPhone.slice(matchedCode.length)
+    : fullPhone.replace(/^\+/, '');
+  return {
+    firstName,
+    lastName,
+    dialCode: matchedCode,
+    mobile,
+    fullPhone,
+    agreedAtMs: chat.lastMessageAtMs || Date.now(),
+  };
+}
+
+function saveChatProfileLocal(uid: string, profile: SavedChatOwnerProfile): void {
+  try {
+    const serialized = JSON.stringify(profile);
+    if (uid) {
+      localStorage.setItem(getProfileStorageKey(uid), serialized);
+    }
+    localStorage.setItem(DEVICE_PROFILE_STORAGE_KEY, serialized);
   } catch {
     // Ignore storage quota issues
   }
@@ -539,6 +590,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
   const [rulesPending, setRulesPending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const chatSleep = useChatSleepMode(open);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -548,6 +600,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
   const initialMsgLoadedRef = useRef<boolean>(false);
 
   // Re-sync onboarding gate when opening or switching account/mode
+  // Saves once per account AND once per device (survives logout/login and new devices via Firestore)
   useEffect(() => {
     if (!open) {
       setProfileSheetOpen(false);
@@ -565,29 +618,68 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
       setStep('chat');
       return;
     }
-    const existing = loadSavedChatProfile(currentUid);
-    setSavedProfile(existing);
-    if (existing) {
+
+    const accountExisting = loadSavedChatProfile(currentUid);
+    if (accountExisting) {
+      setSavedProfile(accountExisting);
       setStep('chat');
-    } else {
+      return;
+    }
+
+    const deviceExisting = loadDeviceChatProfile();
+    if (deviceExisting) {
+      saveChatProfileLocal(currentUid, deviceExisting);
+      setSavedProfile(deviceExisting);
+      setStep('chat');
+      return;
+    }
+
+    // If neither account nor device cache exists yet, check Firestore once for this account
+    let cancelled = false;
+    setStep('loading');
+    void (async () => {
+      const remoteChat = currentUid ? await getMyAdminFeedbackProfileOnce(currentUid) : null;
+      if (cancelled) return;
+      const remoteProfile = profileFromFeedbackChat(remoteChat);
+      if (remoteProfile) {
+        saveChatProfileLocal(currentUid, remoteProfile);
+        setSavedProfile(remoteProfile);
+        setStep('chat');
+        return;
+      }
       const parts = (currentName || '').trim().split(/\s+/);
       setFirstName((prev) => prev || parts[0] || '');
       setLastName((prev) => prev || parts.slice(1).join(' ') || '');
       setFormError(null);
       setStep('onboarding');
-    }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, isOwnerInbox, currentUid, currentName]);
 
-  // Refresh typing expiry smoothly without hitting Firestore
+  // If the live Firestore thread arrives with saved senderName + senderPhone, cache permanently and skip onboarding
   useEffect(() => {
-    if (!open) return;
+    if (!open || isOwnerInbox || !currentUid || savedProfile) return;
+    const remoteProfile = profileFromFeedbackChat(myChat);
+    if (remoteProfile) {
+      saveChatProfileLocal(currentUid, remoteProfile);
+      setSavedProfile(remoteProfile);
+      setStep('chat');
+    }
+  }, [open, isOwnerInbox, currentUid, savedProfile, myChat]);
+
+  // Refresh typing expiry smoothly without hitting Firestore (pauses in Sleep Mode)
+  useEffect(() => {
+    if (!chatSleep.isLiveConnected) return;
     const t = window.setInterval(() => setNowTick(Date.now()), 1200);
     return () => window.clearInterval(t);
-  }, [open]);
+  }, [chatSleep.isLiveConnected]);
 
-  // Subscribe thread list (Owner Inbox) or own thread (Chat Owner)
+  // Subscribe thread list (Owner Inbox) or own thread (Chat Owner) — sleeps when closed/hidden/idle
   useEffect(() => {
-    if (!open || !currentUid) return;
+    if (!open || !currentUid || !chatSleep.isLiveConnected) return;
     setRulesPending(false);
     setErrorMsg(null);
 
@@ -599,6 +691,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
         },
         () => setRulesPending(true)
       );
+      void cleanupExpiredSupportRecordsIfDue('feedback');
       return () => unsub();
     }
 
@@ -611,7 +704,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
       () => setRulesPending(true)
     );
     return () => unsub();
-  }, [open, isOwnerInbox, currentUid]);
+  }, [open, isOwnerInbox, currentUid, chatSleep.isLiveConnected]);
 
   // Active thread ID
   const activeChatId = isOwnerInbox ? selectedChatId : currentUid;
@@ -631,14 +724,17 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
     }
   }, [open, isOwnerInbox, selectedChatId, allChats]);
 
-  // Subscribe messages for active chat
+  // Subscribe messages for active chat (sleeps when closed/hidden/idle)
   useEffect(() => {
-    initialMsgLoadedRef.current = false;
-    seenMsgIdsRef.current = new Set();
     if (!open || !activeChatId) {
+      initialMsgLoadedRef.current = false;
+      seenMsgIdsRef.current = new Set();
       setMessages([]);
       return;
     }
+    if (!chatSleep.isLiveConnected) return;
+    initialMsgLoadedRef.current = false;
+    seenMsgIdsRef.current = new Set();
     const unsub = subscribeAdminFeedbackMessages(
       activeChatId,
       (list) => {
@@ -655,7 +751,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
       () => setRulesPending(true)
     );
     return () => unsub();
-  }, [open, activeChatId, currentUid, isMuted]);
+  }, [open, activeChatId, currentUid, isMuted, chatSleep.isLiveConnected]);
 
   // Auto-mark thread as read when chat is open
   useEffect(() => {
@@ -715,6 +811,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
   const notifyTyping = (nextText: string) => {
     if (!activeChatId) return;
     const hasText = nextText.trim().length > 0;
+    if (hasText && !chatSleep.isLiveConnected) return;
     const now = Date.now();
 
     if (stopTypingTimerRef.current) {
@@ -921,6 +1018,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
       setErrorMsg('File is too large after compression. Please try a smaller photo or shorter voice.');
       return;
     }
+    chatSleep.wake();
     setSending(true);
     setMediaBusy(true);
     setErrorMsg(null);
@@ -1131,6 +1229,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
   const handleSend = async (textOverride?: string) => {
     const clean = (textOverride ?? draft).trim();
     if (!clean || !activeChatId || sending) return;
+    chatSleep.wake();
     setSending(true);
     setErrorMsg(null);
     setEmojiMenuOpen(false);
@@ -1438,13 +1537,40 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                             </span>
                             <BadgeCheck className="w-4 h-4 text-[#38A1FF] shrink-0" />
                           </div>
-                          <div className="text-[11px] truncate">
+                          <div className="text-[11px] flex items-center gap-1.5 truncate">
                             {isOtherSideTyping ? (
                               <span className="text-[#77CBFF] font-semibold">typing...</span>
                             ) : (
-                              <span className="text-[#9AA5BD]">
-                                last seen recently &bull; tap for profile
-                              </span>
+                              <>
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
+                                  }`}
+                                />
+                                <span
+                                  className={
+                                    chatSleep.isLiveConnected
+                                      ? 'text-[#6FF5AA] font-semibold'
+                                      : 'text-[#9AA5BD]'
+                                  }
+                                >
+                                  {chatSleep.isLiveConnected
+                                    ? 'Live • Last 3 days'
+                                    : 'Sleep Mode'}
+                                </span>
+                                {chatSleep.isSleeping && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      chatSleep.wake();
+                                    }}
+                                    className="px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Wake
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </div>
@@ -1465,9 +1591,32 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#8E96B0] truncate">
-                            Live messages from Settings &rarr; ! - Chat Owner
-                          </p>
+                          <div className="text-[11px] text-[#8E96B0] flex items-center gap-1.5 truncate">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
+                              }`}
+                            />
+                            <span
+                              className={
+                                chatSleep.isLiveConnected
+                                  ? 'text-[#6FF5AA] font-semibold'
+                                  : ''
+                              }
+                            >
+                              {chatSleep.isLiveConnected ? 'Live' : 'Sleep Mode'}
+                            </span>
+                            <span>&bull; Last 3 days</span>
+                            {chatSleep.isSleeping && (
+                              <button
+                                type="button"
+                                onClick={() => chatSleep.wake()}
+                                className="px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer"
+                              >
+                                Wake
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1767,7 +1916,10 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                         className="flex-1 min-h-0 relative overflow-hidden"
                         style={DOODLE_BG_STYLE}
                       >
-                        <div className="relative z-10 h-full overflow-y-auto dark-scroll px-3.5 sm:px-5 py-4 flex flex-col gap-3">
+                        <div
+                          onClick={() => chatSleep.keepAlive()}
+                          className="relative z-10 h-full overflow-y-auto dark-scroll px-3.5 sm:px-5 py-4 flex flex-col gap-3"
+                        >
                           {displayedMessages.length === 0 ? (
                             <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8">
                               <div className="px-5 py-5 rounded-[18px] bg-[#14171D]/88 backdrop-blur-sm border border-[#2C313C] max-w-[360px] flex flex-col items-center">
@@ -1809,7 +1961,9 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                             </div>
                           ) : (
                             displayedMessages.map((msg) => {
-                              const mine = msg.senderUid === currentUid;
+                              const mine = isOwnerInbox
+                                ? msg.senderRole === 'owner'
+                                : msg.senderRole === 'admin';
                               const isImg = msg.mediaType === 'image' && Boolean(msg.mediaData);
                               const isVoice = msg.mediaType === 'voice' && Boolean(msg.mediaData);
                               return (
@@ -1936,6 +2090,7 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                                 key={em}
                                 type="button"
                                 onClick={() => {
+                                  chatSleep.wake();
                                   setDraft((prev) => `${prev}${em}`);
                                   notifyTyping(`${draft}${em}`);
                                 }}
@@ -2001,7 +2156,9 @@ export const AdminFeedbackChatOverlay: React.FC<AdminFeedbackChatOverlayProps> =
                               <input
                                 type="text"
                                 value={draft}
+                                onFocus={() => chatSleep.wake()}
                                 onChange={(e) => {
+                                  chatSleep.keepAlive();
                                   setDraft(e.target.value);
                                   notifyTyping(e.target.value);
                                 }}

@@ -5906,12 +5906,12 @@ export function subscribeMySupportChat(
   );
 }
 
-const SUPPORT_RETENTION_DAYS = 7;
+const SUPPORT_RETENTION_DAYS = 3;
 const SUPPORT_RETENTION_MS = SUPPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-const SUPPORT_CLEANUP_LAST_RUN_KEY = 'qx_support_7d_cleanup_last_ms_v1';
-const SUPPORT_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SUPPORT_CLEANUP_LAST_RUN_KEY = 'qx_support_3d_cleanup_last_ms_v2';
+const SUPPORT_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-function getSupportCutoffMs(): number {
+export function getSupportCutoffMs(): number {
   return Date.now() - SUPPORT_RETENTION_MS;
 }
 
@@ -6449,12 +6449,45 @@ export function subscribeSupportTicketMessages(
 }
 
 /**
- * Guarded once-per-24h cleanup for Super Admins to delete expired (>7 days)
- * parent support ticket and support chat documents in small batches.
- * Fails silently when non-super-admin, offline, or quota-limited.
+ * One-time lightweight count fetch for VIP Access Support accordion (zero persistent listener).
+ */
+export async function getSupportTicketsSummaryOnce(): Promise<{
+  total: number;
+  open: number;
+  unread: number;
+}> {
+  if (!auth.currentUser?.emailVerified) {
+    return { total: 0, open: 0, unread: 0 };
+  }
+  try {
+    const cutoffMs = getSupportCutoffMs();
+    const q = query(
+      collection(db, SUPPORT_TICKETS_COLLECTION),
+      where('lastMessageAtMs', '>=', cutoffMs),
+      orderBy('lastMessageAtMs', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    let open = 0;
+    let unread = 0;
+    snap.forEach((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      if (String(d.status || 'open') === 'open') open += 1;
+      if ((Number(d.unreadByAdmin) || 0) > 0) unread += 1;
+    });
+    return { total: snap.size, open, unread };
+  } catch {
+    return { total: 0, open: 0, unread: 0 };
+  }
+}
+
+/**
+ * Guarded on-demand cleanup for Super Admins to delete expired (>3 days)
+ * chat/ticket parent documents and old subcollection messages in small batches.
+ * Never runs in the background; only invoked when an admin opens a chat panel.
  */
 export async function cleanupExpiredSupportRecordsIfDue(
-  target: 'tickets' | 'chats' | 'both' = 'both'
+  target: 'tickets' | 'chats' | 'feedback' | 'both' | 'all' = 'all'
 ): Promise<number> {
   const user = auth.currentUser;
   if (!user || !isVerifiedSuperAdmin(user)) return 0;
@@ -6474,28 +6507,105 @@ export async function cleanupExpiredSupportRecordsIfDue(
   const cutoffMs = now - SUPPORT_RETENTION_MS;
   let deleted = 0;
 
-  const deleteExpiredIn = async (colName: string) => {
-    const q = query(
+  const deleteExpiredIn = async (
+    colName: string,
+    subColName: string,
+    preserveParentProfile = false
+  ) => {
+    // 1. Delete expired parent threads (or preserve parent profile doc for adminFeedbackChats)
+    const expiredParentsQ = query(
       collection(db, colName),
       where('lastMessageAtMs', '<', cutoffMs),
-      limit(20)
+      limit(15)
     );
-    const snap = await getDocs(q);
-    if (snap.empty) return;
-    const batch = writeBatch(db);
-    snap.docs.forEach((docSnap) => {
-      batch.delete(docSnap.ref);
-    });
-    await batch.commit();
-    deleted += snap.size;
+    const expiredParentsSnap = await getDocs(expiredParentsQ);
+    if (!expiredParentsSnap.empty) {
+      const batch = writeBatch(db);
+      let wroteAny = false;
+      for (const docSnap of expiredParentsSnap.docs) {
+        try {
+          const oldMsgsSnap = await getDocs(
+            query(collection(db, colName, docSnap.id, subColName), limit(30))
+          );
+          oldMsgsSnap.forEach((mDoc) => {
+            batch.delete(mDoc.ref);
+            deleted += 1;
+            wroteAny = true;
+          });
+        } catch {
+          // Rules may disallow subcollection delete before publish
+        }
+        if (preserveParentProfile) {
+          const data = docSnap.data() as Record<string, unknown>;
+          const hasPreview =
+            Boolean(String(data.lastMessageText || '').trim()) ||
+            Boolean(String(data.lastMessageSenderRole || '').trim()) ||
+            Number(data.unreadByOwner || 0) > 0 ||
+            Number(data.unreadByAdmin || 0) > 0;
+          if (hasPreview) {
+            batch.update(docSnap.ref, {
+              lastMessageText: '',
+              lastMessageSenderRole: '',
+              unreadByOwner: 0,
+              unreadByAdmin: 0,
+              updatedAt: serverTimestamp(),
+            });
+            wroteAny = true;
+          }
+        } else {
+          batch.delete(docSnap.ref);
+          deleted += 1;
+          wroteAny = true;
+        }
+      }
+      if (wroteAny) {
+        await batch.commit();
+      }
+    }
+
+    // 2. Delete expired (>3 days) messages inside still-active recent threads
+    const recentParentsQ = query(
+      collection(db, colName),
+      where('lastMessageAtMs', '>=', cutoffMs),
+      limit(10)
+    );
+    const recentParentsSnap = await getDocs(recentParentsQ);
+    if (!recentParentsSnap.empty) {
+      const msgBatch = writeBatch(db);
+      let queued = 0;
+      for (const docSnap of recentParentsSnap.docs) {
+        try {
+          const oldMsgsSnap = await getDocs(
+            query(
+              collection(db, colName, docSnap.id, subColName),
+              where('createdAtMs', '<', cutoffMs),
+              limit(25)
+            )
+          );
+          oldMsgsSnap.forEach((mDoc) => {
+            msgBatch.delete(mDoc.ref);
+            queued += 1;
+          });
+        } catch {
+          // Ignore if rules deny or offline
+        }
+      }
+      if (queued > 0) {
+        await msgBatch.commit();
+        deleted += queued;
+      }
+    }
   };
 
   try {
-    if (target === 'tickets' || target === 'both') {
-      await deleteExpiredIn(SUPPORT_TICKETS_COLLECTION);
+    if (target === 'tickets' || target === 'both' || target === 'all') {
+      await deleteExpiredIn(SUPPORT_TICKETS_COLLECTION, SUPPORT_TICKET_MESSAGES_SUBCOLLECTION);
     }
-    if (target === 'chats' || target === 'both') {
-      await deleteExpiredIn(SUPPORT_CHATS_COLLECTION);
+    if (target === 'chats' || target === 'both' || target === 'all') {
+      await deleteExpiredIn(SUPPORT_CHATS_COLLECTION, SUPPORT_MESSAGES_SUBCOLLECTION);
+    }
+    if (target === 'feedback' || target === 'all') {
+      await deleteExpiredIn(ADMIN_FEEDBACK_CHATS_COLLECTION, ADMIN_FEEDBACK_MESSAGES_SUB, true);
     }
   } catch {
     // Fail silently if offline, rules deny, or daily quota exhausted
@@ -6875,6 +6985,20 @@ export function isFirestorePermissionDenied(error: unknown): boolean {
 
 export const ADMIN_FEEDBACK_RULES_PENDING_CODE = 'ADMIN_FEEDBACK_RULES_PENDING';
 
+export async function getMyAdminFeedbackProfileOnce(
+  ownerUid: string
+): Promise<AdminFeedbackChatRecord | null> {
+  const safeId = sanitizeAuthUid(ownerUid);
+  if (!safeId) return null;
+  try {
+    const snap = await getDoc(doc(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeId));
+    if (!snap.exists()) return null;
+    return mapAdminFeedbackChatDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeMyAdminFeedbackChat(
   ownerUid: string,
   onData: (chat: AdminFeedbackChatRecord | null) => void,
@@ -6916,9 +7040,11 @@ export function subscribeAllAdminFeedbackChats(
   onData: (chats: AdminFeedbackChatRecord[]) => void,
   onRulesPending?: () => void
 ): () => void {
+  const cutoffMs = getSupportCutoffMs();
   const q = query(
     collection(db, ADMIN_FEEDBACK_CHATS_COLLECTION),
-    limit(100)
+    where('lastMessageAtMs', '>=', cutoffMs),
+    limit(50)
   );
   return onSnapshot(
     q,
@@ -6956,9 +7082,11 @@ export function subscribeAdminFeedbackMessages(
     onData([]);
     return () => {};
   }
+  const cutoffMs = getSupportCutoffMs();
   const q = query(
     collection(db, ADMIN_FEEDBACK_CHATS_COLLECTION, safeChatId, ADMIN_FEEDBACK_MESSAGES_SUB),
-    limit(200)
+    where('createdAtMs', '>=', cutoffMs),
+    limit(100)
   );
   return onSnapshot(
     q,

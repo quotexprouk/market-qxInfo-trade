@@ -23,6 +23,7 @@ import {
   SupportTicketSubjectType,
 } from '../firebase';
 import type { FinancialTransactionRecord } from '../utils/financialHistory';
+import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 export interface DemoSupportAttachment {
   name: string;
@@ -416,10 +417,23 @@ export const SupportPage: React.FC<SupportPageProps> = ({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [topMenuOpen, faqCatDropdownOpen, txDropdownOpen]);
 
-  // Subscribe to current user's live Firestore support tickets
+  const selectedTicket = useMemo(
+    () => tickets.find((t) => t.ticketId === selectedTicketId) ?? null,
+    [tickets, selectedTicketId]
+  );
+
+  // On-demand sleep/wake: live sync only while user is viewing "My requests" tab & active
+  const isRequestsViewActive = activeTab === 'my-requests' && isVerifiedAuth && Boolean(effectiveUid);
+  const chatSleep = useChatSleepMode(isRequestsViewActive);
+
+  // Subscribe to current user's live Firestore support tickets (only while awake)
   useEffect(() => {
     if (!effectiveUid || !isVerifiedAuth) {
       setTickets([]);
+      return;
+    }
+    if (!chatSleep.isLiveConnected) {
+      setLoadingTickets(false);
       return;
     }
     setLoadingTickets(true);
@@ -432,12 +446,16 @@ export const SupportPage: React.FC<SupportPageProps> = ({
       () => setLoadingTickets(false)
     );
     return () => unsub();
-  }, [effectiveUid, isVerifiedAuth]);
+  }, [effectiveUid, isVerifiedAuth, chatSleep.isLiveConnected]);
 
-  // Subscribe to selected ticket messages & mark read
+  // Subscribe to selected ticket messages (only while awake)
   useEffect(() => {
     if (!selectedTicketId || !isVerifiedAuth) {
       setTicketMessages([]);
+      return;
+    }
+    if (!chatSleep.isLiveConnected) {
+      setLoadingMsgs(false);
       return;
     }
     setLoadingMsgs(true);
@@ -449,20 +467,20 @@ export const SupportPage: React.FC<SupportPageProps> = ({
       },
       () => setLoadingMsgs(false)
     );
-    void markSupportTicketReadByUser(selectedTicketId);
     return () => unsub();
-  }, [selectedTicketId, isVerifiedAuth]);
+  }, [selectedTicketId, isVerifiedAuth, chatSleep.isLiveConnected]);
+
+  // Mark read ONLY when unreadByUser > 0 to avoid redundant Firestore writes
+  useEffect(() => {
+    if (!chatSleep.isLiveConnected || !selectedTicket || selectedTicket.unreadByUser <= 0) return;
+    void markSupportTicketReadByUser(selectedTicket.ticketId);
+  }, [chatSleep.isLiveConnected, selectedTicket]);
 
   useEffect(() => {
     if (selectedTicketId && ticketMessages.length > 0) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
     }
   }, [selectedTicketId, ticketMessages.length]);
-
-  const selectedTicket = useMemo(
-    () => tickets.find((t) => t.ticketId === selectedTicketId) ?? null,
-    [tickets, selectedTicketId]
-  );
 
   const totalUnread = useMemo(
     () => tickets.reduce((acc, tk) => acc + (tk.unreadByUser > 0 ? 1 : 0), 0),
@@ -603,6 +621,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   const handleSendFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || !replyDraft.trim()) return;
+    chatSleep.wake();
     setSendingReply(true);
     setErrorMsg(null);
     try {
@@ -810,8 +829,36 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 </div>
               )}
 
-              {/* Messages */}
-              <div className="flex-1 overflow-y-auto dark-scroll py-4 flex flex-col gap-3 min-h-[220px]">
+              {/* Live / Sleep status & 3-day history note */}
+              <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#8E96B0]">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
+                    }`}
+                  />
+                  <span>
+                    {chatSleep.isLiveConnected
+                      ? 'Live sync active • Last 3 days kept'
+                      : 'Sleep mode (paused to save data)'}
+                  </span>
+                </div>
+                {chatSleep.isSleeping && (
+                  <button
+                    type="button"
+                    onClick={() => chatSleep.wake()}
+                    className="px-2.5 py-0.5 rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] font-bold cursor-pointer"
+                  >
+                    Reconnect
+                  </button>
+                )}
+              </div>
+
+              {/* Messages — Two-sided social media layout (Admin LEFT, User RIGHT) */}
+              <div
+                onClick={() => chatSleep.keepAlive()}
+                className="flex-1 overflow-y-auto dark-scroll py-4 flex flex-col gap-3 min-h-[220px]"
+              >
                 {loadingMsgs ? (
                   <div className="flex items-center justify-center py-10 text-[#8E96B0] gap-2 text-[13px]">
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -819,7 +866,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   </div>
                 ) : ticketMessages.length === 0 ? (
                   <div className="text-center text-[13px] text-[#7D859F] py-8">
-                    No messages yet.
+                    No messages in the last 3 days.
                   </div>
                 ) : (
                   ticketMessages.map((msg) => {
@@ -827,42 +874,59 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                     return (
                       <div
                         key={msg.messageId}
-                        className={`flex flex-col max-w-[88%] ${
-                          isAdmin ? 'self-start' : 'self-end'
+                        className={`w-full flex items-end gap-2 ${
+                          isAdmin ? 'justify-start' : 'justify-end'
                         }`}
                       >
+                        {isAdmin && (
+                          <div className="w-7 h-7 rounded-full bg-[#2A354E] border border-[#455E8E] flex items-center justify-center text-[10px] font-extrabold text-[#9ED0FF] shrink-0">
+                            CS
+                          </div>
+                        )}
                         <div
-                          className={`rounded-[10px] px-3.5 py-2.5 text-[13.5px] leading-relaxed ${
-                            isAdmin
-                              ? 'bg-[#25304A] border border-[#344A72] text-[#EDF2FF]'
-                              : 'bg-[#0085FC]/22 border border-[#0085FC]/45 text-white'
+                          className={`max-w-[80%] sm:max-w-[72%] flex flex-col ${
+                            isAdmin ? 'items-start' : 'items-end'
                           }`}
                         >
-                          <div className="text-[10.5px] font-bold mb-1 flex items-center gap-2 text-[#9EB2D6]">
-                            <span>{isAdmin ? 'Support Team' : 'You'}</span>
-                            <span className="font-normal opacity-75">
+                          <div
+                            className={`rounded-[15px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm ${
+                              isAdmin
+                                ? 'bg-[#252E42] border border-[#354361] text-[#EDF2FF] rounded-bl-[4px]'
+                                : 'bg-[#0088FF] text-white rounded-br-[4px]'
+                            }`}
+                          >
+                            {isAdmin && (
+                              <div className="text-[10.5px] font-extrabold text-[#FFC470] mb-0.5">
+                                Support Team
+                              </div>
+                            )}
+                            {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
+                            {msg.attachments.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {msg.attachments.map((src, idx) => (
+                                  <button
+                                    key={`${msg.messageId}-att-${idx}`}
+                                    type="button"
+                                    onClick={() => setLightboxSrc(src)}
+                                    className="rounded-[6px] overflow-hidden border border-white/15 hover:border-[#0095FF] cursor-pointer"
+                                  >
+                                    <img
+                                      src={src}
+                                      alt={msg.attachmentNames[idx] || 'Attachment'}
+                                      className="w-[96px] h-[72px] object-cover block"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div
+                              className={`mt-1 text-[10px] tabular-nums text-right ${
+                                isAdmin ? 'text-[#9EB2D6]' : 'text-white/80'
+                              }`}
+                            >
                               {formatShortDateTime(msg.createdAtMs)}
-                            </span>
-                          </div>
-                          {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
-                          {msg.attachments.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              {msg.attachments.map((src, idx) => (
-                                <button
-                                  key={`${msg.messageId}-att-${idx}`}
-                                  type="button"
-                                  onClick={() => setLightboxSrc(src)}
-                                  className="rounded-[6px] overflow-hidden border border-white/15 hover:border-[#0095FF] cursor-pointer"
-                                >
-                                  <img
-                                    src={src}
-                                    alt={msg.attachmentNames[idx] || 'Attachment'}
-                                    className="w-[96px] h-[72px] object-cover block"
-                                  />
-                                </button>
-                              ))}
                             </div>
-                          )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -929,7 +993,11 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   <input
                     type="text"
                     value={replyDraft}
-                    onChange={(e) => setReplyDraft(e.target.value)}
+                    onFocus={() => chatSleep.wake()}
+                    onChange={(e) => {
+                      chatSleep.keepAlive();
+                      setReplyDraft(e.target.value);
+                    }}
                     placeholder="Write a reply to support..."
                     className="flex-1 h-[44px] px-3.5 rounded-[6px] bg-[#252A3A] border border-[#3B4258] text-[14px] text-white placeholder-[#6E7690] focus:outline-none focus:border-[#0095FF]"
                   />

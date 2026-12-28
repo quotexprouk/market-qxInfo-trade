@@ -20,6 +20,7 @@ import {
   SupportChatRecord,
   SupportMessageRecord,
 } from '../firebase';
+import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface EpaySupportChatModalProps {
   open: boolean;
@@ -81,9 +82,14 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
 
   const isVerifiedSignedIn = Boolean(authUser && authUser.emailVerified);
   const ownerUid = authUser?.uid || '';
+  const chatSleep = useChatSleepMode(Boolean(open && isVerifiedSignedIn && ownerUid));
 
   useEffect(() => {
     if (!open || !isVerifiedSignedIn || !ownerUid) {
+      setLoading(false);
+      return;
+    }
+    if (!chatSleep.isLiveConnected) {
       setLoading(false);
       return;
     }
@@ -120,7 +126,7 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
       unsubChat();
       unsubMsgs();
     };
-  }, [open, isVerifiedSignedIn, ownerUid]);
+  }, [open, isVerifiedSignedIn, ownerUid, chatSleep.isLiveConnected]);
 
   useEffect(() => {
     if (!open) return;
@@ -163,6 +169,7 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
   const handleSend = async (overrideText?: string) => {
     const textToSend = (overrideText ?? draft).trim();
     if (!textToSend || sending || !isVerifiedSignedIn) return;
+    chatSleep.wake();
     setSending(true);
     setErrorMsg(null);
     try {
@@ -272,9 +279,24 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
                   >
                     E-Pay Deposit Support
                   </div>
-                  <div className="text-[11.5px] font-medium flex items-center gap-1.5 mt-0.5 text-[#18B85B]">
-                    <span>Live Chat</span>
+                  <div
+                    className={`text-[11.5px] font-medium flex items-center gap-1.5 mt-0.5 ${
+                      chatSleep.isLiveConnected ? 'text-[#18B85B]' : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    <span>
+                      {chatSleep.isLiveConnected ? 'Live Chat • Last 3 days' : 'Sleep Mode'}
+                    </span>
                     <span style={{ color: colors.muted }}>&bull; {methodName}</span>
+                    {chatSleep.isSleeping && (
+                      <button
+                        type="button"
+                        onClick={() => chatSleep.wake()}
+                        className="ml-1 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer"
+                      >
+                        Wake
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -423,15 +445,22 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
                       return (
                         <div
                           key={msg.messageId}
-                          className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                          className={`w-full flex items-end gap-2 ${
+                            isUser ? 'justify-end' : 'justify-start'
+                          }`}
                         >
+                          {!isUser && (
+                            <div className="w-7 h-7 rounded-full bg-[#2A354E] border border-[#455E8E] flex items-center justify-center text-[10px] font-extrabold text-[#9ED0FF] shrink-0">
+                              CS
+                            </div>
+                          )}
                           <div
-                            className="max-w-[84%] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-[1.45] whitespace-pre-wrap break-words shadow-sm"
+                            className="max-w-[78%] rounded-[15px] px-3.5 py-2.5 text-[13px] leading-[1.45] whitespace-pre-wrap break-words shadow-sm"
                             style={{
                               backgroundColor: isUser ? colors.userBubble : colors.adminBubble,
                               color: isUser ? '#FFFFFF' : colors.adminText,
-                              borderBottomRightRadius: isUser ? '4px' : '12px',
-                              borderBottomLeftRadius: isUser ? '12px' : '4px',
+                              borderBottomRightRadius: isUser ? '4px' : '15px',
+                              borderBottomLeftRadius: isUser ? '15px' : '4px',
                             }}
                           >
                             {!isUser && (
@@ -495,7 +524,11 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
                   ref={inputRef}
                   rows={1}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onFocus={() => chatSleep.wake()}
+                  onChange={(e) => {
+                    chatSleep.keepAlive();
+                    setDraft(e.target.value);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();

@@ -25,6 +25,7 @@ import {
   SupportTicketStatus,
   SupportTicketSubjectType,
 } from '../firebase';
+import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface MemberSupportOverlayProps {
   open: boolean;
@@ -109,8 +110,14 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const chatSleep = useChatSleepMode(open);
+
   useEffect(() => {
     if (!open) return;
+    if (!chatSleep.isLiveConnected) {
+      setLoadingTickets(false);
+      return;
+    }
     setLoadingTickets(true);
     setErrorMsg(null);
     const unsub = subscribeAllSupportTickets(
@@ -125,7 +132,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
     );
     void cleanupExpiredSupportRecordsIfDue('tickets');
     return () => unsub();
-  }, [open]);
+  }, [open, chatSleep.isLiveConnected]);
 
   const selectedTicket = useMemo(
     () => tickets.find((t) => t.ticketId === selectedTicketId) ?? null,
@@ -137,6 +144,10 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
       setMessages([]);
       return;
     }
+    if (!chatSleep.isLiveConnected) {
+      setLoadingMessages(false);
+      return;
+    }
     setLoadingMessages(true);
     const unsub = subscribeSupportTicketMessages(
       selectedTicketId,
@@ -146,9 +157,14 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
       },
       () => setLoadingMessages(false)
     );
-    void markSupportTicketReadByAdmin(selectedTicketId);
     return () => unsub();
-  }, [open, selectedTicketId]);
+  }, [open, selectedTicketId, chatSleep.isLiveConnected]);
+
+  // Clear unreadByAdmin ONLY when unreadByAdmin > 0 (avoids unnecessary Firestore writes)
+  useEffect(() => {
+    if (!open || !chatSleep.isLiveConnected || !selectedTicket || selectedTicket.unreadByAdmin <= 0) return;
+    void markSupportTicketReadByAdmin(selectedTicket.ticketId);
+  }, [open, chatSleep.isLiveConnected, selectedTicket]);
 
   useEffect(() => {
     if (selectedTicketId && messages.length > 0) {
@@ -197,6 +213,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || (!replyDraft.trim() && replyAttachments.length === 0)) return;
+    chatSleep.wake();
     setSending(true);
     setErrorMsg(null);
     try {
@@ -251,8 +268,26 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-[#8E96B0] truncate">
-                  Verification • Deposit / Withdrawal • Feedback &amp; Help
+                <div className="text-[11px] text-[#8E96B0] truncate flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
+                    }`}
+                  />
+                  <span>
+                    {chatSleep.isLiveConnected
+                      ? 'Live sync • Auto-sleep when idle • Last 3 days'
+                      : 'Sleep mode (paused to save reads)'}
+                  </span>
+                  {chatSleep.isSleeping && (
+                    <button
+                      type="button"
+                      onClick={() => chatSleep.wake()}
+                      className="ml-1 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] font-bold cursor-pointer"
+                    >
+                      Wake
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -482,8 +517,11 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     </div>
                   </div>
 
-                  {/* Messages */}
-                  <div className="flex-1 overflow-y-auto dark-scroll p-4 flex flex-col gap-3">
+                  {/* Messages — Two-sided social media layout (User LEFT, Admin RIGHT) */}
+                  <div
+                    onClick={() => chatSleep.keepAlive()}
+                    className="flex-1 overflow-y-auto dark-scroll p-4 flex flex-col gap-3"
+                  >
                     {loadingMessages ? (
                       <div className="flex items-center justify-center py-10 text-[#8E96B0] gap-2 text-[13px]">
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -492,47 +530,65 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     ) : (
                       messages.map((msg) => {
                         const isAdmin = msg.senderRole === 'admin';
+                        const initials = (msg.senderName || 'U').trim().slice(0, 2).toUpperCase();
                         return (
                           <div
                             key={msg.messageId}
-                            className={`max-w-[82%] flex flex-col ${
-                              isAdmin ? 'self-end' : 'self-start'
+                            className={`w-full flex items-end gap-2 ${
+                              isAdmin ? 'justify-end' : 'justify-start'
                             }`}
                           >
+                            {!isAdmin && (
+                              <div className="w-7 h-7 rounded-full bg-[#2B344B] border border-[#3F4B6A] flex items-center justify-center text-[10px] font-extrabold text-[#FFC470] shrink-0">
+                                {initials}
+                              </div>
+                            )}
                             <div
-                              className={`rounded-[10px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                                isAdmin
-                                  ? 'bg-[#0085FC]/24 border border-[#0085FC]/45 text-white'
-                                  : 'bg-[#22283A] border border-[#323A52] text-[#E6EBF7]'
+                              className={`max-w-[78%] sm:max-w-[70%] flex flex-col ${
+                                isAdmin ? 'items-end' : 'items-start'
                               }`}
                             >
-                              <div className="text-[10.5px] font-bold text-[#9DB1D4] mb-1 flex items-center gap-2">
-                                <span>{isAdmin ? 'Support Team (You)' : msg.senderName}</span>
-                                <span className="font-normal opacity-75">
+                              <div
+                                className={`rounded-[15px] px-3.5 py-2.5 text-[13px] leading-relaxed shadow-sm ${
+                                  isAdmin
+                                    ? 'bg-[#0088FF] text-white rounded-br-[4px]'
+                                    : 'bg-[#22283A] border border-[#323A52] text-[#E6EBF7] rounded-bl-[4px]'
+                                }`}
+                              >
+                                {!isAdmin && (
+                                  <div className="text-[10.5px] font-extrabold text-[#FFC470] mb-0.5">
+                                    {msg.senderName}
+                                  </div>
+                                )}
+                                {msg.text && (
+                                  <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                                )}
+                                {msg.attachments.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {msg.attachments.map((src, idx) => (
+                                      <button
+                                        key={`${msg.messageId}-att-${idx}`}
+                                        type="button"
+                                        onClick={() => setLightboxSrc(src)}
+                                        className="rounded-[6px] overflow-hidden border border-white/15 hover:border-[#0095FF] cursor-pointer"
+                                      >
+                                        <img
+                                          src={src}
+                                          alt={msg.attachmentNames[idx] || 'Attachment'}
+                                          className="w-[110px] h-[82px] object-cover block"
+                                        />
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                <div
+                                  className={`mt-1 text-[10px] tabular-nums text-right ${
+                                    isAdmin ? 'text-white/80' : 'text-[#8E96B0]'
+                                  }`}
+                                >
                                   {formatTimeShort(msg.createdAtMs)}
-                                </span>
-                              </div>
-                              {msg.text && (
-                                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                              )}
-                              {isAdmin && msg.attachments.length > 0 && (
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {msg.attachments.map((src, idx) => (
-                                    <button
-                                      key={`${msg.messageId}-att-${idx}`}
-                                      type="button"
-                                      onClick={() => setLightboxSrc(src)}
-                                      className="rounded-[6px] overflow-hidden border border-white/15 hover:border-[#0095FF] cursor-pointer"
-                                    >
-                                      <img
-                                        src={src}
-                                        alt={msg.attachmentNames[idx] || 'Attachment'}
-                                        className="w-[110px] h-[82px] object-cover block"
-                                      />
-                                    </button>
-                                  ))}
                                 </div>
-                              )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -606,7 +662,11 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                       <input
                         type="text"
                         value={replyDraft}
-                        onChange={(e) => setReplyDraft(e.target.value)}
+                        onFocus={() => chatSleep.wake()}
+                        onChange={(e) => {
+                          chatSleep.keepAlive();
+                          setReplyDraft(e.target.value);
+                        }}
                         placeholder="Type reply or feedback guidance..."
                         className="flex-1 h-[42px] px-3.5 rounded-[6px] bg-[#22283A] border border-[#343C54] text-[13.5px] text-white placeholder-[#68708B] focus:outline-none focus:border-[#0095FF]"
                       />

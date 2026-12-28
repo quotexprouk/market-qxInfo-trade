@@ -58,7 +58,11 @@ import {
 } from './components/VipMembersWorkspace';
 import {
   clearVipIndicatorsSession,
+  DEMO_SIGNAL_DURATION_MS,
+  DEMO_SIGNAL_LICENSE_KEY,
+  getAccountDemoSignalUsage,
   loadVipIndicatorsSession,
+  markAccountDemoSignalUsed,
   saveVipIndicatorsSession,
   VIP_INDICATORS_SESSION_KEY,
   VipIndicatorsSession,
@@ -225,8 +229,6 @@ import {
   adminDeleteOwnExpiredWithdrawalRequest,
   adminReviewOwnDepositRequest,
   adminReviewOwnWithdrawalRequest,
-  subscribeAllAdminFeedbackChats,
-  subscribeMyAdminFeedbackChat,
   superAdminDeleteDepositRequest,
   superAdminDeleteWithdrawalRequest,
   superAdminEditDepositRequest,
@@ -3066,40 +3068,17 @@ function AppWorkspace() {
     }
   }, [isSuperAdmin, isCloudAdmin, authUid, authEmailVerified, selfServiceModal, myCloudDeposits, myCloudWithdrawals]);
 
-  // Real-time unread badges & toast notifications for Chat Owner <-> Admin Feedback
+  // Keep Admin Feedback / Chat Owner strictly in sleep mode (0 idle Firestore reads) when closed.
+  // Live onSnapshot listeners only wake up while AdminFeedbackChatOverlay is actively open.
   useEffect(() => {
-    if ((!isSuperAdmin && !isCloudAdmin) || !authUid || !authEmailVerified) {
+    if (feedbackChatMode === 'chatOwner') {
       setUnreadChatOwnerCount(0);
       prevChatOwnerUnreadRef.current = 0;
-      return;
-    }
-    const unsub = subscribeMyAdminFeedbackChat(authUid, (chat) => {
-      const nextUnread = chat?.unreadByAdmin ?? 0;
-      if (nextUnread > prevChatOwnerUnreadRef.current && feedbackChatMode !== 'chatOwner') {
-        showAdminVipNotice('New reply from Owner in ! - Chat Owner.');
-      }
-      prevChatOwnerUnreadRef.current = nextUnread;
-      setUnreadChatOwnerCount(nextUnread);
-    });
-    return () => unsub();
-  }, [isSuperAdmin, isCloudAdmin, authUid, authEmailVerified, feedbackChatMode, showAdminVipNotice]);
-
-  useEffect(() => {
-    if (!isSuperAdmin || !authUid || !authEmailVerified) {
+    } else if (feedbackChatMode === 'ownerInbox') {
       setAdminFeedbackUnreadCount(0);
       prevOwnerInboxUnreadRef.current = 0;
-      return;
     }
-    const unsub = subscribeAllAdminFeedbackChats((chats) => {
-      const total = chats.reduce((sum, c) => sum + c.unreadByOwner, 0);
-      if (total > prevOwnerInboxUnreadRef.current && feedbackChatMode !== 'ownerInbox') {
-        showAdminVipNotice('New message in VIP Access → Admin Feedback.');
-      }
-      prevOwnerInboxUnreadRef.current = total;
-      setAdminFeedbackUnreadCount(total);
-    });
-    return () => unsub();
-  }, [isSuperAdmin, authUid, authEmailVerified, feedbackChatMode, showAdminVipNotice]);
+  }, [feedbackChatMode]);
 
   // Keep latest values in a ref so one-shot wallet initialization doesn't re-run on balance ticks
   const initialWalletSyncPayloadRef = useRef({
@@ -4942,6 +4921,94 @@ function AppWorkspace() {
   candleSignalsMapRef.current = candleSignalsMap;
   const lastVipSoundIdRef = useRef<string | null>(null);
   const lastSignalSlotRef = useRef<string>('');
+
+  const [demoSignalTick, setDemoSignalTick] = useState(0);
+  const demoSignalAccountKeys = useMemo(
+    () => [authUid, activeAccountEmail, activeAccountId],
+    [authUid, activeAccountEmail, activeAccountId]
+  );
+  const demoSignalUsage = useMemo(
+    () => getAccountDemoSignalUsage(demoSignalAccountKeys),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [demoSignalAccountKeys, demoSignalTick, vipIndicatorsSession]
+  );
+  const demoSignalRemainingMs =
+    demoSignalUsage && utcNowMs < demoSignalUsage.expiresAtMs
+      ? demoSignalUsage.expiresAtMs - utcNowMs
+      : 0;
+  const demoSignalStatus: 'available' | 'active' | 'used' = !demoSignalUsage
+    ? 'available'
+    : demoSignalRemainingMs > 0
+    ? 'active'
+    : 'used';
+
+  const handleTryDemoSignal = useCallback((): { ok: boolean; message?: string } => {
+    const now = getOfficialUtcNow();
+    const existing = getAccountDemoSignalUsage(demoSignalAccountKeys);
+
+    const activateWithExpiry = (expiresAtMs: number) => {
+      const demoSession: VipIndicatorsSession = {
+        verified: true,
+        mode: 'demo',
+        licenseKey: DEMO_SIGNAL_LICENSE_KEY,
+        verifiedAt: now,
+        expiresAtMs,
+        durationLabel: '15 Min Demo',
+      };
+      saveVipIndicatorsSession(demoSession);
+      setVipIndicatorsSession(demoSession);
+
+      const nextCfg: VipIndicatorConfig = {
+        ...vipIndicatorConfigRef.current,
+        enabled: true,
+      };
+      if (nextCfg.soundAlert) {
+        getOrUnlockVipAudioContext();
+      }
+      setVipIndicatorConfig(nextCfg);
+      try {
+        localStorage.setItem('qx_vip_indicator_config_v1', JSON.stringify(nextCfg));
+      } catch {
+        // Ignore storage error
+      }
+
+      const curPair = activePairRef.current;
+      const freshSigs = getDeterministicVipSignals(curPair, timeframe, now, nextCfg);
+      lastSignalSlotRef.current = '';
+      candleSignalsMapRef.current = {
+        ...candleSignalsMapRef.current,
+        [curPair.id]: freshSigs,
+      };
+      setCandleSignalsMap((prev) => ({
+        ...prev,
+        [curPair.id]: freshSigs,
+      }));
+
+      setMoreInitialSubMode('menu');
+      setActiveSidebarSection('trade');
+    };
+
+    if (existing) {
+      if (now < existing.expiresAtMs) {
+        activateWithExpiry(existing.expiresAtMs);
+        setDemoSignalTick((t) => t + 1);
+        return { ok: true };
+      }
+      showAdminVipNotice('You have already used.');
+      return { ok: false, message: 'You have already used.' };
+    }
+
+    const expiresAtMs = now + DEMO_SIGNAL_DURATION_MS;
+    markAccountDemoSignalUsed(demoSignalAccountKeys, {
+      used: true,
+      activatedAtMs: now,
+      expiresAtMs,
+    });
+    activateWithExpiry(expiresAtMs);
+    setDemoSignalTick((t) => t + 1);
+    showAdminVipNotice('Demo Signal activated for 15 minutes!');
+    return { ok: true };
+  }, [demoSignalAccountKeys, timeframe, showAdminVipNotice]);
 
   // Lazily ensure any selected pair has full 3-day (4,320 candles) globally-synced history cached
   const ensurePairCandles = (pair: AssetPair, tf: TimeframeKey = timeframe) => {
@@ -8805,6 +8872,9 @@ function AppWorkspace() {
               setMoreInitialSubMode('menu');
               handleSidebarSelect('vipIndicators');
             }}
+            demoSignalStatus={demoSignalStatus}
+            demoSignalRemainingMs={demoSignalRemainingMs}
+            onTryDemoSignal={handleTryDemoSignal}
             initialSubMode={moreInitialSubMode}
             onMobileNavSelect={handleMobileNavSelect}
             onExecuteSignal={handleExecuteSignal}
@@ -10465,6 +10535,17 @@ function AppWorkspace() {
                 setUnreadNotifications((n) => n + 1);
               }}
             />
+            {vipIndicatorsSession?.licenseKey === DEMO_SIGNAL_LICENSE_KEY &&
+              demoSignalRemainingMs > 0 && (
+                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[28] px-3 py-1 rounded-full bg-[#131926]/90 border border-[#0FAF59]/65 text-[#2CE07F] text-[11px] font-extrabold tracking-[0.03em] flex items-center gap-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)] tabular-nums">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F] animate-pulse" />
+                  <span>
+                    DEMO SIGNAL{' '}
+                    {Math.floor(demoSignalRemainingMs / 60000)}:
+                    {String(Math.floor((demoSignalRemainingMs % 60000) / 1000)).padStart(2, '0')}
+                  </span>
+                </div>
+              )}
             {miniAdvanceChartOpen && isCloudAdmin && (
                 <MiniAdvanceChartOverlay
                   pair={activePair}
@@ -10800,6 +10881,7 @@ function AppWorkspace() {
             setVipLicenseKey(null);
             clearVipIndicatorsSession();
             setVipIndicatorsSession(null);
+            disableVipIndicatorCompletely();
             setVipAccessSession(null);
             setVipGateTarget(null);
             setVipIndicatorsGateOpen(false);

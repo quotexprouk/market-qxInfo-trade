@@ -76,7 +76,7 @@ import {
   GlobalNotificationAction,
   GlobalNotificationRecord,
   IdentityRejectedSide,
-  subscribeAllSupportTickets,
+  getSupportTicketsSummaryOnce,
   subscribePaymentPolicy,
   SuperAdminEditDepositInput,
   SuperAdminEditWithdrawalInput,
@@ -1718,21 +1718,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   }, [onFinancialActiveChange]);
 
   useEffect(() => {
-    if (!isSupportSectionActive) return;
-    const unsub = subscribeAllSupportTickets(
-      (list) => {
-        setMemberSupportStats({
-          total: list.length,
-          open: list.filter((t) => t.status === 'open').length,
-          unread: list.filter((t) => t.unreadByAdmin > 0).length,
-        });
-      },
-      () => {
-        // Keep silent if non-admin or rules are syncing
-      }
-    );
-    return () => unsub();
-  }, [isSupportSectionActive]);
+    if (!isSupportSectionActive || memberSupportOpen) return;
+    let active = true;
+    void getSupportTicketsSummaryOnce().then((summary) => {
+      if (active) setMemberSupportStats(summary);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isSupportSectionActive, memberSupportOpen]);
 
   useEffect(() => {
     if (!isFinancialOrPolicyActive) return;

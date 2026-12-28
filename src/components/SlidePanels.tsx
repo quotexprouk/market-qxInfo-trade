@@ -398,6 +398,9 @@ interface MoreSlidePanelProps {
   canAccessVipTools?: boolean;
   onOpenAdvancedCharts?: () => void;
   onOpenVipIndicators?: () => void;
+  demoSignalStatus?: 'available' | 'active' | 'used';
+  demoSignalRemainingMs?: number;
+  onTryDemoSignal?: () => { ok: boolean; message?: string };
   onMobileNavSelect?: (key: MobileNavKey) => void;
   onExecuteSignal?: (signal: AutoSignalItem) => void;
   initialSubMode?: MoreSubMode;
@@ -444,6 +447,9 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   canAccessVipTools = false,
   onOpenAdvancedCharts,
   onOpenVipIndicators,
+  demoSignalStatus = 'available',
+  demoSignalRemainingMs = 0,
+  onTryDemoSignal,
   onMobileNavSelect,
   initialSubMode = 'menu',
 }) => {
@@ -452,6 +458,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   const [showRatingInfo, setShowRatingInfo] = useState(false);
   const [inspectedTrader, setInspectedTrader] = useState<LeaderboardTrader | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const [demoSignalNotice, setDemoSignalNotice] = useState<string | null>(null);
   const deferredInstallPromptRef = useRef<{
     prompt: () => Promise<void>;
     userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -1374,6 +1381,49 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Live Chat + Soft Glowing Telegram Logo right under the red Make Deposit box */}
+              <div className="mt-1 pt-2 px-1 overflow-visible flex items-center justify-end gap-3">
+                <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
+                  <img
+                    src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-[22px] h-[22px] object-contain shrink-0 mix-blend-screen rounded-[4px]"
+                    draggable={false}
+                  />
+                  <span className="text-[12px] font-semibold tracking-[0.02em] text-white whitespace-nowrap">
+                    Live Chat
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
+                </div>
+
+                <a
+                  href="https://t.me/qxpro_info"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Live Chat on Telegram"
+                  className="relative w-[40px] h-[40px] rounded-full flex items-center justify-center shrink-0 group cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="qx-telegram-glow-120 absolute -inset-1.5 rounded-full bg-[#229ED9]/35 blur-[7px] pointer-events-none"
+                  />
+                  <span className="relative w-[40px] h-[40px] rounded-full bg-[#229ED9] group-hover:bg-[#29B0EE] flex items-center justify-center shadow-[0_0_12px_rgba(34,158,217,0.38)] transition-colors">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                      className="w-[22px] h-[22px] -translate-x-[1px]"
+                    >
+                      <path
+                        d="M21.2 4.6 3.5 11.4c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.5-6.6c.5-.3 1-.1.6.2l-8.5 7.7-.3 4.7c.5 0 .7-.2 1-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.4-1.8-1.3-1.6Z"
+                        fill="#FFFFFF"
+                      />
+                    </svg>
+                  </span>
+                </a>
+              </div>
             </div>
           )}
 
@@ -1507,6 +1557,48 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Live Chat + Telegram Logo right below the deposit notice */}
+              <div className="mt-1 pt-2 px-1 overflow-visible flex items-center justify-end gap-3">
+                <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
+                  <img
+                    src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-[22px] h-[22px] object-contain shrink-0 mix-blend-screen rounded-[4px]"
+                    draggable={false}
+                  />
+                  <span className="text-[12px] font-semibold tracking-[0.02em] text-white whitespace-nowrap">
+                    Live Chat
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
+                </div>
+                <a
+                  href="https://t.me/qxpro_info"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Live Chat on Telegram"
+                  className="relative w-[40px] h-[40px] rounded-full flex items-center justify-center shrink-0 group cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="qx-telegram-glow-120 absolute -inset-1.5 rounded-full bg-[#229ED9]/35 blur-[7px] pointer-events-none"
+                  />
+                  <span className="relative w-[40px] h-[40px] rounded-full bg-[#229ED9] group-hover:bg-[#29B0EE] flex items-center justify-center shadow-[0_0_12px_rgba(34,158,217,0.38)] transition-colors">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                      className="w-[22px] h-[22px] -translate-x-[1px]"
+                    >
+                      <path
+                        d="M21.2 4.6 3.5 11.4c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.5-6.6c.5-.3 1-.1.6.2l-8.5 7.7-.3 4.7c.5 0 .7-.2 1-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.4-1.8-1.3-1.6Z"
+                        fill="#FFFFFF"
+                      />
+                    </svg>
+                  </span>
+                </a>
+              </div>
             </div>
           )}
 
@@ -1620,51 +1712,109 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Live Chat + Telegram Logo right below the deposit notice */}
+              <div className="mt-1 pt-2 px-1 overflow-visible flex items-center justify-end gap-3">
+                <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
+                  <img
+                    src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-[22px] h-[22px] object-contain shrink-0 mix-blend-screen rounded-[4px]"
+                    draggable={false}
+                  />
+                  <span className="text-[12px] font-semibold tracking-[0.02em] text-white whitespace-nowrap">
+                    Live Chat
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
+                </div>
+                <a
+                  href="https://t.me/qxpro_info"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Live Chat on Telegram"
+                  className="relative w-[40px] h-[40px] rounded-full flex items-center justify-center shrink-0 group cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="qx-telegram-glow-120 absolute -inset-1.5 rounded-full bg-[#229ED9]/35 blur-[7px] pointer-events-none"
+                  />
+                  <span className="relative w-[40px] h-[40px] rounded-full bg-[#229ED9] group-hover:bg-[#29B0EE] flex items-center justify-center shadow-[0_0_12px_rgba(34,158,217,0.38)] transition-colors">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                      className="w-[22px] h-[22px] -translate-x-[1px]"
+                    >
+                      <path
+                        d="M21.2 4.6 3.5 11.4c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.5-6.6c.5-.3 1-.1.6.2l-8.5 7.7-.3 4.7c.5 0 .7-.2 1-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.4-1.8-1.3-1.6Z"
+                        fill="#FFFFFF"
+                      />
+                    </svg>
+                  </span>
+                </a>
+              </div>
             </div>
           )}
 
-          {/* Shared Floating Live Chat + Soft Glowing Telegram Logo (visible across all Signals pages) */}
-          <div className="shrink-0 overflow-visible px-6 pt-5 pb-7 flex items-center justify-end gap-3.5">
-            <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
-              <img
-                src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
-                alt=""
-                aria-hidden="true"
-                className="w-[22px] h-[22px] object-contain shrink-0 mix-blend-screen rounded-[4px]"
-                draggable={false}
-              />
-              <span className="text-[12px] font-semibold tracking-[0.02em] text-white whitespace-nowrap">
-                Live Chat
-              </span>
-              <ArrowRight className="w-3.5 h-3.5 text-white shrink-0" />
-            </div>
-
-            <a
-              href="https://t.me/qxpro_info"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Live Chat on Telegram"
-              className="relative w-[40px] h-[40px] rounded-full flex items-center justify-center shrink-0 group cursor-pointer"
-            >
-              <span
-                aria-hidden="true"
-                className="qx-telegram-glow-120 absolute -inset-1.5 rounded-full bg-[#229ED9]/35 blur-[7px] pointer-events-none"
-              />
-              <span className="relative w-[40px] h-[40px] rounded-full bg-[#229ED9] group-hover:bg-[#29B0EE] flex items-center justify-center shadow-[0_0_12px_rgba(34,158,217,0.38)] transition-colors">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                  className="w-[22px] h-[22px] -translate-x-[1px]"
+          {/* Bottom Try Demo Signal Button (visible on Signals main page) */}
+          {subMode === 'signals' && (
+            <div className="shrink-0 px-4 pt-2 pb-5 flex flex-col gap-2">
+              {demoSignalNotice && (
+                <div
+                  role="alert"
+                  className="w-full px-3 py-2 rounded-[8px] bg-[#3A2226] border border-[#EC5543]/55 text-[#FF9B92] text-[12px] font-bold text-center"
                 >
-                  <path
-                    d="M21.2 4.6 3.5 11.4c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.5-6.6c.5-.3 1-.1.6.2l-8.5 7.7-.3 4.7c.5 0 .7-.2 1-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.4-1.8-1.3-1.6Z"
-                    fill="#FFFFFF"
-                  />
-                </svg>
-              </span>
-            </a>
-          </div>
+                  {demoSignalNotice}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (demoSignalStatus === 'used') {
+                    setDemoSignalNotice('You have already used.');
+                    return;
+                  }
+                  setDemoSignalNotice(null);
+                  const res = onTryDemoSignal?.();
+                  if (res && !res.ok) {
+                    setDemoSignalNotice(res.message || 'You have already used.');
+                  }
+                }}
+                className={`w-full h-[46px] px-4 rounded-[10px] border flex items-center justify-center gap-2 text-[13.5px] font-extrabold tracking-[0.02em] transition-all cursor-pointer ${
+                  demoSignalStatus === 'used'
+                    ? 'bg-[#232838] border-[#343C54] text-[#8E96B0] hover:bg-[#282E40]'
+                    : demoSignalStatus === 'active'
+                    ? 'bg-[#0FAF59]/20 border-[#0FAF59]/75 text-[#2CE07F] hover:bg-[#0FAF59]/28'
+                    : 'bg-[#0088FF] hover:bg-[#1996FF] border-[#39A6FF]/70 text-white shadow-[0_8px_22px_rgba(0,136,255,0.28)]'
+                }`}
+              >
+                {demoSignalStatus === 'used' ? (
+                  <>
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>Try Demo Signal</span>
+                  </>
+                ) : demoSignalStatus === 'active' ? (
+                  <>
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Demo Signal Active</span>
+                    <span className="ml-1 text-[11.5px] font-bold tabular-nums opacity-90">
+                      ({Math.floor(Math.max(0, demoSignalRemainingMs) / 60000)}:
+                      {String(Math.floor((Math.max(0, demoSignalRemainingMs) % 60000) / 1000)).padStart(2, '0')})
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Try Demo Signal</span>
+                    <span className="ml-1 text-[11px] font-bold text-white/80">
+                      (15 min)
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </>
       )}
 
