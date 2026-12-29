@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   Check,
@@ -42,6 +43,8 @@ interface PaymentPolicyOverlayProps {
   policy: CloudPaymentPolicy;
   serverStatus: BinanceServerStatus;
   isSuperAdmin: boolean;
+  loading?: boolean;
+  onRefresh?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -113,8 +116,16 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
   policy,
   serverStatus,
   isSuperAdmin,
+  loading = false,
+  onRefresh,
   onClose,
 }) => {
+  useManualPullRefresh(
+    open && Boolean(onRefresh),
+    'payment-policy',
+    'Refreshing payment policy...',
+    onRefresh
+  );
   const [activeTab, setActiveTab] = useState<PaymentPolicyTab>(initialTab);
   const [draft, setDraft] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
   const [newQrLabel, setNewQrLabel] = useState('');
@@ -134,6 +145,11 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
       });
       setFeedback(null);
       setQrFormError(null);
+    } else if (open && policy.updatedAtMs > 0) {
+      setDraft({
+        ...policy,
+        qrRules: policy.qrRules.map((r) => ({ ...r })),
+      });
     }
     wasOpenRef.current = open;
   }, [open, initialTab, policy]);
@@ -372,6 +388,18 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefresh()}
+                    disabled={loading || saving}
+                    aria-label="Refresh payment policy"
+                    className="h-[38px] px-3 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] disabled:opacity-60 border border-[#363F5B] text-[#DCE1EE] text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{loading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
                 {isSuperAdmin && (
                   <>
                     <button

@@ -640,6 +640,30 @@ export function subscribeVipAdminsList(
   );
 }
 
+export async function fetchVipAdminsListOnce(): Promise<VipAdminRecord[]> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !isVerifiedSuperAdmin(user)) {
+    return [];
+  }
+  const q = query(collection(db, VIP_ADMINS_COLLECTION), limit(100));
+  const snapshot = await getDocs(q);
+  const list: VipAdminRecord[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const addedAtRaw = d.addedAt as { toMillis?: () => number } | undefined;
+    const addedAtMs =
+      addedAtRaw && typeof addedAtRaw.toMillis === 'function' ? addedAtRaw.toMillis() : 0;
+    list.push({
+      email: String(d.email ?? docSnap.id).toLowerCase(),
+      label: String(d.label ?? ''),
+      addedByEmail: String(d.addedByEmail ?? CLOUD_ADMIN_EMAIL).toLowerCase(),
+      addedAtMs,
+    });
+  });
+  list.sort((a, b) => (b.addedAtMs ?? 0) - (a.addedAtMs ?? 0));
+  return list;
+}
+
 export async function addVipAdminEmail(rawEmail: string, rawLabel = ''): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
@@ -864,6 +888,91 @@ export function subscribeAdminCloudProfiles(
       }
     }
   );
+}
+
+export async function fetchAdminCloudWalletsOnce(maxItems = 100): Promise<CloudWalletAccount[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.round(maxItems)));
+  const q = query(
+    collection(db, WALLET_ACCOUNTS_COLLECTION),
+    orderBy('updatedAt', 'desc'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const list: CloudWalletAccount[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
+    const updatedAtMs =
+      updatedAtRaw && typeof updatedAtRaw.toMillis === 'function' ? updatedAtRaw.toMillis() : 0;
+    list.push({
+      ownerUid: String(d.ownerUid ?? ''),
+      accountUid: String(d.accountUid ?? docSnap.id),
+      nickname: String(d.nickname ?? `#${docSnap.id}`),
+      country: String(d.country ?? 'Bangladesh'),
+      currency: String(d.currency ?? 'USD'),
+      liveBalance: Math.max(0, Number(d.liveBalance ?? 0)),
+      demoBalance: Math.max(0, Number(d.demoBalance ?? 10000)),
+      isOnline: Boolean(d.isOnline),
+      lastAdminBalanceSetAtMs: Math.max(0, Number(d.lastAdminBalanceSetAtMs ?? 0)),
+      vipIndicatorsGranted: Boolean(d.vipIndicatorsGranted),
+      lastAdminVipUpdatedAtMs: Math.max(0, Number(d.lastAdminVipUpdatedAtMs ?? 0)),
+      vipMemberGranted: Boolean(d.vipMemberGranted),
+      lastAdminVipMemberUpdatedAtMs: Math.max(0, Number(d.lastAdminVipMemberUpdatedAtMs ?? 0)),
+      advancedChartsGranted: Boolean(d.advancedChartsGranted),
+      advancedChartsExpiresAtMs: Math.max(0, Number(d.advancedChartsExpiresAtMs ?? 0)),
+      advancedChartsDurationLabel:
+        typeof d.advancedChartsDurationLabel === 'string' ? d.advancedChartsDurationLabel : '',
+      lastAdminAdvancedChartsUpdatedAtMs: Math.max(
+        0,
+        Number(d.lastAdminAdvancedChartsUpdatedAtMs ?? 0)
+      ),
+      adminReminderJson: typeof d.adminReminderJson === 'string' ? d.adminReminderJson : '',
+      lastAdminMessageAtMs: Math.max(0, Number(d.lastAdminMessageAtMs ?? 0)),
+      adminLockJson: typeof d.adminLockJson === 'string' ? d.adminLockJson : '',
+      lastAdminLockUpdatedAtMs: Math.max(0, Number(d.lastAdminLockUpdatedAtMs ?? 0)),
+      adminIsClosed: Boolean(d.adminIsClosed),
+      adminClosedReason: typeof d.adminClosedReason === 'string' ? d.adminClosedReason : '',
+      lastAdminCloseUpdatedAtMs: Math.max(0, Number(d.lastAdminCloseUpdatedAtMs ?? 0)),
+      updatedAtMs,
+    });
+  });
+  return list;
+}
+
+export async function fetchAdminCloudProfilesOnce(maxItems = 100): Promise<CloudUserProfile[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.round(maxItems)));
+  const q = query(
+    collection(db, USER_PROFILES_COLLECTION),
+    orderBy('updatedAt', 'desc'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const list: CloudUserProfile[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
+    const updatedAtMs =
+      updatedAtRaw && typeof updatedAtRaw.toMillis === 'function' ? updatedAtRaw.toMillis() : 0;
+    list.push({
+      ownerUid: String(d.ownerUid ?? docSnap.id),
+      accountUid: String(d.accountUid ?? ''),
+      email: String(d.email ?? ''),
+      nickname: String(d.nickname ?? ''),
+      country: String(d.country ?? 'Bangladesh'),
+      currency: String(d.currency ?? 'USD'),
+      myAccountOnboardingCompleted: Boolean(d.myAccountOnboardingCompleted),
+      myAccountOnboardingCompletedAtMs: Number(d.myAccountOnboardingCompletedAtMs ?? 0) || 0,
+      hasCompletedTradingTutorial: Boolean(d.hasCompletedTradingTutorial),
+      hasCompletedTradingTutorialAtMs: Number(d.hasCompletedTradingTutorialAtMs ?? 0) || 0,
+      firstName: typeof d.firstName === 'string' ? d.firstName : undefined,
+      lastName: typeof d.lastName === 'string' ? d.lastName : undefined,
+      dob: typeof d.dob === 'string' ? d.dob : undefined,
+      address: typeof d.address === 'string' ? d.address : undefined,
+      personalInfoLocked: Boolean(d.personalInfoLocked),
+      updatedAtMs,
+    });
+  });
+  return list;
 }
 
 export function deriveUniqueAccountUid(ownerUid: string, salt = ''): string {
@@ -1388,6 +1497,32 @@ export function subscribeAdvancedChartsConfig(
       if (onError) onError(error);
     }
   );
+}
+
+export async function fetchAdvancedChartsConfigOnce(): Promise<CloudAdvancedChartsConfig | null> {
+  const ref = doc(db, ADVANCED_CHARTS_CONFIG_COLLECTION, GLOBAL_ADVANCED_CHARTS_CONFIG_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  const rawOffset = Math.round(Number(d.advanceCandles ?? 2));
+  const safeOffset = Number.isFinite(rawOffset) ? Math.max(1, Math.min(5, rawOffset)) : 2;
+  const rawTf = String(d.defaultTimeframe ?? '1m');
+  const rawStyle = String(d.defaultChartStyle ?? 'candles');
+  return {
+    enabled: d.enabled !== false,
+    advanceCandles: safeOffset,
+    defaultTimeframe: VALID_ADV_TIMEFRAMES.has(rawTf) ? rawTf : '1m',
+    defaultChartStyle: VALID_ADV_CHART_STYLES.has(rawStyle) ? rawStyle : 'candles',
+    syncWithMainPair: d.syncWithMainPair !== false,
+    allowUserTimeframeChange: d.allowUserTimeframeChange !== false,
+    allowUserPairChange: d.allowUserPairChange !== false,
+    allowUserStyleChange: d.allowUserStyleChange !== false,
+    showCandleCountdown: d.showCandleCountdown !== false,
+    showSignalPreview: d.showSignalPreview !== false,
+    showLiveComparison: d.showLiveComparison !== false,
+    pageTitle: String(d.pageTitle ?? 'Advanced Charts').trim().slice(0, 64) || 'Advanced Charts',
+    updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0)),
+  };
 }
 
 export async function saveAdvancedChartsConfig(
@@ -2277,6 +2412,94 @@ export interface PaginatedHistoryResult<T> {
 let withdrawalHistoryCompositeMissing = false;
 let depositHistoryCompositeMissing = false;
 
+export async function cancelMyCloudWithdrawalRequest(input: {
+  requestId: string;
+  accountUid?: string;
+}): Promise<{ ok: boolean; refundedAmount: number; message: string }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    return { ok: false, refundedAmount: 0, message: 'Please sign in first.' };
+  }
+  const cleanRequestId = sanitizeDocId(input.requestId, '');
+  if (!cleanRequestId) {
+    return { ok: false, refundedAmount: 0, message: 'Invalid withdrawal ID.' };
+  }
+
+  return enqueueLiveTradeWalletOp(async () => {
+    try {
+      const reqRef = doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanRequestId);
+      const reqSnap = await getDoc(reqRef);
+      if (!reqSnap.exists()) {
+        return { ok: false, refundedAmount: 0, message: 'Withdrawal request not found.' };
+      }
+      const reqData = reqSnap.data() as Record<string, unknown>;
+      if (reqData.ownerUid !== user.uid) {
+        return { ok: false, refundedAmount: 0, message: 'Not authorized to cancel this withdrawal.' };
+      }
+      if (reqData.status !== 'pending') {
+        return { ok: false, refundedAmount: 0, message: 'This withdrawal is no longer pending.' };
+      }
+      if (reqData.refunded === true) {
+        return { ok: false, refundedAmount: 0, message: 'This withdrawal was already refunded.' };
+      }
+      const advStatus = typeof reqData.advanceFeeStatus === 'string' ? reqData.advanceFeeStatus : 'none';
+      if (advStatus !== 'none') {
+        return { ok: false, refundedAmount: 0, message: 'Cannot cancel after fee review has started.' };
+      }
+
+      const targetAccountUid = sanitizeDocId(
+        String(reqData.accountUid || input.accountUid || ''),
+        ''
+      );
+      const amount = Math.max(0, Number(reqData.amount ?? 0));
+      if (!targetAccountUid || !Number.isFinite(amount) || amount <= 0) {
+        return { ok: false, refundedAmount: 0, message: 'Unable to resolve account wallet.' };
+      }
+
+      const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, targetAccountUid);
+      const walletSnap = await getDoc(walletRef);
+      if (!walletSnap.exists()) {
+        return { ok: false, refundedAmount: 0, message: 'Account wallet not found.' };
+      }
+      const walletData = walletSnap.data() as Record<string, unknown>;
+      if (walletData.ownerUid !== user.uid) {
+        return { ok: false, refundedAmount: 0, message: 'Wallet owner mismatch.' };
+      }
+
+      const currentBal = Math.max(0, Number(walletData.liveBalance ?? 0));
+      const nextBal = Math.min(100_000_000, Number((currentBal + amount).toFixed(2)));
+      const nowMs = Date.now();
+
+      const batch = writeBatch(db);
+      batch.update(reqRef, {
+        status: 'failed',
+        refunded: true,
+        adminNote: 'Canceled by user',
+        reviewedAtMs: nowMs,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(walletRef, {
+        liveBalance: nextBal,
+        lastCanceledWithdrawalId: cleanRequestId,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+
+      return { ok: true, refundedAmount: amount, message: 'Withdrawal canceled and refunded.' };
+    } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        return {
+          ok: false,
+          refundedAmount: 0,
+          message: 'Cancellation is temporarily unavailable. Please try again shortly.',
+        };
+      }
+      console.error('cancelMyCloudWithdrawalRequest error:', error);
+      return { ok: false, refundedAmount: 0, message: 'Failed to cancel withdrawal.' };
+    }
+  });
+}
+
 export async function fetchMyCloudWithdrawalHistoryPage(
   ownerUid: string,
   pageSize = 12,
@@ -2442,6 +2665,30 @@ export function subscribeSuperAdminWithdrawalRequests(
       }
     }
   );
+}
+
+export async function fetchSuperAdminPendingWithdrawalsOnce(
+  maxItems = 50
+): Promise<CloudWithdrawalRequest[]> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !isVerifiedSuperAdmin(user)) {
+    return [];
+  }
+  const safeLimit = Math.max(1, Math.min(100, Math.round(maxItems)));
+  const q = query(
+    collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+    where('status', '==', 'pending'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const list: CloudWithdrawalRequest[] = [];
+  snapshot.forEach((docSnap) => {
+    list.push(
+      mapWithdrawalDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+    );
+  });
+  list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return list;
 }
 
 export async function fetchSuperAdminWithdrawalHistory(maxItems = 25): Promise<{
@@ -2772,6 +3019,49 @@ export function subscribeGlobalNotifications(
       }
     }
   );
+}
+
+export async function fetchGlobalNotificationsOnce(
+  maxItems = 30
+): Promise<GlobalNotificationRecord[]> {
+  const safeLimit = Math.max(1, Math.min(50, Math.round(maxItems)));
+  const q = query(
+    collection(db, GLOBAL_NOTIFICATIONS_COLLECTION),
+    where('isPublic', '==', true),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const list: GlobalNotificationRecord[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const rawAction = String(d.action ?? 'none');
+    const action: GlobalNotificationAction =
+      rawAction === 'deposit' ||
+      rawAction === 'trader2026' ||
+      rawAction === 'tournaments'
+        ? rawAction
+        : 'none';
+    const rawBanner = String(d.banner ?? '');
+    const banner = (GLOBAL_NOTIFICATION_BANNERS as readonly string[]).includes(rawBanner)
+      ? rawBanner
+      : '';
+    list.push({
+      id: String(d.id ?? docSnap.id),
+      title: String(d.title ?? '').slice(0, 140),
+      body: String(d.body ?? '').slice(0, 1000),
+      promoCode: String(d.promoCode ?? '').slice(0, 32),
+      subNote: String(d.subNote ?? '').slice(0, 240),
+      banner,
+      action,
+      timestampStr: String(d.timestampStr ?? '').slice(0, 24),
+      isPublic: Boolean(d.isPublic),
+      createdByEmail: String(d.createdByEmail ?? '').slice(0, 160),
+      createdByUid: String(d.createdByUid ?? '').slice(0, 128),
+      createdAtMs: Math.max(0, Number(d.createdAtMs ?? 0)),
+    });
+  });
+  list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return list;
 }
 
 export async function publishGlobalNotification(input: {
@@ -3375,6 +3665,30 @@ export function subscribeSuperAdminDepositRequests(
       }
     }
   );
+}
+
+export async function fetchSuperAdminPendingDepositsOnce(
+  maxItems = 50
+): Promise<CloudDepositRequest[]> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !isVerifiedSuperAdmin(user)) {
+    return [];
+  }
+  const safeLimit = Math.max(1, Math.min(100, Math.round(maxItems)));
+  const q = query(
+    collection(db, DEPOSIT_REQUESTS_COLLECTION),
+    where('status', '==', 'pending'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const list: CloudDepositRequest[] = [];
+  snapshot.forEach((docSnap) => {
+    list.push(
+      mapDepositDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+    );
+  });
+  list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return list;
 }
 
 export async function fetchSuperAdminDepositHistory(maxItems = 25): Promise<{
@@ -4004,6 +4318,7 @@ export interface CloudUserFinancialState {
   deposits: CloudFinancialItem[];
   withdrawals: CloudFinancialItem[];
   deletedIds: string[];
+  lastDepositMethod?: string;
   updatedAtMs: number;
 }
 
@@ -4101,6 +4416,10 @@ export function subscribeMyCloudFinancialState(
         deposits: sanitizeFinancialItems(d.deposits, 'deposit'),
         withdrawals: sanitizeFinancialItems(d.withdrawals, 'withdrawal'),
         deletedIds: sanitizeDeletedIdsList(d.deletedIds),
+        lastDepositMethod:
+          typeof d.lastDepositMethod === 'string'
+            ? d.lastDepositMethod.trim().slice(0, 64)
+            : '',
         updatedAtMs,
       });
     },
@@ -4123,6 +4442,7 @@ export async function saveMyCloudFinancialState(input: {
   deposits: unknown[];
   withdrawals: unknown[];
   deletedIds: string[];
+  lastDepositMethod?: string;
 }): Promise<boolean> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return false;
@@ -4131,23 +4451,43 @@ export async function saveMyCloudFinancialState(input: {
   const cleanDeposits = sanitizeFinancialItems(input.deposits, 'deposit');
   const cleanWithdrawals = sanitizeFinancialItems(input.withdrawals, 'withdrawal');
   const cleanDeletedIds = sanitizeDeletedIdsList(input.deletedIds);
+  const cleanLastMethod =
+    typeof input.lastDepositMethod === 'string'
+      ? input.lastDepositMethod.trim().slice(0, 64)
+      : '';
 
   const path = `${USER_FINANCIAL_STATES_COLLECTION}/${user.uid}`;
+  const basePayload: Record<string, unknown> = {
+    ownerUid: user.uid,
+    accountUid: cleanAccountUid,
+    deposits: cleanDeposits,
+    depositsCount: cleanDeposits.length,
+    withdrawals: cleanWithdrawals,
+    withdrawalsCount: cleanWithdrawals.length,
+    deletedIds: cleanDeletedIds,
+    deletedCount: cleanDeletedIds.length,
+    updatedAt: serverTimestamp(),
+  };
+
   try {
-    await setDoc(doc(db, USER_FINANCIAL_STATES_COLLECTION, user.uid), {
-      ownerUid: user.uid,
-      accountUid: cleanAccountUid,
-      deposits: cleanDeposits,
-      depositsCount: cleanDeposits.length,
-      withdrawals: cleanWithdrawals,
-      withdrawalsCount: cleanWithdrawals.length,
-      deletedIds: cleanDeletedIds,
-      deletedCount: cleanDeletedIds.length,
-      updatedAt: serverTimestamp(),
-    });
+    const payload = cleanLastMethod
+      ? { ...basePayload, lastDepositMethod: cleanLastMethod }
+      : basePayload;
+    await setDoc(doc(db, USER_FINANCIAL_STATES_COLLECTION, user.uid), payload);
     return true;
   } catch (error) {
     if (isPermissionDeniedError(error)) {
+      if (cleanLastMethod) {
+        try {
+          await setDoc(doc(db, USER_FINANCIAL_STATES_COLLECTION, user.uid), basePayload);
+          return true;
+        } catch (retryError) {
+          if (isPermissionDeniedError(retryError)) {
+            return false;
+          }
+          handleFirestoreError(retryError, OperationType.WRITE, path);
+        }
+      }
       return false;
     }
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -4752,6 +5092,55 @@ export function subscribeAdminIdentityVerificationLogs(
       }
     }
   );
+}
+
+export async function fetchAdminIdentityVerificationsOnce(
+  maxItems = 150
+): Promise<CloudIdentityVerification[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.round(maxItems)));
+  const q = query(collection(db, IDENTITY_VERIFICATIONS_COLLECTION), limit(safeLimit));
+  const snapshot = await getDocs(q);
+  const list: CloudIdentityVerification[] = [];
+  snapshot.forEach((docSnap) => {
+    list.push(
+      mapIdentityVerificationDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+    );
+  });
+  list.sort((a, b) => (b.submittedAtMs || b.updatedAtMs) - (a.submittedAtMs || a.updatedAtMs));
+  return list;
+}
+
+export async function fetchAdminIdentityVerificationLogsOnce(
+  maxItems = 150
+): Promise<CloudIdentityVerificationLog[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.round(maxItems)));
+  const q = query(collection(db, IDENTITY_VERIFICATION_LOGS_COLLECTION), limit(safeLimit));
+  const snapshot = await getDocs(q);
+  const list: CloudIdentityVerificationLog[] = [];
+  snapshot.forEach((docSnap) => {
+    const d = docSnap.data();
+    const rawAction = String(d.action ?? 'submitted');
+    const action: CloudIdentityVerificationLog['action'] =
+      rawAction === 'resubmitted' ||
+      rawAction === 'approved' ||
+      rawAction === 'rejected'
+        ? rawAction
+        : 'submitted';
+    list.push({
+      logId: String(d.logId ?? docSnap.id),
+      targetOwnerUid: String(d.targetOwnerUid ?? ''),
+      targetAccountUid: String(d.targetAccountUid ?? ''),
+      targetEmail: String(d.targetEmail ?? ''),
+      action,
+      attemptNumber: Math.max(1, Math.min(50, Math.round(Number(d.attemptNumber ?? 1)))),
+      actorUid: String(d.actorUid ?? ''),
+      actorEmail: String(d.actorEmail ?? ''),
+      rejectionReason: typeof d.rejectionReason === 'string' ? d.rejectionReason : '',
+      createdAtMs: Math.max(0, Number(d.createdAtMs ?? 0)),
+    });
+  });
+  list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return list;
 }
 
 function makeVerificationLogId(prefix: string): string {
@@ -5424,6 +5813,22 @@ export function subscribeAdminVerifiedDocumentVault(
   );
 }
 
+export async function fetchAdminVerifiedDocumentVaultOnce(
+  maxItems = 150
+): Promise<CloudVerifiedDocumentVault[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.round(maxItems)));
+  const q = query(collection(db, VERIFIED_DOCUMENT_VAULT_COLLECTION), limit(safeLimit));
+  const snapshot = await getDocs(q);
+  const list: CloudVerifiedDocumentVault[] = [];
+  snapshot.forEach((docSnap) => {
+    list.push(
+      mapVerifiedDocumentVaultDoc(docSnap.id, docSnap.data() as Record<string, unknown>)
+    );
+  });
+  list.sort((a, b) => (b.approvedAtMs || b.createdAtMs) - (a.approvedAtMs || a.createdAtMs));
+  return list;
+}
+
 export async function adminUpdateVerifiedVaultNote(input: {
   targetOwnerUid: string;
   caseStatus: VaultCaseStatus;
@@ -5990,6 +6395,38 @@ export function subscribeCryptoWallets(
       }
     }
   );
+}
+
+export async function fetchCryptoWalletsOnce(): Promise<{
+  wallets: CryptoWalletRecord[];
+  isFromCloud: boolean;
+}> {
+  const colRef = collection(
+    db,
+    PAYMENT_POLICIES_COLLECTION,
+    GLOBAL_PAYMENT_POLICY_ID,
+    CRYPTO_WALLETS_SUBCOLLECTION
+  );
+  const q = query(colRef, limit(50));
+  try {
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      return { wallets: DEFAULT_CRYPTO_WALLETS, isFromCloud: false };
+    }
+    const list = snap.docs
+      .map((docSnap) => mapDocToCryptoWallet(docSnap.id, docSnap.data() as Record<string, unknown>))
+      .filter((w) => w.walletId && w.asset && w.network && w.address)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.asset.localeCompare(b.asset));
+    return {
+      wallets: list.length > 0 ? list : DEFAULT_CRYPTO_WALLETS,
+      isFromCloud: list.length > 0,
+    };
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { wallets: DEFAULT_CRYPTO_WALLETS, isFromCloud: false };
+    }
+    throw error;
+  }
 }
 
 export async function saveCryptoWallet(

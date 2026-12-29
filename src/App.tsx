@@ -141,11 +141,13 @@ import {
   loadDeletedHistoryIds,
   loadDepositHistory,
   loadLocalWithdrawals,
+  loadSavedDepositMethod,
   mergeFinancialHistory,
   parseTransactionTimestamp,
   saveDeletedHistoryIds,
   saveDepositHistory,
   saveLocalWithdrawals,
+  saveSavedDepositMethod,
 } from './utils/financialHistory';
 import {
   AutoSignalItem,
@@ -213,11 +215,17 @@ import {
   LocalAutoVerificationRecord,
   readLocalAutoVerification,
   submitMyAutoIdentityVerification,
-  subscribeAdminCloudProfiles,
-  subscribeAdminCloudWallets,
-  subscribeAdminIdentityVerificationLogs,
-  subscribeAdminIdentityVerifications,
-  subscribeAdminVerifiedDocumentVault,
+  fetchAdminCloudProfilesOnce,
+  fetchAdminCloudWalletsOnce,
+  fetchAdminIdentityVerificationLogsOnce,
+  fetchAdminIdentityVerificationsOnce,
+  fetchAdminVerifiedDocumentVaultOnce,
+  fetchAdvancedChartsConfigOnce,
+  CloudAdvancedChartsConfig,
+  fetchGlobalNotificationsOnce,
+  fetchSuperAdminPendingDepositsOnce,
+  fetchSuperAdminPendingWithdrawalsOnce,
+  fetchVipAdminsListOnce,
   subscribeAdvancedChartsConfig,
   subscribeAuthUser,
   subscribeGlobalNotifications,
@@ -226,6 +234,7 @@ import {
   fetchMyCloudTradeStateOnce,
   subscribeMyCloudWallet,
   CloudDepositRequest,
+  cancelMyCloudWithdrawalRequest,
   DepositRequestStatus,
   subscribeMyCloudDepositRequests,
   subscribeMyCloudWithdrawalRequests,
@@ -234,9 +243,6 @@ import {
   subscribePublicLeaderboardOverrides,
   fetchSuperAdminDepositHistory,
   fetchSuperAdminWithdrawalHistory,
-  subscribeSuperAdminDepositRequests,
-  subscribeSuperAdminWithdrawalRequests,
-  subscribeVipAdminsList,
   VaultCaseStatus,
   SELF_SERVICE_HISTORY_RETENTION_MS,
   adminReviewOwnDepositRequest,
@@ -1892,6 +1898,19 @@ function AppWorkspace() {
   const [adminVerifiedVaultRecords, setAdminVerifiedVaultRecords] = useState<
     CloudVerifiedDocumentVault[]
   >([]);
+  // Manual on-demand admin load tracking (ZERO eager Firestore reads on Admin Dashboard entry)
+  const [adminUsersLoaded, setAdminUsersLoaded] = useState<boolean>(false);
+  const [adminUsersLoading, setAdminUsersLoading] = useState<boolean>(false);
+  const [adminDepositsLoaded, setAdminDepositsLoaded] = useState<boolean>(false);
+  const [adminPendingDepositsLoading, setAdminPendingDepositsLoading] = useState<boolean>(false);
+  const [adminWithdrawalsLoaded, setAdminWithdrawalsLoaded] = useState<boolean>(false);
+  const [adminPendingWithdrawalsLoading, setAdminPendingWithdrawalsLoading] =
+    useState<boolean>(false);
+  const [adminDocsLoading, setAdminDocsLoading] = useState<boolean>(false);
+  const [adminVaultLoading, setAdminVaultLoading] = useState<boolean>(false);
+  const [adminAdminsLoading, setAdminAdminsLoading] = useState<boolean>(false);
+  const [adminNotifsLoading, setAdminNotifsLoading] = useState<boolean>(false);
+  const [adminAdvChartsLoading, setAdminAdvChartsLoading] = useState<boolean>(false);
   const [pendingNewAccountTutorialKey, setPendingNewAccountTutorialKey] = useState<string | null>(
     null
   );
@@ -2262,10 +2281,46 @@ function AppWorkspace() {
   );
   const deletedHistoryIdsRef = useRef<string[]>(deletedHistoryIds);
   deletedHistoryIdsRef.current = deletedHistoryIds;
+  const [savedDepositMethod, setSavedDepositMethod] = useState<string>(() =>
+    loadSavedDepositMethod(activeAccountId)
+  );
+  const savedDepositMethodRef = useRef<string>(savedDepositMethod);
+  savedDepositMethodRef.current = savedDepositMethod;
   useEffect(() => {
     setDepositHistory(loadDepositHistory(activeAccountId));
     setDeletedHistoryIds(loadDeletedHistoryIds(activeAccountId));
+    setSavedDepositMethod(loadSavedDepositMethod(activeAccountId));
   }, [activeAccountId]);
+  // Permanently record the user's latest succeeded deposit method regardless of history deletion or zero balance.
+  useEffect(() => {
+    const candidates: Array<{ method: string; createdAtMs: number; idNum: number }> = [];
+    for (const d of depositHistory) {
+      if (d.type === 'deposit' && d.status === 'succeeded' && d.method?.trim()) {
+        candidates.push({
+          method: d.method.trim(),
+          createdAtMs: d.createdAtMs || 0,
+          idNum: Number(d.id) || 0,
+        });
+      }
+    }
+    for (const cd of myCloudDeposits) {
+      if (cd.status === 'succeeded' && cd.method?.trim()) {
+        candidates.push({
+          method: cd.method.trim(),
+          createdAtMs: cd.createdAtMs || 0,
+          idNum: Number(cd.orderId) || 0,
+        });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => b.createdAtMs - a.createdAtMs || b.idNum - a.idNum);
+    const nextMethod = candidates[0].method.slice(0, 64);
+    if (nextMethod && nextMethod !== savedDepositMethodRef.current) {
+      savedDepositMethodRef.current = nextMethod;
+      saveSavedDepositMethod(activeAccountId, nextMethod);
+      setSavedDepositMethod(nextMethod);
+    }
+  }, [activeAccountId, depositHistory, myCloudDeposits]);
   const [paymentsListTick, setPaymentsListTick] = useState(0);
   const [payFeeTx, setPayFeeTx] = useState<FinancialTransactionRecord | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
@@ -3194,21 +3249,22 @@ function AppWorkspace() {
     (isAdminAppMode && isCloudAdmin && Boolean(authUid)) ||
     (activeSidebarSection === 'vipAccess' && Boolean(vipAccessSession));
 
-  // Real-time list of approved Sub-Admins (Super Admin only, loaded while VIP Access is open)
-  useEffect(() => {
-    if (!isSuperAdmin || !authUid) {
+  // Manual on-demand Sub-Admin list loader (ZERO reads on Admin Dashboard entry)
+  const handleRefreshVipAdmins = useCallback(async () => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) {
       setVipAdminsList([]);
       return;
     }
-    if (!isVipAccessActive) return;
-    const unsub = subscribeVipAdminsList(
-      (list) => setVipAdminsList(list),
-      (err) => console.error('VIP admins list warning:', err)
-    );
-    return () => {
-      unsub();
-    };
-  }, [isSuperAdmin, authUid, isVipAccessActive]);
+    setAdminAdminsLoading(true);
+    try {
+      const list = await fetchVipAdminsListOnce();
+      setVipAdminsList(list);
+    } catch (err) {
+      console.error('VIP admins manual load warning:', err);
+    } finally {
+      setAdminAdminsLoading(false);
+    }
+  }, [isSuperAdmin, authUid, authEmailVerified]);
 
   const isUserDepositFlowActive =
     modal?.type === 'deposit' ||
@@ -3223,10 +3279,10 @@ function AppWorkspace() {
     myCloudWithdrawals.some((w) => w.status === 'pending') ||
     loadLocalWithdrawals(activeAccountId).some((w) => w.status === 'pending');
 
-  // Real-time personal withdrawal requests — always active while signed in (no sleep)
+  // Real-time personal withdrawal requests — only active on trading app (skipped in standalone Admin Dashboard)
   useEffect(() => {
-    if (!authUid || !authEmailVerified) {
-      setMyCloudWithdrawals([]);
+    if (isAdminAppMode || !authUid || !authEmailVerified) {
+      if (!authUid || !authEmailVerified) setMyCloudWithdrawals([]);
       return;
     }
     const unsub = subscribeMyCloudWithdrawalRequests(
@@ -3241,28 +3297,54 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid, authEmailVerified]);
+  }, [isAdminAppMode, authUid, authEmailVerified]);
 
-  // On-demand one-time history loaders (getDocs, limit 25) — only run when admin opens History/Edit or clicks Refresh
+  // Manual on-demand withdrawal loaders (getDocs only — ZERO eager reads on Admin Dashboard entry)
+  const handleRefreshAdminPendingWithdrawals = useCallback(async () => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) return;
+    setAdminPendingWithdrawalsLoading(true);
+    try {
+      const list = await fetchSuperAdminPendingWithdrawalsOnce(50);
+      setWithdrawalRulesPending(false);
+      setAdminPendingWithdrawals(list);
+      setAdminWithdrawalsLoaded(true);
+    } catch (err) {
+      console.error('Super Admin pending withdrawals load warning:', err);
+      const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+        setWithdrawalRulesPending(true);
+      }
+    } finally {
+      setAdminPendingWithdrawalsLoading(false);
+    }
+  }, [isSuperAdmin, authUid, authEmailVerified]);
+
   const handleLoadWithdrawalHistory = useCallback(
-    async (force = false) => {
+    async (_force = true) => {
       if (!isSuperAdmin || !authUid || !authEmailVerified) return;
-      if (!force && withdrawalHistoryLoadedRef.current) return;
       withdrawalHistoryLoadedRef.current = true;
       setAdminWithdrawalHistoryLoading(true);
       try {
-        const { items, expiredIds } = await fetchSuperAdminWithdrawalHistory(25);
+        const { items } = await fetchSuperAdminWithdrawalHistory(50);
         setWithdrawalRulesPending(false);
         setAdminHistoryWithdrawals(items);
-        if (expiredIds.length > 0 && !cleanedExpiredWithdrawalsRef.current && isVerifiedSuperAdmin(auth.currentUser)) {
-          cleanedExpiredWithdrawalsRef.current = true;
-          for (const id of expiredIds.slice(0, 25)) {
-            void superAdminDeleteWithdrawalRequest(id).catch(() => {});
+        setAdminPendingWithdrawals((prev) => {
+          const map = new Map<string, CloudWithdrawalRequest>();
+          for (const item of prev) map.set(item.requestId, item);
+          for (const item of items) {
+            if (item.status === 'pending') map.set(item.requestId, item);
+            else map.delete(item.requestId);
           }
-        }
+          return Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+        });
+        setAdminWithdrawalsLoaded(true);
       } catch (err) {
         console.error('Super Admin withdrawal history load warning:', err);
         withdrawalHistoryLoadedRef.current = false;
+        const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+        if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+          setWithdrawalRulesPending(true);
+        }
       } finally {
         setAdminWithdrawalHistoryLoading(false);
       }
@@ -3270,25 +3352,77 @@ function AppWorkspace() {
     [isSuperAdmin, authUid, authEmailVerified]
   );
 
+  const handleRefreshAdminAllWithdrawals = useCallback(async () => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) return;
+    setAdminPendingWithdrawalsLoading(true);
+    setAdminWithdrawalHistoryLoading(true);
+    try {
+      const [pendingList, historyRes] = await Promise.all([
+        fetchSuperAdminPendingWithdrawalsOnce(50),
+        fetchSuperAdminWithdrawalHistory(50),
+      ]);
+      setWithdrawalRulesPending(false);
+      setAdminPendingWithdrawals(pendingList);
+      setAdminHistoryWithdrawals(historyRes.items);
+      withdrawalHistoryLoadedRef.current = true;
+      setAdminWithdrawalsLoaded(true);
+    } catch (err) {
+      console.error('Super Admin withdrawals manual refresh warning:', err);
+      const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+        setWithdrawalRulesPending(true);
+      }
+    } finally {
+      setAdminPendingWithdrawalsLoading(false);
+      setAdminWithdrawalHistoryLoading(false);
+    }
+  }, [isSuperAdmin, authUid, authEmailVerified]);
+
+  const handleRefreshAdminPendingDeposits = useCallback(async () => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) return;
+    setAdminPendingDepositsLoading(true);
+    try {
+      const list = await fetchSuperAdminPendingDepositsOnce(50);
+      setDepositRulesPending(false);
+      setAdminPendingDeposits(list);
+      setAdminDepositsLoaded(true);
+    } catch (err) {
+      console.error('Super Admin pending deposits load warning:', err);
+      const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+        setDepositRulesPending(true);
+      }
+    } finally {
+      setAdminPendingDepositsLoading(false);
+    }
+  }, [isSuperAdmin, authUid, authEmailVerified]);
+
   const handleLoadDepositHistory = useCallback(
-    async (force = false) => {
+    async (_force = true) => {
       if (!isSuperAdmin || !authUid || !authEmailVerified) return;
-      if (!force && depositHistoryLoadedRef.current) return;
       depositHistoryLoadedRef.current = true;
       setAdminDepositHistoryLoading(true);
       try {
-        const { items, expiredIds } = await fetchSuperAdminDepositHistory(25);
+        const { items } = await fetchSuperAdminDepositHistory(50);
         setDepositRulesPending(false);
         setAdminHistoryDeposits(items);
-        if (expiredIds.length > 0 && !cleanedExpiredDepositsRef.current && isVerifiedSuperAdmin(auth.currentUser)) {
-          cleanedExpiredDepositsRef.current = true;
-          for (const orderId of expiredIds.slice(0, 25)) {
-            void superAdminDeleteDepositRequest(orderId).catch(() => {});
+        setAdminPendingDeposits((prev) => {
+          const map = new Map<string, CloudDepositRequest>();
+          for (const item of prev) map.set(item.orderId, item);
+          for (const item of items) {
+            if (item.status === 'pending') map.set(item.orderId, item);
+            else map.delete(item.orderId);
           }
-        }
+          return Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+        });
+        setAdminDepositsLoaded(true);
       } catch (err) {
         console.error('Super Admin deposit history load warning:', err);
         depositHistoryLoadedRef.current = false;
+        const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+        if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+          setDepositRulesPending(true);
+        }
       } finally {
         setAdminDepositHistoryLoading(false);
       }
@@ -3296,33 +3430,53 @@ function AppWorkspace() {
     [isSuperAdmin, authUid, authEmailVerified]
   );
 
-  // Real-time PENDING withdrawal requests strictly for Super Admins — only active while Admin Control is open
+  const handleRefreshAdminAllDeposits = useCallback(async () => {
+    if (!isSuperAdmin || !authUid || !authEmailVerified) return;
+    setAdminPendingDepositsLoading(true);
+    setAdminDepositHistoryLoading(true);
+    try {
+      const [pendingList, historyRes] = await Promise.all([
+        fetchSuperAdminPendingDepositsOnce(50),
+        fetchSuperAdminDepositHistory(50),
+      ]);
+      setDepositRulesPending(false);
+      setAdminPendingDeposits(pendingList);
+      setAdminHistoryDeposits(historyRes.items);
+      depositHistoryLoadedRef.current = true;
+      setAdminDepositsLoaded(true);
+    } catch (err) {
+      console.error('Super Admin deposits manual refresh warning:', err);
+      const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+        setDepositRulesPending(true);
+      }
+    } finally {
+      setAdminPendingDepositsLoading(false);
+      setAdminDepositHistoryLoading(false);
+    }
+  }, [isSuperAdmin, authUid, authEmailVerified]);
+
+  // Reset admin cached lists on sign-out / privilege change
   useEffect(() => {
     if (!isSuperAdmin || !authUid || !authEmailVerified) {
+      setVipAdminsList([]);
       setAdminPendingWithdrawals([]);
       setAdminHistoryWithdrawals([]);
+      setAdminPendingDeposits([]);
+      setAdminHistoryDeposits([]);
+      setAdminDepositsLoaded(false);
+      setAdminWithdrawalsLoaded(false);
       withdrawalHistoryLoadedRef.current = false;
+      depositHistoryLoadedRef.current = false;
       cleanedExpiredWithdrawalsRef.current = false;
-      return;
+      cleanedExpiredDepositsRef.current = false;
     }
-    if (!isVipAccessActive) return;
-    const unsub = subscribeSuperAdminWithdrawalRequests(
-      (list) => {
-        setWithdrawalRulesPending(false);
-        setAdminPendingWithdrawals(list);
-      },
-      (err) => console.error('Super Admin withdrawal requests warning:', err),
-      () => setWithdrawalRulesPending(true)
-    );
-    return () => {
-      unsub();
-    };
-  }, [isSuperAdmin, authUid, authEmailVerified, isVipAccessActive]);
+  }, [isSuperAdmin, authUid, authEmailVerified]);
 
-  // Real-time personal deposit requests — always active while signed in (no sleep)
+  // Real-time personal deposit requests — only active on trading app (skipped in standalone Admin Dashboard)
   useEffect(() => {
-    if (!authUid || !authEmailVerified) {
-      setMyCloudDeposits([]);
+    if (isAdminAppMode || !authUid || !authEmailVerified) {
+      if (!authUid || !authEmailVerified) setMyCloudDeposits([]);
       return;
     }
     const unsub = subscribeMyCloudDepositRequests(
@@ -3337,32 +3491,9 @@ function AppWorkspace() {
     return () => {
       unsub();
     };
-  }, [authUid, authEmailVerified]);
+  }, [isAdminAppMode, authUid, authEmailVerified]);
 
-  // Real-time PENDING deposit requests strictly for Super Admins — only active while Admin Control is open
-  useEffect(() => {
-    if (!isSuperAdmin || !authUid || !authEmailVerified) {
-      setAdminPendingDeposits([]);
-      setAdminHistoryDeposits([]);
-      depositHistoryLoadedRef.current = false;
-      cleanedExpiredDepositsRef.current = false;
-      return;
-    }
-    if (!isVipAccessActive) return;
-    const unsub = subscribeSuperAdminDepositRequests(
-      (list) => {
-        setDepositRulesPending(false);
-        setAdminPendingDeposits(list);
-      },
-      (err) => console.error('Super Admin deposit requests warning:', err),
-      () => setDepositRulesPending(true)
-    );
-    return () => {
-      unsub();
-    };
-  }, [isSuperAdmin, authUid, authEmailVerified, isVipAccessActive]);
-
-  // Deposit/Withdrawal Service strictly operates on pending requests only (0 reads/writes for old accepted/rejected history)
+  // All Admin Deposit / Withdrawal / User / KYC reads are strictly manual on-demand via pull-to-refresh or Refresh button.
 
   // Keep latest values in a ref so one-shot wallet initialization doesn't re-run on balance ticks
   const initialWalletSyncPayloadRef = useRef({
@@ -4152,127 +4283,131 @@ function AppWorkspace() {
     });
   }, [myIdentityVerification]);
 
-  // Admin real-time subscriptions for cloud wallets & profiles:
-  // Only active while Admin Control / Admin Dashboard is open (zero background reads on trading page).
+  // Manual on-demand loaders for Admin Cloud Wallets & Profiles (ZERO reads on Admin Dashboard entry)
+  const handleRefreshAdminUsers = useCallback(async () => {
+    if (!isCloudAdmin || !authUid || !authEmailVerified) return;
+    setAdminUsersLoading(true);
+    try {
+      const [wallets, profiles] = await Promise.all([
+        fetchAdminCloudWalletsOnce(100),
+        fetchAdminCloudProfilesOnce(100),
+      ]);
+      setCloudWallets(wallets);
+      setCloudProfiles(profiles);
+      setAdminUsersLoaded(true);
+    } catch (err) {
+      console.error('Admin users manual load warning:', err);
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  }, [isCloudAdmin, authUid, authEmailVerified]);
+
+  const handleRefreshAdminDocuments = useCallback(async () => {
+    if (!isCloudAdmin || !authUid || !authEmailVerified || DOC_VERIFICATION_ADMIN_UNAVAILABLE) return;
+    setAdminDocsLoading(true);
+    try {
+      const list = await fetchAdminIdentityVerificationsOnce(150);
+      setAdminIdentityVerifications(list);
+    } catch (err) {
+      console.error('Admin identity verifications manual load warning:', err);
+    } finally {
+      setAdminDocsLoading(false);
+    }
+  }, [isCloudAdmin, authUid, authEmailVerified]);
+
+  const handleRefreshAdminVault = useCallback(async () => {
+    if (!isCloudAdmin || !authUid || !authEmailVerified || DOC_VERIFICATION_ADMIN_UNAVAILABLE) return;
+    setAdminVaultLoading(true);
+    try {
+      const [vault, logs, docs] = await Promise.all([
+        fetchAdminVerifiedDocumentVaultOnce(150),
+        fetchAdminIdentityVerificationLogsOnce(150),
+        fetchAdminIdentityVerificationsOnce(150),
+      ]);
+      setAdminVerifiedVaultRecords(vault);
+      setAdminIdentityVerificationLogs(logs);
+      setAdminIdentityVerifications(docs);
+    } catch (err) {
+      console.error('Admin vault manual load warning:', err);
+    } finally {
+      setAdminVaultLoading(false);
+    }
+  }, [isCloudAdmin, authUid, authEmailVerified]);
+
+  const handleRefreshGlobalNotifications = useCallback(async () => {
+    if (!authUid) return;
+    setAdminNotifsLoading(true);
+    try {
+      const list = await fetchGlobalNotificationsOnce(30);
+      setGlobalNotifications(list);
+      setNotifRulesPending(false);
+    } catch (err) {
+      console.error('Global notifications manual load warning:', err);
+      const rawMsg = String((err as { message?: string })?.message ?? err).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('insufficient permissions')) {
+        setNotifRulesPending(true);
+      }
+    } finally {
+      setAdminNotifsLoading(false);
+    }
+  }, [authUid]);
+
+  const applyCloudAdvancedChartsConfig = useCallback(
+    (cloudCfg: CloudAdvancedChartsConfig | null) => {
+      if (!cloudCfg) return;
+      const merged: AdvancedChartsConfig = {
+        enabled: cloudCfg.enabled,
+        advanceCandles: Math.max(1, Math.min(5, Math.round(cloudCfg.advanceCandles || 2))),
+        defaultTimeframe: VALID_CHART_TIMEFRAMES.has(cloudCfg.defaultTimeframe as TimeframeKey)
+          ? (cloudCfg.defaultTimeframe as TimeframeKey)
+          : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultTimeframe,
+        defaultChartStyle: VALID_CHART_STYLES.has(cloudCfg.defaultChartStyle as ChartStyle)
+          ? (cloudCfg.defaultChartStyle as ChartStyle)
+          : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultChartStyle,
+        syncWithMainPair: cloudCfg.syncWithMainPair,
+        allowUserTimeframeChange: cloudCfg.allowUserTimeframeChange,
+        allowUserPairChange: cloudCfg.allowUserPairChange,
+        allowUserStyleChange: cloudCfg.allowUserStyleChange,
+        showCandleCountdown: cloudCfg.showCandleCountdown,
+        showSignalPreview: cloudCfg.showSignalPreview,
+        showLiveComparison: cloudCfg.showLiveComparison,
+        pageTitle: cloudCfg.pageTitle || 'Advanced Charts',
+        updatedAtMs: cloudCfg.updatedAtMs,
+      };
+      setAdvancedChartsConfig(merged);
+      try {
+        window.localStorage.setItem('qx_advanced_charts_config_v1', JSON.stringify(merged));
+      } catch {
+        // ignore storage quota
+      }
+    },
+    []
+  );
+
+  const handleRefreshAdvancedChartsConfig = useCallback(async () => {
+    if (!authUid || !authEmailVerified) return;
+    setAdminAdvChartsLoading(true);
+    try {
+      const cfg = await fetchAdvancedChartsConfigOnce();
+      applyCloudAdvancedChartsConfig(cfg);
+    } catch {
+      // Gracefully keep localStorage cache
+    } finally {
+      setAdminAdvChartsLoading(false);
+    }
+  }, [authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
+
+  // Clear admin caches cleanly when signing out or losing admin privileges
   useEffect(() => {
     if (!isCloudAdmin || !authUid || !authEmailVerified) {
       setCloudWallets([]);
       setCloudProfiles([]);
-      return;
-    }
-    if (!isVipAccessActive) return;
-    const unsubWallets = subscribeAdminCloudWallets(
-      (list) => {
-        setCloudWallets((prev) => {
-          if (
-            prev.length === list.length &&
-            prev.every((p, idx) => {
-              const n = list[idx];
-              return (
-                p.ownerUid === n.ownerUid &&
-                p.accountUid === n.accountUid &&
-                p.nickname === n.nickname &&
-                p.country === n.country &&
-                p.currency === n.currency &&
-                p.liveBalance === n.liveBalance &&
-                p.demoBalance === n.demoBalance &&
-                p.isOnline === n.isOnline &&
-                p.lastAdminBalanceSetAtMs === n.lastAdminBalanceSetAtMs &&
-                Boolean(p.vipIndicatorsGranted) === Boolean(n.vipIndicatorsGranted) &&
-                (p.lastAdminVipUpdatedAtMs ?? 0) === (n.lastAdminVipUpdatedAtMs ?? 0) &&
-                Boolean(p.vipMemberGranted) === Boolean(n.vipMemberGranted) &&
-                (p.lastAdminVipMemberUpdatedAtMs ?? 0) === (n.lastAdminVipMemberUpdatedAtMs ?? 0) &&
-                Boolean(p.advancedChartsGranted) === Boolean(n.advancedChartsGranted) &&
-                (p.advancedChartsExpiresAtMs ?? 0) === (n.advancedChartsExpiresAtMs ?? 0) &&
-                (p.advancedChartsDurationLabel ?? '') === (n.advancedChartsDurationLabel ?? '') &&
-                (p.lastAdminAdvancedChartsUpdatedAtMs ?? 0) ===
-                  (n.lastAdminAdvancedChartsUpdatedAtMs ?? 0) &&
-                (p.adminReminderJson ?? '') === (n.adminReminderJson ?? '') &&
-                (p.lastAdminMessageAtMs ?? 0) === (n.lastAdminMessageAtMs ?? 0) &&
-                (p.adminLockJson ?? '') === (n.adminLockJson ?? '') &&
-                (p.lastAdminLockUpdatedAtMs ?? 0) === (n.lastAdminLockUpdatedAtMs ?? 0) &&
-                (p.adminClosedReason ?? '') === (n.adminClosedReason ?? '') &&
-                (p.lastAdminCloseUpdatedAtMs ?? 0) === (n.lastAdminCloseUpdatedAtMs ?? 0) &&
-                Boolean(p.adminIsClosed) === Boolean(n.adminIsClosed)
-              );
-            })
-          ) {
-            return prev;
-          }
-          return list;
-        });
-      },
-      (err) => console.error('Admin wallets listener warning:', err)
-    );
-    const unsubProfiles = subscribeAdminCloudProfiles(
-      (list) => {
-        setCloudProfiles((prev) => {
-          if (
-            prev.length === list.length &&
-            prev.every((p, idx) => {
-              const n = list[idx];
-              return (
-                p.ownerUid === n.ownerUid &&
-                p.accountUid === n.accountUid &&
-                p.email === n.email &&
-                p.nickname === n.nickname &&
-                p.country === n.country &&
-                p.currency === n.currency &&
-                (p.firstName ?? '') === (n.firstName ?? '') &&
-                (p.lastName ?? '') === (n.lastName ?? '') &&
-                (p.dob ?? '') === (n.dob ?? '') &&
-                (p.address ?? '') === (n.address ?? '') &&
-                Boolean(p.personalInfoLocked) === Boolean(n.personalInfoLocked) &&
-                Boolean(p.myAccountOnboardingCompleted) ===
-                  Boolean(n.myAccountOnboardingCompleted) &&
-                Boolean(p.hasCompletedTradingTutorial) === Boolean(n.hasCompletedTradingTutorial)
-              );
-            })
-          ) {
-            return prev;
-          }
-          return list;
-        });
-      },
-      (err) => console.error('Admin profiles listener warning:', err)
-    );
-    return () => {
-      unsubWallets();
-      unsubProfiles();
-    };
-  }, [isCloudAdmin, isSuperAdmin, authUid, authEmailVerified, isVipAccessActive]);
-
-  useEffect(() => {
-    if (!isCloudAdmin || !authUid || !authEmailVerified || !isVipAccessActive) {
+      setAdminUsersLoaded(false);
       setAdminIdentityVerifications([]);
       setAdminIdentityVerificationLogs([]);
       setAdminVerifiedVaultRecords([]);
-      return;
     }
-    const unsubIdentityVerifications = DOC_VERIFICATION_ADMIN_UNAVAILABLE
-      ? () => {}
-      : subscribeAdminIdentityVerifications(
-          (list) => setAdminIdentityVerifications(list),
-          (err) => console.error('Admin identity verifications listener warning:', err)
-        );
-    const unsubIdentityLogs = DOC_VERIFICATION_ADMIN_UNAVAILABLE
-      ? () => {}
-      : subscribeAdminIdentityVerificationLogs(
-          (list) => setAdminIdentityVerificationLogs(list),
-          (err) => console.error('Admin identity verification logs listener warning:', err)
-        );
-    const unsubVerifiedVault = DOC_VERIFICATION_ADMIN_UNAVAILABLE
-      ? () => {}
-      : subscribeAdminVerifiedDocumentVault(
-          (list) => setAdminVerifiedVaultRecords(list),
-          (err) => console.error('Admin verified document vault listener warning:', err)
-        );
-    return () => {
-      unsubIdentityVerifications();
-      unsubIdentityLogs();
-      unsubVerifiedVault();
-    };
-  }, [isCloudAdmin, authUid, authEmailVerified, isVipAccessActive]);
+  }, [isCloudAdmin, authUid, authEmailVerified]);
 
   const isLeaderboardViewActive =
     activeSidebarSection === 'more' ||
@@ -4293,8 +4428,9 @@ function AppWorkspace() {
     };
   }, [demoAuthSession, isLeaderboardViewActive]);
 
+  // Global notifications live listener only on trading app (Admin Dashboard refreshes manually)
   useEffect(() => {
-    if (!demoAuthSession) return;
+    if (isAdminAppMode || !demoAuthSession) return;
     const unsubNotifs = subscribeGlobalNotifications(
       (list) => {
         setGlobalNotifications(list);
@@ -4310,45 +4446,19 @@ function AppWorkspace() {
     return () => {
       unsubNotifs();
     };
-  }, [demoAuthSession]);
+  }, [isAdminAppMode, demoAuthSession]);
 
+  // Advanced Charts live listener only on trading app (Admin Dashboard refreshes manually)
   useEffect(() => {
-    if (!authUid || !authEmailVerified) return;
+    if (isAdminAppMode || !authUid || !authEmailVerified) return;
     const unsubAdv = subscribeAdvancedChartsConfig(
-      (cloudCfg) => {
-        if (!cloudCfg) return;
-        const merged: AdvancedChartsConfig = {
-          enabled: cloudCfg.enabled,
-          advanceCandles: Math.max(1, Math.min(5, Math.round(cloudCfg.advanceCandles || 2))),
-          defaultTimeframe: VALID_CHART_TIMEFRAMES.has(cloudCfg.defaultTimeframe as TimeframeKey)
-            ? (cloudCfg.defaultTimeframe as TimeframeKey)
-            : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultTimeframe,
-          defaultChartStyle: VALID_CHART_STYLES.has(cloudCfg.defaultChartStyle as ChartStyle)
-            ? (cloudCfg.defaultChartStyle as ChartStyle)
-            : DEFAULT_ADVANCED_CHARTS_CONFIG.defaultChartStyle,
-          syncWithMainPair: cloudCfg.syncWithMainPair,
-          allowUserTimeframeChange: cloudCfg.allowUserTimeframeChange,
-          allowUserPairChange: cloudCfg.allowUserPairChange,
-          allowUserStyleChange: cloudCfg.allowUserStyleChange,
-          showCandleCountdown: cloudCfg.showCandleCountdown,
-          showSignalPreview: cloudCfg.showSignalPreview,
-          showLiveComparison: cloudCfg.showLiveComparison,
-          pageTitle: cloudCfg.pageTitle || 'Advanced Charts',
-          updatedAtMs: cloudCfg.updatedAtMs,
-        };
-        setAdvancedChartsConfig(merged);
-        try {
-          window.localStorage.setItem('qx_advanced_charts_config_v1', JSON.stringify(merged));
-        } catch {
-          // ignore storage quota
-        }
-      },
+      (cloudCfg) => applyCloudAdvancedChartsConfig(cloudCfg),
       () => {
         // Gracefully fall back to localStorage if Firestore rules are pending publish
       }
     );
     return () => unsubAdv();
-  }, [authUid, authEmailVerified]);
+  }, [isAdminAppMode, authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
 
   const latestCloudGlobalRefresh = useMemo(() => {
     let maxAtMs = 0;
@@ -5879,7 +5989,8 @@ function AppWorkspace() {
     (
       deps: FinancialTransactionRecord[],
       wds: RawWithdrawalStorageItem[],
-      delIds: string[]
+      delIds: string[],
+      lastMethod?: string
     ): string => {
       try {
         return JSON.stringify({
@@ -5915,6 +6026,7 @@ function AppWorkspace() {
             x.source || 'user',
           ]),
           x: Array.from(new Set(delIds)).sort(),
+          m: String(lastMethod || '').trim().slice(0, 64),
         });
       } catch {
         return '';
@@ -5939,13 +6051,16 @@ function AppWorkspace() {
             const localDeps = depositHistoryRef.current;
             const localWds = loadLocalWithdrawals(curAccountId);
             const localDel = deletedHistoryIdsRef.current;
-            const initSig = buildFinancialSyncSig(localDeps, localWds, localDel);
+            const localMethod =
+              savedDepositMethodRef.current || loadSavedDepositMethod(curAccountId);
+            const initSig = buildFinancialSyncSig(localDeps, localWds, localDel, localMethod);
             lastCloudFinancialSigRef.current = initSig;
             void saveMyCloudFinancialState({
               accountUid: curAccountId,
               deposits: localDeps,
               withdrawals: localWds,
               deletedIds: localDel,
+              lastDepositMethod: localMethod,
             })
               .then((saved) => {
                 if (!saved) {
@@ -6074,18 +6189,29 @@ function AppWorkspace() {
           )
           .slice(0, 200);
 
-        const remoteSig = buildFinancialSyncSig(remoteDeps, remoteWds, remoteDel);
-        const mergedSig = buildFinancialSyncSig(remoteDeps, mergedWds, remoteDel);
+        const remoteMethod = String(cloudState.lastDepositMethod || '').trim().slice(0, 64);
+        const localMethod =
+          savedDepositMethodRef.current || loadSavedDepositMethod(targetAccountId);
+        const mergedMethod = remoteMethod || localMethod;
+        if (mergedMethod && mergedMethod !== savedDepositMethodRef.current) {
+          savedDepositMethodRef.current = mergedMethod;
+          saveSavedDepositMethod(targetAccountId, mergedMethod);
+          setSavedDepositMethod(mergedMethod);
+        }
+
+        const remoteSig = buildFinancialSyncSig(remoteDeps, remoteWds, remoteDel, remoteMethod);
+        const mergedSig = buildFinancialSyncSig(remoteDeps, mergedWds, remoteDel, mergedMethod);
         const localSig = buildFinancialSyncSig(
           depositHistoryRef.current,
           loadLocalWithdrawals(targetAccountId),
-          deletedHistoryIdsRef.current
+          deletedHistoryIdsRef.current,
+          localMethod
         );
 
         if (isFirstHydration) {
           didHydrateFinancialUidRef.current = authUid;
           setCloudFinancialHydratedForUid(authUid);
-          // If merged preserved a pending withdrawal missing from remote, clear signature so
+          // If merged preserved a pending withdrawal or saved method missing from remote, clear signature so
           // the sync effect pushes it back up to userFinancialStates immediately.
           lastCloudFinancialSigRef.current = mergedSig === remoteSig ? remoteSig : '';
           if (mergedSig !== localSig || targetAccountId !== curAccountId) {
@@ -6127,15 +6253,19 @@ function AppWorkspace() {
     if (cloudFinancialHydratedForUid !== authUid) return;
 
     const localWds = loadLocalWithdrawals(activeAccountId);
-    const sig = buildFinancialSyncSig(depositHistory, localWds, deletedHistoryIds);
+    const localMethod = savedDepositMethod || loadSavedDepositMethod(activeAccountId);
+    const sig = buildFinancialSyncSig(depositHistory, localWds, deletedHistoryIds, localMethod);
     if (!sig || sig === lastCloudFinancialSigRef.current) return;
 
     const timer = window.setTimeout(() => {
       const latestWds = loadLocalWithdrawals(activeAccountIdRef.current);
+      const latestMethod =
+        savedDepositMethodRef.current || loadSavedDepositMethod(activeAccountIdRef.current);
       const latestSig = buildFinancialSyncSig(
         depositHistoryRef.current,
         latestWds,
-        deletedHistoryIdsRef.current
+        deletedHistoryIdsRef.current,
+        latestMethod
       );
       if (!latestSig || latestSig === lastCloudFinancialSigRef.current) return;
       lastCloudFinancialSigRef.current = latestSig;
@@ -6144,6 +6274,7 @@ function AppWorkspace() {
         deposits: depositHistoryRef.current,
         withdrawals: latestWds,
         deletedIds: deletedHistoryIdsRef.current,
+        lastDepositMethod: latestMethod,
       })
         .then((saved) => {
           if (!saved) {
@@ -6166,6 +6297,7 @@ function AppWorkspace() {
     cloudFinancialHydratedForUid,
     depositHistory,
     deletedHistoryIds,
+    savedDepositMethod,
     paymentsListTick,
     buildFinancialSyncSig,
   ]);
@@ -8267,9 +8399,19 @@ function AppWorkspace() {
     async (email: string, label: string): Promise<{ ok: boolean; msg: string }> => {
       try {
         await addVipAdminEmail(email, label);
+        const cleanEmail = email.trim().toLowerCase();
+        setVipAdminsList((prev) => [
+          {
+            email: cleanEmail,
+            label: label.trim().slice(0, 60),
+            addedByEmail: (authEmail || CLOUD_ADMIN_EMAIL).toLowerCase(),
+            addedAtMs: Date.now(),
+          },
+          ...prev.filter((a) => a.email !== cleanEmail),
+        ]);
         return {
           ok: true,
-          msg: `Admin access granted to ${email.trim().toLowerCase()}. They can now sign in with Google to use VIP ACCESS.`,
+          msg: `Admin access granted to ${cleanEmail}. They can now sign in with Google to use VIP ACCESS.`,
         };
       } catch (err) {
         const raw = err instanceof Error ? err.message : '';
@@ -8282,15 +8424,17 @@ function AppWorkspace() {
         return { ok: false, msg: 'Could not add admin Gmail. Please check connection and try again.' };
       }
     },
-    []
+    [authEmail]
   );
 
   const handleRemoveVipAdmin = useCallback(async (email: string): Promise<{ ok: boolean; msg: string }> => {
     try {
       await removeVipAdminEmail(email);
+      const cleanEmail = email.trim().toLowerCase();
+      setVipAdminsList((prev) => prev.filter((a) => a.email !== cleanEmail));
       return {
         ok: true,
-        msg: `Removed ${email.trim().toLowerCase()}. Their Admin access has been revoked immediately.`,
+        msg: `Removed ${cleanEmail}. Their Admin access has been revoked immediately.`,
       };
     } catch {
       return { ok: false, msg: 'Could not remove admin Gmail. Please try again.' };
@@ -9173,8 +9317,25 @@ function AppWorkspace() {
                   }}
                   depositRequests={adminDepositRequests}
                   depositRulesPending={depositRulesPending}
-                  depositHistoryLoading={adminDepositHistoryLoading}
+                  depositHistoryLoading={adminDepositHistoryLoading || adminPendingDepositsLoading}
                   onLoadDepositHistory={handleLoadDepositHistory}
+                  onRefreshDeposits={handleRefreshAdminAllDeposits}
+                  onRefreshPendingDeposits={handleRefreshAdminPendingDeposits}
+                  onRefreshWithdrawals={handleRefreshAdminAllWithdrawals}
+                  onRefreshPendingWithdrawals={handleRefreshAdminPendingWithdrawals}
+                  onRefreshUsers={handleRefreshAdminUsers}
+                  adminUsersLoading={adminUsersLoading}
+                  adminUsersLoaded={adminUsersLoaded}
+                  onRefreshVipAdmins={handleRefreshVipAdmins}
+                  adminAdminsLoading={adminAdminsLoading}
+                  onRefreshDocuments={handleRefreshAdminDocuments}
+                  adminDocsLoading={adminDocsLoading}
+                  onRefreshVault={handleRefreshAdminVault}
+                  adminVaultLoading={adminVaultLoading}
+                  onRefreshGlobalNotifications={handleRefreshGlobalNotifications}
+                  adminNotifsLoading={adminNotifsLoading}
+                  onRefreshAdvancedChartsConfig={handleRefreshAdvancedChartsConfig}
+                  adminAdvChartsLoading={adminAdvChartsLoading}
                   onReviewDeposit={async (req, nextStatus: DepositRequestStatus, options) => {
                     if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
                       return {
@@ -9218,6 +9379,11 @@ function AppWorkspace() {
                         reviewedAtMs: Date.now(),
                         reviewedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
                       };
+                      setAdminPendingDeposits((prev) =>
+                        nextStatus === 'pending'
+                          ? [reviewedDeposit, ...prev.filter((d) => d.orderId !== req.orderId)]
+                          : prev.filter((d) => d.orderId !== req.orderId)
+                      );
                       setAdminHistoryDeposits((prev) => [
                         reviewedDeposit,
                         ...prev.filter((d) => d.orderId !== req.orderId),
@@ -9373,7 +9539,7 @@ function AppWorkspace() {
                   }}
                   withdrawalRequests={adminWithdrawalRequests}
                   withdrawalRulesPending={withdrawalRulesPending}
-                  withdrawalHistoryLoading={adminWithdrawalHistoryLoading}
+                  withdrawalHistoryLoading={adminWithdrawalHistoryLoading || adminPendingWithdrawalsLoading}
                   onLoadWithdrawalHistory={handleLoadWithdrawalHistory}
                   onReviewWithdrawal={async (req, nextStatus: WithdrawalRequestStatus, options) => {
                     if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
@@ -9400,6 +9566,11 @@ function AppWorkspace() {
                         reviewedAtMs: Date.now(),
                         reviewedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
                       };
+                      setAdminPendingWithdrawals((prev) =>
+                        nextStatus === 'pending'
+                          ? [reviewedWithdrawal, ...prev.filter((w) => w.requestId !== req.requestId)]
+                          : prev.filter((w) => w.requestId !== req.requestId)
+                      );
                       setAdminHistoryWithdrawals((prev) => [
                         reviewedWithdrawal,
                         ...prev.filter((w) => w.requestId !== req.requestId),
@@ -9514,8 +9685,8 @@ function AppWorkspace() {
                         adminNote: options?.adminNote,
                       });
                       const nowMs = Date.now();
-                      setAdminHistoryWithdrawals((prev) =>
-                        prev.map((w) =>
+                      const applyFeeUpdate = (list: CloudWithdrawalRequest[]) =>
+                        list.map((w) =>
                           w.requestId === req.requestId
                             ? {
                                 ...w,
@@ -9534,8 +9705,9 @@ function AppWorkspace() {
                                     : w.feeReviewedAtMs,
                               }
                             : w
-                        )
-                      );
+                        );
+                      setAdminPendingWithdrawals(applyFeeUpdate);
+                      setAdminHistoryWithdrawals(applyFeeUpdate);
                       const localWds = loadLocalWithdrawals(activeAccountId);
                       const hasLocal = localWds.some((w) => w.id === req.requestId);
                       if (hasLocal) {
@@ -9617,6 +9789,27 @@ function AppWorkspace() {
                         rejectedSides: options?.rejectedSides,
                         snapshot: req,
                       });
+                      const nowReviewMs = Date.now();
+                      setAdminIdentityVerifications((prev) =>
+                        prev.map((r) =>
+                          r.ownerUid === req.ownerUid
+                            ? {
+                                ...r,
+                                verificationStatus: decision,
+                                rejectionReason:
+                                  decision === 'rejected'
+                                    ? options?.rejectionReason ?? ''
+                                    : '',
+                                rejectedSides:
+                                  decision === 'rejected'
+                                    ? options?.rejectedSides ?? []
+                                    : [],
+                                reviewedAtMs: nowReviewMs,
+                                reviewedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
+                              }
+                            : r
+                        )
+                      );
                       return {
                         ok: true,
                         message:
@@ -9646,6 +9839,19 @@ function AppWorkspace() {
                     }
                     try {
                       await adminUpdateVerifiedVaultNote(input);
+                      setAdminVerifiedVaultRecords((prev) =>
+                        prev.map((v) =>
+                          v.ownerUid === input.targetOwnerUid
+                            ? {
+                                ...v,
+                                caseStatus: input.caseStatus,
+                                adminNotes: input.adminNotes,
+                                noteUpdatedAtMs: Date.now(),
+                                noteUpdatedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
+                              }
+                            : v
+                        )
+                      );
                       return {
                         ok: true,
                         message: 'Service Access note and case status saved permanently.',
@@ -10191,6 +10397,7 @@ function AppWorkspace() {
                     try {
                       await publishGlobalNotification(input);
                       setNotifRulesPending(false);
+                      void handleRefreshGlobalNotifications();
                       return {
                         ok: true,
                         message: 'Global notification published to all users.',
@@ -10227,6 +10434,7 @@ function AppWorkspace() {
                     try {
                       await deleteGlobalNotification(notifId);
                       setNotifRulesPending(false);
+                      setGlobalNotifications((prev) => prev.filter((n) => n.id !== notifId));
                       return {
                         ok: true,
                         message: 'Notification deleted for all users.',
@@ -10277,6 +10485,9 @@ function AppWorkspace() {
         onlineUsersCount={adminOnlineUsersCount}
         pendingDepositsCount={adminPendingDepositsCount}
         pendingWithdrawalsCount={adminPendingWithdrawalsCount}
+        usersLoaded={adminUsersLoaded}
+        depositsLoaded={adminDepositsLoaded}
+        withdrawalsLoaded={adminWithdrawalsLoaded}
         onGoogleSignIn={handleAdminGoogleSignIn}
         onSwitchAccount={async () => {
           await handleSwitchGoogleAccount();
@@ -10859,18 +11070,48 @@ function AppWorkspace() {
                   cloudRequests={myCloudWithdrawals}
                   cloudDeposits={myCloudDeposits}
                   depositHistory={depositHistory}
+                  savedDepositMethod={savedDepositMethod}
                   deletedIds={deletedHistoryIds}
                   historyVersion={paymentsListTick}
                   onSubmitCloudWithdrawal={handleSubmitCloudWithdrawal}
+                  onCancelCloudWithdrawal={async (item) => {
+                    const res = await cancelMyCloudWithdrawalRequest({
+                      requestId: item.id,
+                      accountUid: cloudWalletAccountUidRef.current || activeAccountId,
+                    });
+                    if (res.ok) {
+                      setMyCloudWithdrawals((prev) =>
+                        prev.map((w) =>
+                          w.requestId === item.id
+                            ? {
+                                ...w,
+                                status: 'failed',
+                                refunded: true,
+                                adminNote: 'Canceled by user',
+                              }
+                            : w
+                        )
+                      );
+                      setLiveBalance((b) =>
+                        Math.max(0, Number((b + (res.refundedAmount || item.amount)).toFixed(2)))
+                      );
+                      setPaymentsListTick((n) => n + 1);
+                    }
+                    return res;
+                  }}
                   onWithdraw={(amt) => {
                     setLiveBalance((b) => Math.max(0, Number((b - amt).toFixed(2))));
                     setPaymentsListTick((n) => n + 1);
                     if (auth.currentUser?.emailVerified) {
                       const latestWds = loadLocalWithdrawals(activeAccountIdRef.current);
+                      const latestMethod =
+                        savedDepositMethodRef.current ||
+                        loadSavedDepositMethod(activeAccountIdRef.current);
                       const latestSig = buildFinancialSyncSig(
                         depositHistoryRef.current,
                         latestWds,
-                        deletedHistoryIdsRef.current
+                        deletedHistoryIdsRef.current,
+                        latestMethod
                       );
                       if (latestSig) {
                         lastCloudFinancialSigRef.current = latestSig;
@@ -10880,6 +11121,7 @@ function AppWorkspace() {
                         deposits: depositHistoryRef.current,
                         withdrawals: latestWds,
                         deletedIds: deletedHistoryIdsRef.current,
+                        lastDepositMethod: latestMethod,
                       }).catch(() => {
                         if (lastCloudFinancialSigRef.current === latestSig) {
                           lastCloudFinancialSigRef.current = '';
@@ -10931,11 +11173,64 @@ function AppWorkspace() {
                     if (
                       tx.type !== 'withdrawal' ||
                       tx.status !== 'pending' ||
-                      myCloudWithdrawals.some(
-                        (w) => w.requestId === tx.id && w.status === 'pending'
-                      ) ||
                       (tx.advanceFeeStatus && tx.advanceFeeStatus !== 'none')
                     ) {
+                      return;
+                    }
+                    const isCloudPending = myCloudWithdrawals.some(
+                      (w) => w.requestId === tx.id && w.status === 'pending'
+                    );
+                    if (isCloudPending) {
+                      void cancelMyCloudWithdrawalRequest({
+                        requestId: tx.id,
+                        accountUid: cloudWalletAccountUidRef.current || activeAccountId,
+                      }).then((res) => {
+                        if (!res.ok) return;
+                        setMyCloudWithdrawals((prev) =>
+                          prev.map((w) =>
+                            w.requestId === tx.id
+                              ? {
+                                  ...w,
+                                  status: 'failed',
+                                  refunded: true,
+                                  adminNote: 'Canceled by user',
+                                }
+                              : w
+                          )
+                        );
+                        const localWds = loadLocalWithdrawals(activeAccountId);
+                        let found = false;
+                        const nextWds = localWds.map((w) => {
+                          if (w.id !== tx.id) return w;
+                          found = true;
+                          return {
+                            ...w,
+                            status: 'failed' as const,
+                            canceledByUser: true,
+                            refunded: true,
+                          };
+                        });
+                        if (!found) {
+                          nextWds.unshift({
+                            id: tx.id,
+                            dateStr: tx.dateStr,
+                            timeStr: tx.timeStr,
+                            createdAtMs: tx.createdAtMs,
+                            status: 'failed',
+                            method: tx.method,
+                            amount: tx.amount,
+                            receiveType: tx.receiveType,
+                            accountDetails: tx.accountDetails,
+                            canceledByUser: true,
+                            refunded: true,
+                          });
+                        }
+                        saveLocalWithdrawals(activeAccountId, nextWds);
+                        setLiveBalance((b) =>
+                          Math.max(0, Number((b + (res.refundedAmount || tx.amount)).toFixed(2)))
+                        );
+                        setPaymentsListTick((n) => n + 1);
+                      });
                       return;
                     }
                     const localWds = loadLocalWithdrawals(activeAccountId);

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   Check,
@@ -9,6 +10,7 @@ import {
   FileCheck2,
   FileX2,
   Loader2,
+  RefreshCw,
   Search,
   UserCheck,
   X,
@@ -66,6 +68,8 @@ interface DocumentVerificationAdminOverlayProps {
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   temporarilyUnavailable?: boolean;
+  loading?: boolean;
+  onRefresh?: () => Promise<void>;
   onReview: (
     request: CloudIdentityVerification,
     decision: 'approved' | 'rejected',
@@ -84,8 +88,16 @@ export const DocumentVerificationAdminOverlay: React.FC<DocumentVerificationAdmi
   onClose,
   onConnectCloudAdmin,
   temporarilyUnavailable = false,
+  loading = false,
+  onRefresh,
   onReview,
 }) => {
+  useManualPullRefresh(
+    open && Boolean(onRefresh),
+    'doc-verification',
+    'Refreshing documents...',
+    onRefresh
+  );
   const [activeTab, setActiveTab] = useState<DocVerificationAdminTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [connectingCloud, setConnectingCloud] = useState(false);
@@ -262,14 +274,28 @@ export const DocumentVerificationAdminOverlay: React.FC<DocumentVerificationAdmi
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Document Verification"
-                className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefresh()}
+                    disabled={loading}
+                    aria-label="Refresh verification documents"
+                    className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{loading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Document Verification"
+                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 

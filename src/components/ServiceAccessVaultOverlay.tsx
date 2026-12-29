@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   Archive,
@@ -79,6 +80,8 @@ interface ServiceAccessVaultOverlayProps {
   isSuperAdmin: boolean;
   isCloudAdminConnected: boolean;
   cloudAuthEmail: string | null;
+  loading?: boolean;
+  onRefresh?: () => Promise<void>;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onUpdateVaultNote: (input: {
@@ -98,11 +101,19 @@ export const ServiceAccessVaultOverlay: React.FC<ServiceAccessVaultOverlayProps>
   isSuperAdmin,
   isCloudAdminConnected,
   cloudAuthEmail,
+  loading = false,
+  onRefresh,
   onClose,
   onConnectCloudAdmin,
   onUpdateVaultNote,
   onArchiveExistingApproved,
 }) => {
+  useManualPullRefresh(
+    open && Boolean(onRefresh),
+    'service-vault',
+    'Refreshing vault...',
+    onRefresh
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [caseFilter, setCaseFilter] = useState<'all' | VaultCaseStatus>('all');
   const [connectingCloud, setConnectingCloud] = useState(false);
@@ -291,14 +302,28 @@ export const ServiceAccessVaultOverlay: React.FC<ServiceAccessVaultOverlayProps>
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Service Access Vault"
-                className="w-[36px] h-[36px] rounded-[7px] bg-[#272B40] hover:bg-[#343A56] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefresh()}
+                    disabled={loading}
+                    aria-label="Refresh verified vault"
+                    className="h-[36px] px-3 rounded-[7px] bg-[#272B40] hover:bg-[#343A56] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{loading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Service Access Vault"
+                  className="w-[36px] h-[36px] rounded-[7px] bg-[#272B40] hover:bg-[#343A56] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 

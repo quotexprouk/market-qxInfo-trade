@@ -494,9 +494,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                               financial operator. Please wait - the funds should be received within
                               48 hours.
                             </div>
-                            {isPendingWithdrawal &&
-                              onCancelPendingWithdrawal &&
-                              !cloudPendingWithdrawalIds?.has(tx.id) && (
+                            {isPendingWithdrawal && onCancelPendingWithdrawal && (
                               <button
                                 type="button"
                                 onClick={() => onCancelPendingWithdrawal(tx)}
@@ -756,8 +754,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                                 financial operator. Please wait - the funds should be received
                                 within 48 hours.
                               </div>
-                              {onCancelPendingWithdrawal &&
-                                !cloudPendingWithdrawalIds?.has(tx.id) && (
+                              {onCancelPendingWithdrawal && (
                                 <button
                                   type="button"
                                   onClick={() => onCancelPendingWithdrawal(tx)}

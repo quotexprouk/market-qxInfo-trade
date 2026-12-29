@@ -491,16 +491,17 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                   >
                     <Minus className="w-3 h-3 stroke-[2.5]" />
                   </button>
-                <div className="flex items-center justify-start gap-1 min-w-0 overflow-hidden">
-                  <div className="inline-grid items-center min-w-0">
+                <div className="flex items-center justify-start gap-[4px] min-w-0 overflow-hidden">
+                  <div className="relative inline-flex items-center min-w-[10px]">
                     <span
                       aria-hidden="true"
-                      className="col-start-1 row-start-1 invisible whitespace-pre text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] tabular-nums px-0.5"
+                      className="invisible whitespace-pre text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] tabular-nums pr-[1px]"
                     >
                       {activeInvestText || '0'}
                     </span>
                     <input
                       type="text"
+                      size={1}
                       inputMode="decimal"
                       value={activeInvestText}
                       onFocus={(e) => {
@@ -550,7 +551,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                         }
                       }}
                       aria-label="Mobile investment amount"
-                      className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-left text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:outline-none"
+                      className="absolute inset-0 w-full min-w-0 bg-transparent text-left text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:outline-none"
                     />
                   </div>
                   <span className="text-[12.5px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums shrink-0">
@@ -591,10 +592,10 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             </span>
           </div>
           {investPercentMode && (
-            <div className="flex items-baseline justify-between text-[12px] leading-[16px] min-w-0 gap-[4px]">
+            <div className="flex items-baseline justify-between text-[8.5px] leading-[11px] min-w-0 gap-[4px]">
               <span className="text-[rgba(255,255,255,0.5)] font-normal shrink-0">{t('investment')}</span>
               <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
-              <span className="text-[#E6EAF2] font-normal tabular-nums text-[11.5px] min-[340px]:text-[12px] leading-[16px] whitespace-nowrap shrink-0">
+              <span className="text-[#E6EAF2] font-normal tabular-nums text-[8px] min-[340px]:text-[8.5px] leading-[11px] whitespace-nowrap shrink-0">
                 {effectiveStakeDisplay} {currencySymbol}
               </span>
             </div>

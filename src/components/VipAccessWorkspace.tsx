@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useBackHandler } from '../utils/backNavigation';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   Activity,
   AlertCircle,
@@ -94,8 +95,8 @@ import {
   DepositRequestStatus,
   GlobalNotificationAction,
   GlobalNotificationRecord,
+  fetchPaymentPolicyOnce,
   IdentityRejectedSide,
-  subscribePaymentPolicy,
   SuperAdminEditDepositInput,
   SuperAdminEditWithdrawalInput,
   VaultCaseStatus,
@@ -1574,6 +1575,23 @@ interface VipAccessPageProps {
   ) => Promise<{ ok: boolean; message: string }>;
   onFinancialActiveChange?: (active: boolean) => void;
   standaloneAdminMode?: boolean;
+  onRefreshDeposits?: () => Promise<void>;
+  onRefreshPendingDeposits?: () => Promise<void>;
+  onRefreshWithdrawals?: () => Promise<void>;
+  onRefreshPendingWithdrawals?: () => Promise<void>;
+  onRefreshUsers?: () => Promise<void>;
+  adminUsersLoading?: boolean;
+  adminUsersLoaded?: boolean;
+  onRefreshVipAdmins?: () => Promise<void>;
+  adminAdminsLoading?: boolean;
+  onRefreshDocuments?: () => Promise<void>;
+  adminDocsLoading?: boolean;
+  onRefreshVault?: () => Promise<void>;
+  adminVaultLoading?: boolean;
+  onRefreshGlobalNotifications?: () => Promise<void>;
+  adminNotifsLoading?: boolean;
+  onRefreshAdvancedChartsConfig?: () => Promise<void>;
+  adminAdvChartsLoading?: boolean;
   onBackToTrade: () => void;
 }
 
@@ -1642,6 +1660,23 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   onArchiveExistingApproved,
   onFinancialActiveChange,
   standaloneAdminMode = false,
+  onRefreshDeposits,
+  onRefreshPendingDeposits,
+  onRefreshWithdrawals,
+  onRefreshPendingWithdrawals,
+  onRefreshUsers,
+  adminUsersLoading = false,
+  adminUsersLoaded = false,
+  onRefreshVipAdmins,
+  adminAdminsLoading = false,
+  onRefreshDocuments,
+  adminDocsLoading = false,
+  onRefreshVault,
+  adminVaultLoading = false,
+  onRefreshGlobalNotifications,
+  adminNotifsLoading = false,
+  onRefreshAdvancedChartsConfig,
+  adminAdvChartsLoading = false,
   onBackToTrade,
 }) => {
   const isBn = false;
@@ -1767,16 +1802,56 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     };
   }, [onFinancialActiveChange]);
 
-  useEffect(() => {
-    if (!isFinancialOrPolicyActive) return;
-    const unsub = subscribePaymentPolicy(
-      (nextPolicy) => setPaymentPolicy(nextPolicy),
-      () => {
-        // Keep safe defaults if rules are still pending deployment
-      }
-    );
-    return () => unsub();
-  }, [isFinancialOrPolicyActive]);
+  const [paymentPolicyLoading, setPaymentPolicyLoading] = useState(false);
+
+  const handleRefreshPaymentPolicy = async () => {
+    setPaymentPolicyLoading(true);
+    try {
+      const nextPolicy = await fetchPaymentPolicyOnce();
+      setPaymentPolicy(nextPolicy);
+    } catch {
+      // Keep safe defaults if rules are still pending deployment
+    } finally {
+      setPaymentPolicyLoading(false);
+    }
+  };
+
+  useManualPullRefresh(
+    usersPageOpen && Boolean(onRefreshUsers),
+    'vip-users',
+    'Refreshing users...',
+    onRefreshUsers
+  );
+  useManualPullRefresh(
+    giveVipPageView !== null && Boolean(onRefreshUsers),
+    'vip-give-access',
+    'Refreshing users...',
+    onRefreshUsers
+  );
+  useManualPullRefresh(
+    chartsAccessModalView !== null && Boolean(onRefreshUsers),
+    'vip-charts-access',
+    'Refreshing users...',
+    onRefreshUsers
+  );
+  useManualPullRefresh(
+    advanceChartsAdminOpen && Boolean(onRefreshAdvancedChartsConfig),
+    'vip-adv-charts',
+    'Refreshing charts config...',
+    onRefreshAdvancedChartsConfig
+  );
+  useManualPullRefresh(
+    adminPermPageOpen && Boolean(onRefreshVipAdmins),
+    'vip-admins',
+    'Refreshing admins...',
+    onRefreshVipAdmins
+  );
+  useManualPullRefresh(
+    notifPageOpen && Boolean(onRefreshGlobalNotifications),
+    'vip-notifs',
+    'Refreshing notifications...',
+    onRefreshGlobalNotifications
+  );
 
   useEffect(() => {
     let active = true;
@@ -4245,6 +4320,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           rulesPending={depositRulesPending}
           historyLoading={depositHistoryLoading}
           onLoadHistory={onLoadDepositHistory}
+          onRefreshAll={onRefreshDeposits}
+          onRefreshPending={onRefreshPendingDeposits}
           onClose={() => setDepositServiceOpen(false)}
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReviewDeposit={
@@ -4275,6 +4352,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           rulesPending={withdrawalRulesPending}
           historyLoading={withdrawalHistoryLoading}
           onLoadHistory={onLoadWithdrawalHistory}
+          onRefreshAll={onRefreshWithdrawals}
+          onRefreshPending={onRefreshPendingWithdrawals}
           onClose={() => setWithdrawalServiceOpen(false)}
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReviewWithdrawal={
@@ -4303,6 +4382,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           managedUsers={managedUsers}
           withdrawalRequests={withdrawalRequests}
           rulesPending={withdrawalRulesPending}
+          loading={withdrawalHistoryLoading}
+          onRefresh={onRefreshWithdrawals ?? onRefreshPendingWithdrawals}
           onClose={() => setWithdrawalFeeOpen(false)}
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReviewWithdrawal={onReviewWithdrawal}
@@ -4318,6 +4399,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           records={identityVerifications}
           isCloudAdminConnected={isCloudAdminConnected}
           temporarilyUnavailable={docVerificationUnavailable}
+          loading={adminDocsLoading}
+          onRefresh={onRefreshDocuments}
           onClose={() => setDocVerificationTab(null)}
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReview={
@@ -4339,6 +4422,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           isSuperAdmin={isSuperAdmin}
           isCloudAdminConnected={isCloudAdminConnected}
           cloudAuthEmail={cloudAuthEmail}
+          loading={adminVaultLoading}
+          onRefresh={onRefreshVault}
           onClose={() => setServiceAccessVaultOpen(false)}
           onConnectCloudAdmin={onConnectCloudAdmin}
           onUpdateVaultNote={
@@ -4490,6 +4575,18 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    {onRefreshUsers && (
+                      <button
+                        type="button"
+                        onClick={() => void onRefreshUsers()}
+                        disabled={adminUsersLoading}
+                        aria-label="Refresh users"
+                        className="h-[34px] px-2.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] disabled:opacity-60 border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${adminUsersLoading ? 'animate-spin' : ''}`} />
+                        <span className="hidden sm:inline">{adminUsersLoading ? 'Loading...' : 'Refresh'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -4722,16 +4819,30 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setChartsAccessModalView(isAddMode ? 'vipUsers' : 'addUsers');
-                      setChartsAccessStatusMsg(null);
-                    }}
-                    className="shrink-0 px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors"
-                  >
-                    {isAddMode ? 'VIP Charts User' : 'Add New User'}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onRefreshUsers && (
+                      <button
+                        type="button"
+                        onClick={() => void onRefreshUsers()}
+                        disabled={adminUsersLoading}
+                        aria-label="Refresh users"
+                        className="h-[34px] px-2.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] disabled:opacity-60 border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${adminUsersLoading ? 'animate-spin' : ''}`} />
+                        <span className="hidden sm:inline">{adminUsersLoading ? 'Loading...' : 'Refresh'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChartsAccessModalView(isAddMode ? 'vipUsers' : 'addUsers');
+                        setChartsAccessStatusMsg(null);
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#3A4360] text-[11.5px] font-bold text-[#DCE2F0] cursor-pointer transition-colors"
+                    >
+                      {isAddMode ? 'VIP Charts User' : 'Add New User'}
+                    </button>
+                  </div>
                 </div>
               </header>
 
@@ -5153,6 +5264,18 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {onRefreshAdvancedChartsConfig && (
+                      <button
+                        type="button"
+                        onClick={() => void onRefreshAdvancedChartsConfig()}
+                        disabled={adminAdvChartsLoading}
+                        aria-label="Refresh advanced charts config"
+                        className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${adminAdvChartsLoading ? 'animate-spin' : ''}`} />
+                        <span className="hidden sm:inline">{adminAdvChartsLoading ? 'Loading...' : 'Refresh'}</span>
+                      </button>
+                    )}
                     {onOpenAdvancedChartsPreview && (
                       <button
                         type="button"
@@ -6258,14 +6381,28 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAdminPermPageOpen(false)}
-                  aria-label="Close Admin Permissions"
-                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onRefreshVipAdmins && (
+                    <button
+                      type="button"
+                      onClick={() => void onRefreshVipAdmins()}
+                      disabled={adminAdminsLoading}
+                      aria-label="Refresh admins list"
+                      className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${adminAdminsLoading ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">{adminAdminsLoading ? 'Loading...' : 'Refresh'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAdminPermPageOpen(false)}
+                    aria-label="Close Admin Permissions"
+                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </header>
 
@@ -6453,14 +6590,28 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setNotifPageOpen(false)}
-                  aria-label="Close Notifications Manager"
-                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onRefreshGlobalNotifications && (
+                    <button
+                      type="button"
+                      onClick={() => void onRefreshGlobalNotifications()}
+                      disabled={adminNotifsLoading}
+                      aria-label="Refresh global notifications"
+                      className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${adminNotifsLoading ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">{adminNotifsLoading ? 'Loading...' : 'Refresh'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNotifPageOpen(false)}
+                    aria-label="Close Notifications Manager"
+                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </header>
 
@@ -6869,19 +7020,33 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Corner X Cancel Button */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsersSubTab(null);
-                        setUsersPageOpen(false);
-                      }}
-                      aria-label="Close and return to VIP Access"
-                      title="Back to VIP ACCESS"
-                      className="w-[40px] h-[40px] rounded-[8px] bg-[#252B3E] hover:bg-[#EC5543]/20 border border-[#363F5B] hover:border-[#EC5543]/60 text-[#D6DBE8] hover:text-[#FF7A70] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                    >
-                      <X className="w-5 h-5 stroke-[2.5]" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onRefreshUsers && (
+                        <button
+                          type="button"
+                          onClick={() => void onRefreshUsers()}
+                          disabled={adminUsersLoading}
+                          aria-label="Refresh users list"
+                          className="h-[40px] px-3 rounded-[8px] bg-[#252B3E] hover:bg-[#313954] disabled:opacity-60 border border-[#363F5B] text-[#DCE1EE] hover:text-white flex items-center gap-1.5 text-[12px] font-bold cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${adminUsersLoading ? 'animate-spin' : ''}`} />
+                          <span className="hidden sm:inline">{adminUsersLoading ? 'Loading...' : adminUsersLoaded ? 'Refresh' : 'Load Users'}</span>
+                        </button>
+                      )}
+                      {/* Corner X Cancel Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUsersSubTab(null);
+                          setUsersPageOpen(false);
+                        }}
+                        aria-label="Close and return to VIP Access"
+                        title="Back to VIP ACCESS"
+                        className="w-[40px] h-[40px] rounded-[8px] bg-[#252B3E] hover:bg-[#EC5543]/20 border border-[#363F5B] hover:border-[#EC5543]/60 text-[#D6DBE8] hover:text-[#FF7A70] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <X className="w-5 h-5 stroke-[2.5]" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Email Search + Filters (shown inside any selected box section) */}
@@ -8168,6 +8333,8 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         policy={paymentPolicy}
         serverStatus={binanceServerStatus}
         isSuperAdmin={isSuperAdmin}
+        loading={paymentPolicyLoading}
+        onRefresh={handleRefreshPaymentPolicy}
         onClose={() => setPaymentPolicyOpen(false)}
       />
 

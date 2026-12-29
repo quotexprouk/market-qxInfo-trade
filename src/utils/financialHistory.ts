@@ -101,6 +101,30 @@ export function getDeletedHistoryStorageKey(accountId: string): string {
   return `qx_deleted_financial_ids_v1_${clean}`;
 }
 
+export function getSavedDepositMethodKey(accountId: string): string {
+  const clean = accountId.replace(/[^a-zA-Z0-9_-]/g, '') || 'default';
+  return `qx_permanent_deposit_method_v1_${clean}`;
+}
+
+export function loadSavedDepositMethod(accountId: string): string {
+  try {
+    const raw = localStorage.getItem(getSavedDepositMethodKey(accountId));
+    return typeof raw === 'string' ? raw.trim().slice(0, 64) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveSavedDepositMethod(accountId: string, methodName: string): void {
+  const clean = String(methodName || '').trim().slice(0, 64);
+  if (!clean) return;
+  try {
+    localStorage.setItem(getSavedDepositMethodKey(accountId), clean);
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 export function loadDeletedHistoryIds(accountId: string): string[] {
   try {
     const raw = localStorage.getItem(getDeletedHistoryStorageKey(accountId));

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowRight,
@@ -128,6 +129,8 @@ export interface WithdrawalServiceOverlayProps {
   rulesPending?: boolean;
   historyLoading?: boolean;
   onLoadHistory?: (force?: boolean) => Promise<void> | void;
+  onRefreshAll?: () => Promise<void>;
+  onRefreshPending?: () => Promise<void>;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onReviewWithdrawal: (
@@ -231,6 +234,8 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
   rulesPending = false,
   historyLoading = false,
   onLoadHistory,
+  onRefreshAll,
+  onRefreshPending,
   onClose,
   onConnectCloudAdmin,
   onReviewWithdrawal,
@@ -247,7 +252,6 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [connectingCloud, setConnectingCloud] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const autoExpiredIdsRef = useRef<Set<string>>(new Set());
 
   // Edit withdrawal modal states
   const [editingReq, setEditingReq] = useState<CloudWithdrawalRequest | null>(null);
@@ -262,6 +266,31 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
   const [editAdminNote, setEditAdminNote] = useState('');
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const handleManualRefresh = async () => {
+    if (activeTab === 'pending') {
+      if (onRefreshPending) await onRefreshPending();
+      else if (onRefreshAll) await onRefreshAll();
+    } else if (activeTab === 'edit' || activeTab === 'recent') {
+      if (onLoadHistory) await onLoadHistory(true);
+      else if (onRefreshAll) await onRefreshAll();
+    } else if (onRefreshAll) {
+      await onRefreshAll();
+    } else if (onRefreshPending) {
+      await onRefreshPending();
+    }
+  };
+
+  useManualPullRefresh(
+    open && Boolean(onRefreshAll || onRefreshPending || onLoadHistory),
+    'withdrawal-service',
+    activeTab === 'pending'
+      ? 'Refreshing pending withdrawals...'
+      : activeTab === 'edit' || activeTab === 'recent'
+      ? 'Refreshing withdrawal history...'
+      : 'Refreshing withdrawals...',
+    handleManualRefresh
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -280,10 +309,7 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     setExpandedUserKey(null);
     setExpandedReqId(null);
     setFeedback(null);
-    if (open && (activeTab === 'edit' || activeTab === 'recent')) {
-      void onLoadHistory?.(false);
-    }
-  }, [activeTab, open, onLoadHistory]);
+  }, [activeTab, open]);
 
   // Periodic clock check for 48-hour auto-expiry and 3-day recent history (zero Firestore reads)
   useEffect(() => {
@@ -291,28 +317,6 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, [open]);
-
-  // Auto-fail expired (>48h) pending withdrawals once per requestId while Super Admin has Withdrawal Service open
-  useEffect(() => {
-    if (!open || !isCloudAdminConnected) return;
-    const expired = withdrawalRequests.filter(
-      (req) =>
-        req.status === 'pending' &&
-        isWithdrawalPendingExpired(req.createdAtMs, req.status, nowMs) &&
-        !autoExpiredIdsRef.current.has(req.requestId)
-    );
-    if (expired.length === 0) return;
-
-    for (const req of expired.slice(0, 15)) {
-      autoExpiredIdsRef.current.add(req.requestId);
-      void onReviewWithdrawal(req, 'failed', {
-        adminNote: 'Expired after 48 hours',
-        refundLiveBalance: false,
-      }).catch(() => {
-        // Ignore transient network errors; UI already removes expired pending withdrawals and shows them as failed
-      });
-    }
-  }, [open, isCloudAdminConnected, withdrawalRequests, nowMs, onReviewWithdrawal]);
 
   useEffect(() => {
     if (!open) return;
@@ -1121,14 +1125,28 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Withdrawal Service"
-                className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {(onRefreshAll || onRefreshPending) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleManualRefresh()}
+                    disabled={historyLoading}
+                    aria-label="Refresh withdrawals"
+                    className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{historyLoading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Withdrawal Service"
+                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 
@@ -1285,12 +1303,12 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {(activeTab === 'edit' || activeTab === 'recent') && onLoadHistory && (
+                      {(onLoadHistory || onRefreshAll || onRefreshPending) && (
                         <button
                           type="button"
-                          onClick={() => void onLoadHistory(true)}
+                          onClick={() => void handleManualRefresh()}
                           disabled={historyLoading}
-                          aria-label="Refresh withdrawal history"
+                          aria-label="Refresh withdrawals"
                           className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
@@ -1352,7 +1370,9 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No pending withdrawal requests within the 48-hour window.
+                            {historyLoading
+                              ? 'Loading pending withdrawal requests...'
+                              : 'No pending withdrawal requests loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }
@@ -1375,7 +1395,9 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No users with withdrawal history to edit.
+                            {historyLoading
+                              ? 'Loading withdrawal history...'
+                              : 'No users with withdrawal history loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }
@@ -1392,7 +1414,9 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No recent withdrawal history in the last 3 days.
+                            {historyLoading
+                              ? 'Loading recent withdrawal history...'
+                              : 'No recent withdrawal history loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }

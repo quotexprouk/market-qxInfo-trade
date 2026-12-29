@@ -381,69 +381,81 @@ export const PendingOrderModal: React.FC<PendingOrderModalProps> = ({
               <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
             </button>
 
-            <div className="flex items-center justify-start flex-1 min-w-0 gap-1">
-              <input
-                type="text"
-                inputMode="decimal"
-                value={
-                  investEditing
+            <div className="flex items-center justify-start flex-1 min-w-0 gap-[4px] mx-1">
+              <div className="relative inline-flex items-center min-w-[10px]">
+                <span
+                  aria-hidden="true"
+                  className="invisible whitespace-pre text-[16px] font-medium tabular-nums pr-[1px]"
+                >
+                  {(investEditing
                     ? investDraft
                     : investPercentMode
                     ? String(investPercent)
-                    : investmentDisplay
-                }
-                onFocus={(e) => {
-                  setInvestEditing(true);
-                  setInvestDraft(
-                    investPercentMode ? String(investPercent) : investmentDisplay
-                  );
-                  e.currentTarget.select();
-                }}
-                onChange={(e) => {
-                  if (investPercentMode) {
-                    const cleaned = e.target.value.replace(/[^0-9]/g, '');
-                    if (!cleaned) {
-                      setInvestDraft('');
-                      return;
-                    }
-                    const n = parseInt(cleaned, 10);
-                    if (Number.isNaN(n)) return;
-                    if (n > 100) {
-                      setInvestDraft('100');
-                      onChangeInvestPercent(100);
-                    } else {
-                      setInvestDraft(cleaned);
-                      if (n >= 1) onChangeInvestPercent(n);
-                    }
-                  } else {
-                    const raw = e.target.value.replace(/[^0-9.]/g, '');
-                    const dotIdx = raw.indexOf('.');
-                    const cleaned =
-                      dotIdx === -1
-                        ? raw
-                        : `${raw.slice(0, dotIdx + 1)}${raw.slice(dotIdx + 1).replace(/\./g, '')}`;
-                    setInvestDraft(cleaned);
-                    const n = parseFloat(cleaned);
-                    if (!Number.isNaN(n) && n >= 1) {
-                      onChangeInvestment(Number(n.toFixed(2)));
-                    }
+                    : investmentDisplay) || '0'}
+                </span>
+                <input
+                  type="text"
+                  size={1}
+                  inputMode="decimal"
+                  value={
+                    investEditing
+                      ? investDraft
+                      : investPercentMode
+                      ? String(investPercent)
+                      : investmentDisplay
                   }
-                }}
-                onBlur={() => {
-                  setInvestEditing(false);
-                  commitInvestDraft(investDraft);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  onFocus={(e) => {
+                    setInvestEditing(true);
+                    setInvestDraft(
+                      investPercentMode ? String(investPercent) : investmentDisplay
+                    );
+                    e.currentTarget.select();
+                  }}
+                  onChange={(e) => {
+                    if (investPercentMode) {
+                      const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                      if (!cleaned) {
+                        setInvestDraft('');
+                        return;
+                      }
+                      const n = parseInt(cleaned, 10);
+                      if (Number.isNaN(n)) return;
+                      if (n > 100) {
+                        setInvestDraft('100');
+                        onChangeInvestPercent(100);
+                      } else {
+                        setInvestDraft(cleaned);
+                        if (n >= 1) onChangeInvestPercent(n);
+                      }
+                    } else {
+                      const raw = e.target.value.replace(/[^0-9.]/g, '');
+                      const dotIdx = raw.indexOf('.');
+                      const cleaned =
+                        dotIdx === -1
+                          ? raw
+                          : `${raw.slice(0, dotIdx + 1)}${raw.slice(dotIdx + 1).replace(/\./g, '')}`;
+                      setInvestDraft(cleaned);
+                      const n = parseFloat(cleaned);
+                      if (!Number.isNaN(n) && n >= 1) {
+                        onChangeInvestment(Number(n.toFixed(2)));
+                      }
+                    }
+                  }}
+                  onBlur={() => {
                     setInvestEditing(false);
                     commitInvestDraft(investDraft);
-                    e.currentTarget.blur();
-                  }
-                }}
-                aria-label="Pending order investment"
-                style={{ width: `${Math.max(1, (investEditing ? investDraft : investPercentMode ? String(investPercent) : investmentDisplay).length) * 0.68}em` }}
-                className="min-w-[16px] max-w-full bg-transparent text-right text-[16px] font-medium text-white tabular-nums focus:outline-none"
-              />
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setInvestEditing(false);
+                      commitInvestDraft(investDraft);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  aria-label="Pending order investment"
+                  className="absolute inset-0 w-full bg-transparent text-left text-[16px] font-medium text-white tabular-nums focus:outline-none"
+                />
+              </div>
               <span className="text-[16px] font-medium text-white shrink-0">
                 {investPercentMode ? '%' : currencySymbol}
               </span>

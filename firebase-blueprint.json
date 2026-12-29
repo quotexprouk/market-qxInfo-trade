@@ -203,6 +203,11 @@
           "description": "Last live trade ID whose winning, draw, or early-close payout was synced to this wallet.",
           "maxLength": 64
         },
+        "lastCanceledWithdrawalId": {
+          "type": "string",
+          "description": "Last withdrawal request ID atomically canceled and refunded to this wallet by its owner.",
+          "maxLength": 64
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -1024,6 +1029,11 @@
         "deletedCount": {
           "type": "integer",
           "description": "Exact item count matching deletedIds.length."
+        },
+        "lastDepositMethod": {
+          "type": "string",
+          "description": "Permanent name of the user's deposited payment method retained even after history deletion or zero balance.",
+          "maxLength": 64
         },
         "updatedAt": {
           "type": "string",

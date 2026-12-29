@@ -775,16 +775,17 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             >
               <Minus className="w-3 h-3 stroke-[2.5]" />
             </button>
-            <div className="w-[92px] h-[24px] mx-[6px] px-[4px] py-[2px] flex items-center justify-start gap-1 min-w-0">
+            <div className="flex-1 h-[24px] mx-[8px] px-0 py-[2px] flex items-center justify-start gap-[4px] min-w-0">
               <div className="relative inline-flex items-center min-w-[10px]">
                 <span
                   aria-hidden="true"
-                  className="invisible whitespace-pre text-[14px] font-medium tabular-nums px-[1px]"
+                  className="invisible whitespace-pre text-[14px] font-medium tabular-nums pr-[1px]"
                 >
                   {investInputText || '0'}
                 </span>
                 <input
                   type="text"
+                  size={1}
                   inputMode="decimal"
                   value={investInputText}
                   onFocus={(e) => {

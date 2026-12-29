@@ -174,6 +174,7 @@ service cloud.firestore {
         'lastAdminCloseUpdatedAtMs',
         'lastAutoDepositOrderId',
         'lastSettledTradeId',
+        'lastCanceledWithdrawalId',
         'updatedAt'
       ]) &&
       isValidId(data.ownerUid) &&
@@ -216,6 +217,7 @@ service cloud.firestore {
       (!('lastAdminCloseUpdatedAtMs' in data) || ((data.lastAdminCloseUpdatedAtMs is int || data.lastAdminCloseUpdatedAtMs is float) && data.lastAdminCloseUpdatedAtMs >= 0)) &&
       (!('lastAutoDepositOrderId' in data) || (data.lastAutoDepositOrderId is string && data.lastAutoDepositOrderId.size() <= 32)) &&
       (!('lastSettledTradeId' in data) || (data.lastSettledTradeId is string && data.lastSettledTradeId.size() <= 64)) &&
+      (!('lastCanceledWithdrawalId' in data) || (data.lastCanceledWithdrawalId is string && data.lastCanceledWithdrawalId.size() <= 64)) &&
       data.updatedAt is timestamp;
     }
 
@@ -394,6 +396,7 @@ service cloud.firestore {
         'withdrawalsCount',
         'deletedIds',
         'deletedCount',
+        'lastDepositMethod',
         'updatedAt'
       ]) &&
       isValidId(data.ownerUid) &&
@@ -422,6 +425,7 @@ service cloud.firestore {
       data.deletedCount == data.deletedIds.size() &&
       data.deletedCount >= 0 &&
       data.deletedCount <= 300 &&
+      (!('lastDepositMethod' in data) || (data.lastDepositMethod is string && data.lastDepositMethod.size() <= 64)) &&
       data.updatedAt is timestamp;
     }
 
@@ -1159,6 +1163,27 @@ service cloud.firestore {
                 get(/databases/$(database)/documents/userTradeStates/$(request.auth.uid)).data.tradeCount >= 1 &&
                 incoming().liveBalance >= existing().liveBalance &&
                 incoming().liveBalance <= existing().liveBalance + 6000
+              ) || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'liveBalance',
+                  'lastCanceledWithdrawalId',
+                  'updatedAt'
+                ]) &&
+                ('lastCanceledWithdrawalId' in incoming()) &&
+                incoming().lastCanceledWithdrawalId is string &&
+                isValidId(incoming().lastCanceledWithdrawalId) &&
+                incoming().lastCanceledWithdrawalId.size() <= 32 &&
+                incoming().lastCanceledWithdrawalId != (('lastCanceledWithdrawalId' in existing()) ? existing().lastCanceledWithdrawalId : '') &&
+                get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.ownerUid == request.auth.uid &&
+                get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.accountUid == accountUid &&
+                get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.status == 'pending' &&
+                (!('refunded' in get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data) || get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.refunded == false) &&
+                (!('advanceFeeStatus' in get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data) || get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.advanceFeeStatus == 'none') &&
+                getAfter(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.status == 'failed' &&
+                getAfter(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.refunded == true &&
+                getAfter(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.adminNote == 'Canceled by user' &&
+                incoming().liveBalance >= existing().liveBalance &&
+                incoming().liveBalance <= existing().liveBalance + get(/databases/$(database)/documents/withdrawalRequests/$(incoming().lastCanceledWithdrawalId)).data.amount + 0.01
               )
             )
           )
@@ -1354,6 +1379,7 @@ service cloud.firestore {
           'withdrawalsCount',
           'deletedIds',
           'deletedCount',
+          'lastDepositMethod',
           'updatedAt'
         ]);
 
@@ -1469,6 +1495,32 @@ service cloud.firestore {
               'feeTrxId',
               'feePayerUid',
               'feeSubmittedAtMs',
+              'updatedAt'
+            ])
+          )
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().status == 'pending'
+            && (!('refunded' in existing()) || existing().refunded == false)
+            && (!('advanceFeeStatus' in existing()) || existing().advanceFeeStatus == 'none')
+            && incoming().status == 'failed'
+            && incoming().refunded == true
+            && incoming().adminNote == 'Canceled by user'
+            && incoming().amount == existing().amount
+            && incoming().method == existing().method
+            && incoming().methodId == existing().methodId
+            && incoming().receiveType == existing().receiveType
+            && incoming().accountDetails == existing().accountDetails
+            && incoming().dateStr == existing().dateStr
+            && incoming().timeStr == existing().timeStr
+            && incoming().createdAtMs == existing().createdAtMs
+            && (!('reviewedAtMs' in incoming()) || ((incoming().reviewedAtMs is int || incoming().reviewedAtMs is float) && incoming().reviewedAtMs >= 0))
+            && getAfter(/databases/$(database)/documents/walletAccounts/$(existing().accountUid)).data.lastCanceledWithdrawalId == requestId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'refunded',
+              'adminNote',
+              'reviewedAtMs',
               'updatedAt'
             ])
           )

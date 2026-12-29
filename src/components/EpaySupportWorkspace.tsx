@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowLeft,
@@ -118,6 +119,8 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
       setLoadingChats(false);
     }
   };
+
+  useManualPullRefresh(open, 'epay-support', 'Refreshing support chats...', handleLoadChats);
 
   const selectedChat = useMemo(
     () => chats.find((c) => c.chatId === selectedChatId) ?? null,

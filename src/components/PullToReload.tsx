@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { getActiveManualPullRefresh } from '../utils/manualPullRefresh';
 
 const ENGAGE_PX = 18;
 const TRIGGER_PX = 76;
@@ -45,28 +46,26 @@ function areAncestorsAtTop(target: EventTarget | null): boolean {
   return true;
 }
 
-function isExcludedTarget(target: EventTarget | null): boolean {
+function isExcludedTarget(target: EventTarget | null, allowInsideModal: boolean): boolean {
   const el = target instanceof Element ? target : null;
   if (!el) return false;
-  return Boolean(
-    el.closest(
-      [
-        'input',
-        'textarea',
-        'select',
-        '[contenteditable="true"]',
-        'canvas',
-        '.touch-none',
-        '[aria-label="Advance chart preview"]',
-        '[data-no-pull-refresh]',
-        '[role="dialog"]',
-        '[aria-modal="true"]',
-        '.qx-account-panel',
-        '.qx-notif-dropdown',
-        '.qx-notif-mobile-sheet',
-      ].join(',')
-    )
-  );
+  const selectors = [
+    'input',
+    'textarea',
+    'select',
+    '[contenteditable="true"]',
+    'canvas',
+    '.touch-none',
+    '[aria-label="Advance chart preview"]',
+    '[data-no-pull-refresh]',
+    '.qx-account-panel',
+    '.qx-notif-dropdown',
+    '.qx-notif-mobile-sheet',
+  ];
+  if (!allowInsideModal) {
+    selectors.push('[role="dialog"]', '[aria-modal="true"]');
+  }
+  return Boolean(el.closest(selectors.join(',')));
 }
 
 function computePullPx(rawDy: number): number {
@@ -76,8 +75,9 @@ function computePullPx(rawDy: number): number {
 }
 
 export const PullToReload: React.FC = () => {
-  const [phase, setPhase] = useState<'idle' | 'pulling' | 'reloading'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'pulling' | 'reloading' | 'manualRefreshing'>('idle');
   const [armed, setArmed] = useState(false);
+  const [manualLabel, setManualLabel] = useState('Refreshing...');
 
   const indicatorRef = useRef<HTMLDivElement>(null);
   const progressArcRef = useRef<SVGCircleElement>(null);
@@ -152,6 +152,30 @@ export const PullToReload: React.FC = () => {
     const triggerFullReload = () => {
       const st = stateRef.current;
       if (st.reloading) return;
+      const customHandler = getActiveManualPullRefresh();
+      if (customHandler) {
+        st.reloading = true;
+        st.active = false;
+        st.engaged = false;
+        st.identifier = null;
+        setArmedSafe(false);
+        applyVisual(0, true);
+        setManualLabel(customHandler.label || 'Refreshing...');
+        setPhase('manualRefreshing');
+        Promise.resolve(customHandler.onRefresh())
+          .catch(() => {
+            // Errors are surfaced by each individual section
+          })
+          .finally(() => {
+            reloadTimerRef.current = window.setTimeout(() => {
+              reloadTimerRef.current = null;
+              stateRef.current.reloading = false;
+              setPhase('idle');
+            }, 220);
+          });
+        return;
+      }
+
       st.reloading = true;
       st.active = false;
       st.engaged = false;
@@ -180,12 +204,14 @@ export const PullToReload: React.FC = () => {
       if (stateRef.current.reloading || document.hidden) return;
       if (!isMobileTouchDevice()) return;
       if (e.touches.length !== 1) return;
-      if (!isAtDocumentTop()) return;
-      if (isExcludedTarget(e.target)) return;
+      const hasCustomHandler = Boolean(getActiveManualPullRefresh());
+      if (!hasCustomHandler && !isAtDocumentTop()) return;
+      if (isExcludedTarget(e.target, hasCustomHandler)) return;
       if (!areAncestorsAtTop(e.target)) return;
 
       const t = e.touches[0];
-      if (t.clientY > window.innerHeight * 0.2) return;
+      const maxStartY = hasCustomHandler ? window.innerHeight * 0.55 : window.innerHeight * 0.2;
+      if (t.clientY > maxStartY) return;
       stateRef.current.active = true;
       stateRef.current.engaged = false;
       stateRef.current.identifier = t.identifier;
@@ -224,7 +250,8 @@ export const PullToReload: React.FC = () => {
           return;
         }
         // Re-verify still at absolute top before engaging
-        if (!isAtDocumentTop() || !areAncestorsAtTop(e.target)) {
+        const hasCustomHandler = Boolean(getActiveManualPullRefresh());
+        if ((!hasCustomHandler && !isAtDocumentTop()) || !areAncestorsAtTop(e.target)) {
           resetGesture(false);
           return;
         }
@@ -308,8 +335,8 @@ export const PullToReload: React.FC = () => {
           transform: 'translate3d(-50%, 0px, 0)',
           opacity: 0,
         }}
-        className={`md:hidden fixed left-1/2 z-[140] w-[42px] h-[42px] rounded-full bg-white shadow-[0_6px_22px_rgba(0,0,0,0.38)] flex items-center justify-center pointer-events-none select-none will-change-transform ${
-          phase === 'reloading' ? 'opacity-0 invisible' : ''
+        className={`fixed left-1/2 z-[260] w-[42px] h-[42px] rounded-full bg-white shadow-[0_6px_22px_rgba(0,0,0,0.38)] flex items-center justify-center pointer-events-none select-none will-change-transform ${
+          phase === 'reloading' || phase === 'manualRefreshing' ? 'opacity-0 invisible' : ''
         }`}
       >
         <svg viewBox="0 0 36 36" className="w-[36px] h-[36px]" aria-hidden="true">
@@ -341,6 +368,23 @@ export const PullToReload: React.FC = () => {
           className="absolute w-[18px] h-[18px] bg-[#EC3B36] [mask-image:url('/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png')] [mask-size:contain] [mask-repeat:no-repeat] [mask-position:center] [-webkit-mask-image:url('/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png')] [-webkit-mask-size:contain] [-webkit-mask-repeat:no-repeat] [-webkit-mask-position:center]"
         />
       </div>
+
+      {/* Compact in-place spinner pill for manual admin section refreshes */}
+      {phase === 'manualRefreshing' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 -translate-x-1/2 z-[260] pointer-events-none select-none"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
+        >
+          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#13192B]/95 border border-[#0095FF]/45 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md">
+            <span className="w-4 h-4 rounded-full border-2 border-[#0095FF]/30 border-t-[#0095FF] animate-spin" />
+            <span className="text-[12px] font-bold text-[#DCEBFF] whitespace-nowrap">
+              {manualLabel}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Full-page dark striped reload skeleton + centered Quotex circular spinner matching reference video */}
       {phase === 'reloading' && (

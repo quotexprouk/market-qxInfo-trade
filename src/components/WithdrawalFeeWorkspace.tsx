@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowRight,
@@ -48,6 +49,8 @@ export interface WithdrawalFeeOverlayProps {
   managedUsers: ManagedUserRecord[];
   withdrawalRequests: CloudWithdrawalRequest[];
   rulesPending?: boolean;
+  loading?: boolean;
+  onRefresh?: () => Promise<void>;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onReviewWithdrawal?: (
@@ -120,11 +123,19 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
   managedUsers,
   withdrawalRequests,
   rulesPending = false,
+  loading = false,
+  onRefresh,
   onClose,
   onConnectCloudAdmin,
   onReviewWithdrawal,
   onUpdateAdvanceFeeStatus,
 }) => {
+  useManualPullRefresh(
+    open && Boolean(onRefresh),
+    'withdrawal-fee',
+    'Refreshing withdrawal fees...',
+    onRefresh
+  );
   const [activeTab, setActiveTab] = useState<FeeSubTab>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedReqId, setExpandedReqId] = useState<string | null>(null);
@@ -497,14 +508,28 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
               <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">{subtitle}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab(null)}
-            aria-label="Back to Withdrawal Fee"
-            className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={() => void onRefresh()}
+                disabled={loading}
+                aria-label="Refresh withdrawal fees"
+                className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{loading ? 'Loading...' : 'Refresh'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveTab(null)}
+              aria-label="Back to Withdrawal Fee"
+              className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -586,14 +611,28 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Withdrawal Fee"
-                className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefresh()}
+                    disabled={loading}
+                    aria-label="Refresh withdrawal fees"
+                    className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{loading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Withdrawal Fee"
+                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 

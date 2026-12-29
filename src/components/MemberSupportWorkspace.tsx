@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowLeft,
@@ -124,6 +125,8 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
       setLoadingTickets(false);
     }
   };
+
+  useManualPullRefresh(open, 'member-support', 'Refreshing support tickets...', handleLoadTickets);
 
   const selectedTicket = useMemo(
     () => tickets.find((t) => t.ticketId === selectedTicketId) ?? null,

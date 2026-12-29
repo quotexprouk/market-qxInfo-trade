@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -121,6 +122,8 @@ export interface DepositServiceOverlayProps {
   rulesPending?: boolean;
   historyLoading?: boolean;
   onLoadHistory?: (force?: boolean) => Promise<void> | void;
+  onRefreshAll?: () => Promise<void>;
+  onRefreshPending?: () => Promise<void>;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onReviewDeposit: (
@@ -265,6 +268,8 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
   rulesPending = false,
   historyLoading = false,
   onLoadHistory,
+  onRefreshAll,
+  onRefreshPending,
   onClose,
   onConnectCloudAdmin,
   onReviewDeposit,
@@ -286,7 +291,30 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const autoExpiredIdsRef = useRef<Set<string>>(new Set());
+  const handleManualRefresh = async () => {
+    if (activeTab === 'pending') {
+      if (onRefreshPending) await onRefreshPending();
+      else if (onRefreshAll) await onRefreshAll();
+    } else if (activeTab === 'edit' || activeTab === 'recent') {
+      if (onLoadHistory) await onLoadHistory(true);
+      else if (onRefreshAll) await onRefreshAll();
+    } else if (onRefreshAll) {
+      await onRefreshAll();
+    } else if (onRefreshPending) {
+      await onRefreshPending();
+    }
+  };
+
+  useManualPullRefresh(
+    open && Boolean(onRefreshAll || onRefreshPending || onLoadHistory),
+    'deposit-service',
+    activeTab === 'pending'
+      ? 'Refreshing pending deposits...'
+      : activeTab === 'edit' || activeTab === 'recent'
+      ? 'Refreshing deposit history...'
+      : 'Refreshing deposits...',
+    handleManualRefresh
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -305,10 +333,7 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
     setExpandedUserKey(null);
     setExpandedReqId(null);
     setFeedback(null);
-    if (open && (activeTab === 'edit' || activeTab === 'recent')) {
-      void onLoadHistory?.(false);
-    }
-  }, [activeTab, open, onLoadHistory]);
+  }, [activeTab, open]);
 
   // Local clock tick for 1-hour pending countdown and 3-day retention (zero Firestore reads)
   useEffect(() => {
@@ -317,28 +342,6 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
     const timer = window.setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => window.clearInterval(timer);
   }, [open, activeTab]);
-
-  // Auto-fail expired (>1h) pending deposits once per orderId while Super Admin has Deposit Service open
-  useEffect(() => {
-    if (!open || !isCloudAdminConnected) return;
-    const expired = depositRequests.filter(
-      (req) =>
-        req.status === 'pending' &&
-        isDepositPendingExpired(req.createdAtMs, req.status, nowMs) &&
-        !autoExpiredIdsRef.current.has(req.orderId)
-    );
-    if (expired.length === 0) return;
-
-    for (const req of expired.slice(0, 15)) {
-      autoExpiredIdsRef.current.add(req.orderId);
-      void onReviewDeposit(req, 'failed', {
-        adminNote: 'Expired after 1 hour',
-        creditLiveBalance: false,
-      }).catch(() => {
-        // Ignore transient network errors; UI already hides expired pending deposits
-      });
-    }
-  }, [open, isCloudAdminConnected, depositRequests, nowMs, onReviewDeposit]);
 
   useEffect(() => {
     if (!open) return;
@@ -1093,14 +1096,28 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Deposit Service"
-                className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {(onRefreshAll || onRefreshPending) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleManualRefresh()}
+                    disabled={historyLoading}
+                    aria-label="Refresh deposits"
+                    className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{historyLoading ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Deposit Service"
+                  className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 
@@ -1254,12 +1271,12 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {(activeTab === 'edit' || activeTab === 'recent') && onLoadHistory && (
+                      {(onLoadHistory || onRefreshAll || onRefreshPending) && (
                         <button
                           type="button"
-                          onClick={() => void onLoadHistory(true)}
+                          onClick={() => void handleManualRefresh()}
                           disabled={historyLoading}
-                          aria-label="Refresh deposit history"
+                          aria-label="Refresh deposits"
                           className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
@@ -1320,7 +1337,9 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No pending deposit requests right now.
+                            {historyLoading
+                              ? 'Loading pending deposit requests...'
+                              : 'No pending deposit requests loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }
@@ -1342,7 +1361,9 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No users with deposit history in the last 3 days.
+                            {historyLoading
+                              ? 'Loading deposit history...'
+                              : 'No users with deposit history loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }
@@ -1359,7 +1380,9 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                       if (list.length === 0) {
                         return (
                           <div className="py-16 text-center text-[#8E96B0] text-[13px] bg-[#1D2231] border border-[#2C3348] rounded-[9px]">
-                            No deposit history in the last 3 days.
+                            {historyLoading
+                              ? 'Loading recent deposit history...'
+                              : 'No deposit history loaded. Pull down from the top or tap Refresh.'}
                           </div>
                         );
                       }

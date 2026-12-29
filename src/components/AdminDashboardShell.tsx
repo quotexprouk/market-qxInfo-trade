@@ -36,6 +36,9 @@ interface AdminDashboardShellProps {
   onlineUsersCount: number;
   pendingDepositsCount: number;
   pendingWithdrawalsCount: number;
+  usersLoaded?: boolean;
+  depositsLoaded?: boolean;
+  withdrawalsLoaded?: boolean;
   onGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
   onSwitchAccount: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -76,6 +79,9 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
   onlineUsersCount,
   pendingDepositsCount,
   pendingWithdrawalsCount,
+  usersLoaded = false,
+  depositsLoaded = false,
+  withdrawalsLoaded = false,
   onGoogleSignIn,
   onSwitchAccount,
   onLogout,
@@ -509,9 +515,9 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 mt-1">
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#6EE7B7]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2CE07F]" />
-                  Live Sync
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#7AD0FF]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+                  Manual Refresh
                 </span>
                 {authEmail && (
                   <span className="text-[10.5px] text-[#7D8BA7] truncate max-w-[160px] sm:max-w-[240px] hidden sm:inline">
@@ -574,7 +580,7 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                   Total Users
                 </div>
                 <div className="text-[18px] sm:text-[21px] font-extrabold text-white tabular-nums leading-tight mt-0.5">
-                  {totalUsersCount}
+                  {usersLoaded ? totalUsersCount : '—'}
                 </div>
               </div>
               <div className="w-9 h-9 rounded-[10px] bg-[#0095FF]/14 border border-[#0095FF]/35 flex items-center justify-center shrink-0">
@@ -588,7 +594,7 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                   Online Now
                 </div>
                 <div className="text-[18px] sm:text-[21px] font-extrabold text-[#49EA8F] tabular-nums leading-tight mt-0.5">
-                  {onlineUsersCount}
+                  {usersLoaded ? onlineUsersCount : '—'}
                 </div>
               </div>
               <div className="w-9 h-9 rounded-[10px] bg-[#0FAF59]/14 border border-[#0FAF59]/35 flex items-center justify-center shrink-0">
@@ -603,10 +609,10 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                 </div>
                 <div
                   className={`text-[18px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
-                    pendingDepositsCount > 0 ? 'text-[#FCD34D]' : 'text-white'
+                    depositsLoaded && pendingDepositsCount > 0 ? 'text-[#FCD34D]' : 'text-white'
                   }`}
                 >
-                  {pendingDepositsCount}
+                  {depositsLoaded ? pendingDepositsCount : '—'}
                 </div>
               </div>
               <div className="w-9 h-9 rounded-[10px] bg-[#F59E0B]/14 border border-[#F59E0B]/35 flex items-center justify-center shrink-0">
@@ -621,10 +627,10 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                 </div>
                 <div
                   className={`text-[18px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
-                    pendingWithdrawalsCount > 0 ? 'text-[#FF9B92]' : 'text-white'
+                    withdrawalsLoaded && pendingWithdrawalsCount > 0 ? 'text-[#FF9B92]' : 'text-white'
                   }`}
                 >
-                  {pendingWithdrawalsCount}
+                  {withdrawalsLoaded ? pendingWithdrawalsCount : '—'}
                 </div>
               </div>
               <div className="w-9 h-9 rounded-[10px] bg-[#EC5543]/14 border border-[#EC5543]/35 flex items-center justify-center shrink-0">

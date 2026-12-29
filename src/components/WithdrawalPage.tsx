@@ -31,8 +31,10 @@ import {
   isTransactionTombstoned,
   loadDeletedHistoryIds,
   loadLocalWithdrawals,
+  loadSavedDepositMethod,
   mergeFinancialHistory,
   saveLocalWithdrawals,
+  saveSavedDepositMethod,
 } from '../utils/financialHistory';
 import {
   CRYPTO_DEPOSIT_METHODS,
@@ -298,6 +300,7 @@ interface WithdrawalPageProps {
   cloudRequests?: CloudWithdrawalRequest[];
   cloudDeposits?: CloudDepositRequest[];
   depositHistory?: FinancialTransactionRecord[];
+  savedDepositMethod?: string;
   deletedIds?: string[];
   historyVersion?: number;
   onSubmitCloudWithdrawal?: (req: {
@@ -313,6 +316,9 @@ interface WithdrawalPageProps {
     receiveType: string;
     accountDetails: string;
   }) => Promise<boolean>;
+  onCancelCloudWithdrawal?: (
+    item: FinancialTransactionRecord
+  ) => Promise<{ ok: boolean; refundedAmount: number; message: string }>;
   onWithdraw: (amount: number) => void;
   onRefundWithdrawal?: (amount: number) => void;
   onNavigateTab: (tab: WorkspaceSubTab) => void;
@@ -343,9 +349,11 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   cloudRequests,
   cloudDeposits,
   depositHistory = [],
+  savedDepositMethod = '',
   deletedIds,
   historyVersion = 0,
   onSubmitCloudWithdrawal,
+  onCancelCloudWithdrawal,
   onWithdraw,
   onRefundWithdrawal,
   onNavigateTab,
@@ -439,6 +447,7 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   const [otpEmailDetailsOpen, setOtpEmailDetailsOpen] = useState<boolean>(false);
   const [withdrawalSuccessVisible, setWithdrawalSuccessVisible] = useState<boolean>(false);
   const [isSubmittingDirect, setIsSubmittingDirect] = useState<boolean>(false);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
 
   const methodMenuRef = useRef<HTMLDivElement>(null);
   const receiveMenuRef = useRef<HTMLDivElement>(null);
@@ -571,15 +580,64 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     return ids;
   }, [cloudRequests]);
 
-  const handleCancelPendingWithdrawal = (item: FinancialTransactionRecord) => {
+  const handleCancelPendingWithdrawal = async (item: FinancialTransactionRecord) => {
     if (
+      cancelingId ||
       item.type !== 'withdrawal' ||
       item.status !== 'pending' ||
-      cloudPendingIds.has(item.id) ||
       (item.advanceFeeStatus && item.advanceFeeStatus !== 'none')
     ) {
       return;
     }
+
+    const isCloudPending = cloudPendingIds.has(item.id);
+    if (isCloudPending && onCancelCloudWithdrawal) {
+      setCancelingId(item.id);
+      setFeedback(null);
+      try {
+        const res = await onCancelCloudWithdrawal(item);
+        if (!res.ok) {
+          setFeedback({ kind: 'error', text: res.message || 'Unable to cancel withdrawal.' });
+          return;
+        }
+        setRequests((prev) => {
+          let found = false;
+          const next = prev.map((req) => {
+            if (req.id !== item.id) return req;
+            found = true;
+            return {
+              ...req,
+              status: 'failed' as const,
+              canceledByUser: true,
+              refunded: true,
+            };
+          });
+          if (!found) {
+            next.unshift({
+              id: item.id,
+              dateStr: item.dateStr,
+              timeStr: item.timeStr,
+              createdAtMs: item.createdAtMs,
+              status: 'failed',
+              method: item.method,
+              amount: item.amount,
+              receiveType: item.receiveType,
+              accountDetails: item.accountDetails,
+              canceledByUser: true,
+              refunded: true,
+            });
+          }
+          saveLocalWithdrawals(accountId, next);
+          return next;
+        });
+        setWithdrawalSuccessVisible(false);
+        setFeedback({ kind: 'success', text: 'Withdrawal canceled and balance refunded.' });
+      } finally {
+        setCancelingId(null);
+      }
+      return;
+    }
+
     let shouldRefund = false;
     setRequests((prev) => {
       let found = false;
@@ -651,14 +709,48 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  // Permanently resolve the user's deposited method even after history deletion, expiry, or zero balance.
+  const resolvedDepositMethodName = useMemo<string>(() => {
+    const rawSucceeded: Array<{ method: string; createdAtMs: number; idNum: number }> = [];
+    for (const d of depositHistory) {
+      if (d.type === 'deposit' && d.status === 'succeeded' && d.method?.trim()) {
+        rawSucceeded.push({
+          method: d.method.trim(),
+          createdAtMs: d.createdAtMs || 0,
+          idNum: Number(d.id) || 0,
+        });
+      }
+    }
+    if (cloudDeposits && cloudDeposits.length > 0) {
+      for (const cd of cloudDeposits) {
+        if (cd.status === 'succeeded' && cd.method?.trim()) {
+          rawSucceeded.push({
+            method: cd.method.trim(),
+            createdAtMs: cd.createdAtMs || 0,
+            idNum: Number(cd.orderId) || 0,
+          });
+        }
+      }
+    }
+    rawSucceeded.sort((a, b) => b.createdAtMs - a.createdAtMs || b.idNum - a.idNum);
+    if (rawSucceeded[0]?.method) {
+      return rawSucceeded[0].method;
+    }
+    const fromProp = String(savedDepositMethod || '').trim();
+    if (fromProp) return fromProp;
+    return loadSavedDepositMethod(accountId);
+  }, [depositHistory, cloudDeposits, savedDepositMethod, accountId]);
+
+  useEffect(() => {
+    if (resolvedDepositMethodName) {
+      saveSavedDepositMethod(accountId, resolvedDepositMethodName);
+    }
+  }, [accountId, resolvedDepositMethodName]);
+
   const lockedDepositMethod = useMemo<WithdrawalMethodOption | null>(() => {
-    const succeededDeposits = combinedHistory
-      .filter((d) => d.type === 'deposit' && d.status === 'succeeded')
-      .sort((a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id));
-    const latestSucceeded = succeededDeposits[0];
-    if (!latestSucceeded) return null;
-    return matchDepositMethodToWithdrawal(latestSucceeded.method);
-  }, [combinedHistory]);
+    if (!resolvedDepositMethodName) return null;
+    return matchDepositMethodToWithdrawal(resolvedDepositMethodName);
+  }, [resolvedDepositMethodName]);
 
   const availableMethods = useMemo<WithdrawalMethodOption[]>(
     () => (lockedDepositMethod ? [lockedDepositMethod] : []),
@@ -1668,15 +1760,14 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                                   financial operator. Please wait - the funds should be received
                                   within 48 hours.
                                 </div>
-                                {!cloudPendingIds.has(tx.id) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelPendingWithdrawal(tx)}
-                                    className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
-                                  >
-                                    Cancel
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  disabled={cancelingId === tx.id}
+                                  onClick={() => void handleCancelPendingWithdrawal(tx)}
+                                  className="h-[32px] px-[16px] rounded-[5px] bg-[#33394A] hover:bg-[#41485D] disabled:opacity-60 border border-[#454C61] text-white text-[12px] font-medium cursor-pointer transition-colors"
+                                >
+                                  {cancelingId === tx.id ? 'Canceling...' : 'Cancel'}
+                                </button>
                               </>
                             )}
                           </div>

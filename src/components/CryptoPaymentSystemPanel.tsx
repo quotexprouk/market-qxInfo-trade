@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -18,11 +18,12 @@ import {
   CryptoWalletRecord,
   DEFAULT_CRYPTO_WALLETS,
   deleteCryptoWallet,
+  fetchCryptoWalletsOnce,
   sanitizeCryptoQrImage,
   saveCryptoWallet,
   seedDefaultCryptoWallets,
-  subscribeCryptoWallets,
 } from '../firebase';
+import { useManualPullRefresh } from '../utils/manualPullRefresh';
 
 interface CryptoPaymentSystemPanelProps {
   isSuperAdmin: boolean;
@@ -70,6 +71,8 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
 }) => {
   const [wallets, setWallets] = useState<CryptoWalletRecord[]>(DEFAULT_CRYPTO_WALLETS);
   const [isFromCloud, setIsFromCloud] = useState(false);
+  const [hasLoadedCloud, setHasLoadedCloud] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<WalletFormState>(EMPTY_FORM);
@@ -82,18 +85,36 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const unsub = subscribeCryptoWallets(
-      (list, fromCloud) => {
-        setWallets(list);
-        setIsFromCloud(fromCloud);
-      },
-      () => {
-        // Silently keep defaults if rules are syncing
-      }
-    );
-    return () => unsub();
+  const handleRefreshWallets = useCallback(async () => {
+    setLoading(true);
+    setFeedback(null);
+    try {
+      const res = await fetchCryptoWalletsOnce();
+      setWallets(res.wallets);
+      setIsFromCloud(res.isFromCloud);
+      setHasLoadedCloud(true);
+      setFeedback({
+        ok: true,
+        msg: res.isFromCloud
+          ? `Loaded ${res.wallets.length} crypto network(s) from cloud.`
+          : 'No cloud wallets saved yet — showing built-in 4 defaults.',
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message.slice(0, 160) : 'Failed to refresh crypto wallets.',
+      });
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useManualPullRefresh(
+    true,
+    'crypto-payment-system',
+    'Refreshing crypto wallets...',
+    handleRefreshWallets
+  );
 
   const handleCopy = (id: string, text: string) => {
     if (navigator.clipboard?.writeText) {
@@ -174,7 +195,7 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
     const walletId = editingId || form.walletId.trim() || makeWalletId(asset, network);
     setSaving(true);
     try {
-      await saveCryptoWallet({
+      const savedRecord = await saveCryptoWallet({
         walletId,
         asset,
         network,
@@ -187,6 +208,14 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
         enabled: form.enabled,
         sortOrder: Number(form.sortOrder) || 50,
       });
+      setWallets((prev) => {
+        const next = prev.some((w) => w.walletId === savedRecord.walletId)
+          ? prev.map((w) => (w.walletId === savedRecord.walletId ? savedRecord : w))
+          : [...prev, savedRecord];
+        return [...next].sort((a, b) => a.sortOrder - b.sortOrder || a.asset.localeCompare(b.asset));
+      });
+      setIsFromCloud(true);
+      setHasLoadedCloud(true);
       setFormOpen(false);
       setEditingId(null);
       setFeedback({
@@ -211,7 +240,7 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
     setBusyId(wallet.walletId);
     setFeedback(null);
     try {
-      await saveCryptoWallet({
+      const updatedRecord = await saveCryptoWallet({
         walletId: wallet.walletId,
         asset: wallet.asset,
         network: wallet.network,
@@ -224,6 +253,11 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
         enabled: !wallet.enabled,
         sortOrder: wallet.sortOrder,
       });
+      setWallets((prev) =>
+        prev.map((w) => (w.walletId === updatedRecord.walletId ? updatedRecord : w))
+      );
+      setIsFromCloud(true);
+      setHasLoadedCloud(true);
       setFeedback({
         ok: true,
         msg: `${wallet.asset} (${wallet.network}) turned ${!wallet.enabled ? 'ON' : 'OFF'} live.`,
@@ -244,6 +278,7 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
     setFeedback(null);
     try {
       await deleteCryptoWallet(wallet.walletId);
+      setWallets((prev) => prev.filter((w) => w.walletId !== wallet.walletId));
       setConfirmDeleteId(null);
       setFeedback({ ok: true, msg: `${wallet.asset} (${wallet.network}) removed.` });
     } catch (err) {
@@ -262,6 +297,9 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
     setFeedback(null);
     try {
       await seedDefaultCryptoWallets();
+      setWallets(DEFAULT_CRYPTO_WALLETS);
+      setIsFromCloud(true);
+      setHasLoadedCloud(true);
       setFeedback({
         ok: true,
         msg: 'All 4 default Binance crypto QR & address sets saved to cloud.',
@@ -298,37 +336,53 @@ export const CryptoPaymentSystemPanel: React.FC<CryptoPaymentSystemPanelProps> =
                     : 'bg-[#F0B90B]/15 border-[#F0B90B]/45 text-[#F0B90B]'
                 }`}
               >
-                {isFromCloud ? 'Live Cloud Synced' : 'Built-in 4 Defaults'}
+                {isFromCloud
+                  ? 'Cloud Loaded'
+                  : hasLoadedCloud
+                  ? 'Built-in 4 Defaults'
+                  : 'Pull or Refresh to Load'}
               </span>
             </div>
             <p className="text-[11.5px] text-[#8E96B0] mt-0.5">
-              Changes saved here immediately update the QR code &amp; deposit address shown to users in Binance / Crypto Deposits.
+              Pull down or tap Refresh to load cloud wallets. Changes saved here immediately update QR codes &amp; addresses for users.
             </p>
           </div>
         </div>
 
-        {isSuperAdmin && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleSyncDefaults()}
-              disabled={saving}
-              className="h-[36px] px-3 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-[#DCE1EE] text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${saving ? 'animate-spin' : ''}`} />
-              <span>Sync 4 Defaults</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewForm}
-              disabled={saving}
-              className="h-[36px] px-3.5 rounded-[7px] bg-[#F0B90B] hover:bg-[#F7C628] text-[#0B0E11] text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add New QR &amp; Address</span>
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleRefreshWallets()}
+            disabled={loading || saving}
+            className="h-[36px] px-3 rounded-[7px] bg-[#14253B] hover:bg-[#1B3352] border border-[#0095FF]/50 text-[#4DB8FF] text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+
+          {isSuperAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleSyncDefaults()}
+                disabled={saving || loading}
+                className="h-[36px] px-3 rounded-[7px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-[#DCE1EE] text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${saving ? 'animate-spin' : ''}`} />
+                <span>Sync 4 Defaults</span>
+              </button>
+              <button
+                type="button"
+                onClick={openNewForm}
+                disabled={saving || loading}
+                className="h-[36px] px-3.5 rounded-[7px] bg-[#F0B90B] hover:bg-[#F7C628] text-[#0B0E11] text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add New QR &amp; Address</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {feedback && (
