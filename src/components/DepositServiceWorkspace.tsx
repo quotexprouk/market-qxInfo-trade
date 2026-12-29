@@ -13,6 +13,7 @@ import {
   Copy,
   Edit3,
   History,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -118,6 +119,8 @@ export interface DepositServiceOverlayProps {
   managedUsers: ManagedUserRecord[];
   depositRequests: CloudDepositRequest[];
   rulesPending?: boolean;
+  historyLoading?: boolean;
+  onLoadHistory?: (force?: boolean) => Promise<void> | void;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onReviewDeposit: (
@@ -260,6 +263,8 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
   managedUsers,
   depositRequests,
   rulesPending = false,
+  historyLoading = false,
+  onLoadHistory,
   onClose,
   onConnectCloudAdmin,
   onReviewDeposit,
@@ -300,7 +305,10 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
     setExpandedUserKey(null);
     setExpandedReqId(null);
     setFeedback(null);
-  }, [activeTab]);
+    if (open && (activeTab === 'edit' || activeTab === 'recent')) {
+      void onLoadHistory?.(false);
+    }
+  }, [activeTab, open, onLoadHistory]);
 
   // Local clock tick for 1-hour pending countdown and 3-day retention (zero Firestore reads)
   useEffect(() => {
@@ -1245,14 +1253,28 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab(null)}
-                      aria-label="Back to Deposit Service"
-                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {(activeTab === 'edit' || activeTab === 'recent') && onLoadHistory && (
+                        <button
+                          type="button"
+                          onClick={() => void onLoadHistory(true)}
+                          disabled={historyLoading}
+                          aria-label="Refresh deposit history"
+                          className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+                          <span className="hidden sm:inline">{historyLoading ? 'Loading...' : 'Refresh'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(null)}
+                        aria-label="Back to Deposit Service"
+                        className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </header>
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { CurrencyCode, TradeOrder } from '../types/trading';
 import { SubNavHeader, WorkspaceSubTab } from './WorkspacePages';
@@ -18,7 +18,12 @@ interface AnalyticsPageProps {
   onToggleBalanceHidden: () => void;
   onNavigateTab: (tab: WorkspaceSubTab) => void;
   onOpenExchangeCurrency: () => void;
+  loading?: boolean;
+  onRefreshAnalytics?: () => Promise<void> | void;
 }
+
+const ANALYTICS_AUTO_SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
+const ANALYTICS_LAST_SYNC_KEY_PREFIX = 'qx_analytics_last_sync_ms_v1_';
 
 type AnalyticsPeriod = 'Month' | 'Week' | 'Today';
 
@@ -170,8 +175,10 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   onToggleBalanceHidden,
   onNavigateTab,
   onOpenExchangeCurrency,
+  loading: _loading = false,
+  onRefreshAnalytics,
 }) => {
-  const [period, setPeriod] = useState<AnalyticsPeriod>('Month');
+  const [period, setPeriod] = useState<AnalyticsPeriod>('Today');
   const [hoveredTopSlice, setHoveredTopSlice] = useState<string | null>(null);
   const [hoveredDistSlice, setHoveredDistSlice] = useState<string | null>(null);
   const [hoveredPnlBar, setHoveredPnlBar] = useState<{
@@ -180,21 +187,79 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     idx: number;
   } | null>(null);
 
+  const onRefreshRef = useRef(onRefreshAnalytics);
+  onRefreshRef.current = onRefreshAnalytics;
+  const didHandleReloadRef = useRef(false);
+
+  // Auto-load analytics from Firestore ONCE every 3 hours (no live sync, no Refresh button),
+  // or once immediately if the user manually reloaded the browser from the top bar.
+  useEffect(() => {
+    const syncKey = `${ANALYTICS_LAST_SYNC_KEY_PREFIX}${accountId || 'guest'}`;
+
+    const runSyncIfDue = (forceReload = false) => {
+      const fn = onRefreshRef.current;
+      if (!fn) return;
+      const now = Date.now();
+      let lastSyncMs = 0;
+      try {
+        lastSyncMs = Number(window.localStorage.getItem(syncKey) || '0') || 0;
+      } catch {
+        lastSyncMs = 0;
+      }
+      if (forceReload || !lastSyncMs || now - lastSyncMs >= ANALYTICS_AUTO_SYNC_INTERVAL_MS) {
+        try {
+          window.localStorage.setItem(syncKey, String(now));
+        } catch {
+          // Ignore storage error
+        }
+        void fn();
+      }
+    };
+
+    let isManualReload = false;
+    if (!didHandleReloadRef.current) {
+      didHandleReloadRef.current = true;
+      try {
+        const navEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+        if (navEntries && navEntries[0] && navEntries[0].type === 'reload') {
+          const consumedKey = `qx_analytics_reload_consumed_${Math.round(performance.timeOrigin || 0)}`;
+          if (!window.sessionStorage.getItem(consumedKey)) {
+            window.sessionStorage.setItem(consumedKey, '1');
+            isManualReload = true;
+          }
+        }
+      } catch {
+        // Ignore Performance API errors
+      }
+    }
+
+    runSyncIfDue(isManualReload);
+
+    const timer = window.setInterval(() => {
+      runSyncIfDue(false);
+    }, ANALYTICS_AUTO_SYNC_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [accountId]);
+
+  // Strictly keep only 1 day (24h) of analytics history; older records are automatically excluded.
+  const oneDayCutoffMs = useMemo(() => utcNowMs - 86_400_000, [utcNowMs]);
   const periodStartMs = useMemo(() => {
-    if (period === 'Today') return utcNowMs - 86_400_000;
+    if (period === 'Today') return oneDayCutoffMs;
     if (period === 'Week') return utcNowMs - 7 * 86_400_000;
     return utcNowMs - 30 * 86_400_000;
-  }, [period, utcNowMs]);
+  }, [period, utcNowMs, oneDayCutoffMs]);
 
-  const settledLiveTrades = useMemo(
-    () =>
-      liveTrades.filter(
-        (t) =>
-          (t.status === 'won' || t.status === 'lost' || t.status === 'early_closed') &&
-          t.openTime >= periodStartMs
-      ),
-    [liveTrades, periodStartMs]
-  );
+  const settledLiveTrades = useMemo(() => {
+    const effectiveStartMs = Math.max(periodStartMs, oneDayCutoffMs);
+    return liveTrades.filter(
+      (t) =>
+        (t.status === 'won' || t.status === 'lost' || t.status === 'early_closed') &&
+        t.openTime >= effectiveStartMs
+    );
+  }, [liveTrades, periodStartMs, oneDayCutoffMs]);
 
   const stats = useMemo(() => {
     const count = settledLiveTrades.length;
@@ -688,9 +753,9 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
               onChange={(e) => setPeriod(e.target.value as AnalyticsPeriod)}
               className="appearance-none w-full h-[clamp(42px,6.4svh,46px)] md:h-[38px] pl-[14px] pr-[34px] rounded-[6px] md:rounded-[5px] bg-[#212634] border border-[#343B50] text-[14.5px] md:text-[13px] font-bold md:font-semibold text-white focus:outline-none focus:border-[#0095FF] cursor-pointer"
             >
-              <option value="Month">Month</option>
-              <option value="Week">Week</option>
               <option value="Today">Today</option>
+              <option value="Week">Week</option>
+              <option value="Month">Month</option>
             </select>
             <ChevronDown className="w-[15px] h-[15px] md:w-[14px] md:h-[14px] text-[#9AA3BD] pointer-events-none absolute right-[12px] top-1/2 -translate-y-1/2" />
           </div>

@@ -7,22 +7,22 @@ import {
   Headphones,
   Loader2,
   MessageSquare,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
   X,
 } from 'lucide-react';
 import {
-  cleanupExpiredSupportRecordsIfDue,
+  auth,
+  fetchAllSupportChatsOnce,
+  fetchSupportMessagesOnce,
   markSupportChatReadByAdmin,
   sendAdminSupportReply,
   setSupportChatStatus,
-  subscribeAllSupportChats,
-  subscribeSupportMessages,
   SupportChatRecord,
   SupportMessageRecord,
 } from '../firebase';
-import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface EpaySupportOverlayProps {
   open: boolean;
@@ -91,7 +91,8 @@ function getInitials(name: string): string {
 
 export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, onClose }) => {
   const [chats, setChats] = useState<SupportChatRecord[]>([]);
-  const [loadingChats, setLoadingChats] = useState(true);
+  const [hasLoadedChats, setHasLoadedChats] = useState(false);
+  const [loadingChats, setLoadingChats] = useState(false);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupportMessageRecord[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -104,65 +105,48 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const chatSleep = useChatSleepMode(open);
-
-  // Live subscription to all E-Pay support threads (sleeps when hidden/closed/idle)
-  useEffect(() => {
-    if (!open || !chatSleep.isLiveConnected) {
-      setLoadingChats(false);
-      return;
-    }
+  const handleLoadChats = async () => {
     setLoadingChats(true);
     setErrorMsg(null);
-    const unsub = subscribeAllSupportChats(
-      (list) => {
-        setChats(list);
-        setLoadingChats(false);
-      },
-      () => {
-        setLoadingChats(false);
-        setErrorMsg('Unable to load live support chats. Please verify admin permissions.');
-      }
-    );
-    void cleanupExpiredSupportRecordsIfDue('chats');
-    return () => unsub();
-  }, [open, chatSleep.isLiveConnected]);
+    setHasLoadedChats(true);
+    try {
+      const list = await fetchAllSupportChatsOnce();
+      setChats(list);
+    } catch {
+      setErrorMsg('Unable to load support chats. Please verify admin permissions.');
+    } finally {
+      setLoadingChats(false);
+    }
+  };
 
   const selectedChat = useMemo(
     () => chats.find((c) => c.chatId === selectedChatId) ?? null,
     [chats, selectedChatId]
   );
 
-  // Live subscription to selected thread messages (sleeps when hidden/closed/idle)
-  useEffect(() => {
-    if (!open || !selectedChatId) {
+  const handleLoadMessages = async (chatId: string, unreadCount = 0) => {
+    if (!chatId) {
       setMessages([]);
       setLoadingMessages(false);
       return;
     }
-    if (!chatSleep.isLiveConnected) {
-      setLoadingMessages(false);
-      return;
-    }
     setLoadingMessages(true);
-    const unsub = subscribeSupportMessages(
-      selectedChatId,
-      (list) => {
-        setMessages(list);
-        setLoadingMessages(false);
-      },
-      () => {
-        setLoadingMessages(false);
+    setErrorMsg(null);
+    try {
+      const list = await fetchSupportMessagesOnce(chatId);
+      setMessages(list);
+      if (unreadCount > 0) {
+        setChats((prev) =>
+          prev.map((c) => (c.chatId === chatId ? { ...c, unreadByAdmin: 0 } : c))
+        );
+        void markSupportChatReadByAdmin(chatId);
       }
-    );
-    return () => unsub();
-  }, [open, selectedChatId, chatSleep.isLiveConnected]);
-
-  // Clear unreadByAdmin when admin is viewing the thread
-  useEffect(() => {
-    if (!open || !selectedChat || selectedChat.unreadByAdmin <= 0) return;
-    void markSupportChatReadByAdmin(selectedChat.chatId);
-  }, [open, selectedChat]);
+    } catch {
+      setErrorMsg('Unable to load chat messages.');
+    } finally {
+      setLoadingMessages(false);
+    }
+  };
 
   useEffect(() => {
     if (!open || !selectedChatId) return;
@@ -213,7 +197,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
     if (!selectedChat) return;
     const text = (customText ?? replyDraft).trim();
     if (!text || sending) return;
-    chatSleep.wake();
+    const sentAtMs = Date.now();
     setSending(true);
     setErrorMsg(null);
     try {
@@ -225,6 +209,35 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
         amount: selectedChat.amount,
         currency: selectedChat.currency,
       });
+      const optimisticMsg: SupportMessageRecord = {
+        messageId: `local-${sentAtMs}`,
+        chatId: selectedChat.chatId,
+        senderUid: auth.currentUser?.uid || '',
+        senderRole: 'admin',
+        senderName: 'Support Team',
+        senderEmail: auth.currentUser?.email || '',
+        text,
+        orderId: selectedChat.orderId,
+        methodName: selectedChat.methodName,
+        amount: selectedChat.amount,
+        currency: selectedChat.currency,
+        createdAtMs: sentAtMs,
+      };
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setChats((prev) =>
+        prev.map((c) =>
+          c.chatId === selectedChat.chatId
+            ? {
+                ...c,
+                lastMessageText: text,
+                lastMessageSenderRole: 'admin',
+                lastMessageAtMs: sentAtMs,
+                unreadByAdmin: 0,
+                unreadByUser: c.unreadByUser + 1,
+              }
+            : c
+        )
+      );
       if (!customText) {
         setReplyDraft('');
       }
@@ -242,6 +255,11 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
     setStatusUpdating(true);
     try {
       await setSupportChatStatus(selectedChat.chatId, nextStatus);
+      setChats((prev) =>
+        prev.map((c) =>
+          c.chatId === selectedChat.chatId ? { ...c, status: nextStatus } : c
+        )
+      );
     } catch {
       setErrorMsg('Failed to update conversation status.');
     } finally {
@@ -278,40 +296,35 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                   bKash / Nagad Live Support
                 </h1>
                 <div className="text-[11px] text-[#8E96B0] flex flex-wrap items-center gap-1.5 mt-0.5 tabular-nums">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7F88A4]'
-                    }`}
-                  />
-                  <span className={chatSleep.isLiveConnected ? 'text-[#2CE07F] font-semibold' : ''}>
-                    {chatSleep.isLiveConnected ? 'Live' : 'Sleep Mode'}
-                  </span>
+                  <span>On-demand</span>
                   <span>&bull; {counts.open} Open</span>
                   {counts.unread > 0 && (
                     <span className="text-[#FFC470] font-bold">&bull; {counts.unread} Unread</span>
                   )}
                   <span>&bull; Last 3 days</span>
-                  {chatSleep.isSleeping && (
-                    <button
-                      type="button"
-                      onClick={() => chatSleep.wake()}
-                      className="ml-0.5 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer hover:bg-[#0088FF]/30"
-                    >
-                      Wake
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="w-[34px] h-[34px] rounded-[7px] bg-[#262C40] hover:bg-[#313954] border border-[#363F5A] flex items-center justify-center text-[#D6DBE8] hover:text-white cursor-pointer transition-colors shrink-0"
-            >
-              <X className="w-[17px] h-[17px]" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={loadingChats}
+                onClick={() => void handleLoadChats()}
+                className="h-[34px] px-3 rounded-[7px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingChats ? 'animate-spin' : ''}`} />
+                <span>{hasLoadedChats ? 'Check messages' : 'Load messages'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="w-[34px] h-[34px] rounded-[7px] bg-[#262C40] hover:bg-[#313954] border border-[#363F5A] flex items-center justify-center text-[#D6DBE8] hover:text-white cursor-pointer transition-colors shrink-0"
+              >
+                <X className="w-[17px] h-[17px]" />
+              </button>
+            </div>
           </header>
 
           {errorMsg && (
@@ -375,12 +388,27 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                     <span>Loading support threads...</span>
                   </div>
                 ) : filteredChats.length === 0 ? (
-                  <div className="py-12 px-6 text-center flex flex-col items-center gap-2">
+                  <div className="py-12 px-6 text-center flex flex-col items-center gap-2.5">
                     <MessageSquare className="w-7 h-7 text-[#555E79]" />
-                    <div className="text-[13px] font-bold text-[#CBD3E6]">No chats found</div>
+                    <div className="text-[13px] font-bold text-[#CBD3E6]">
+                      {hasLoadedChats ? 'No chats found' : 'Chats paused to save reads'}
+                    </div>
                     <p className="text-[11.5px] text-[#7E87A3]">
-                      Messages from users on bKash &amp; Nagad deposit pages will appear here live.
+                      {hasLoadedChats
+                        ? 'Messages from users on bKash & Nagad deposit pages will appear here.'
+                        : 'Click Load messages to check bKash & Nagad support chats.'}
                     </p>
+                    {!hasLoadedChats && (
+                      <button
+                        type="button"
+                        disabled={loadingChats}
+                        onClick={() => void handleLoadChats()}
+                        className="mt-1 h-[34px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingChats ? 'animate-spin' : ''}`} />
+                        <span>Load messages</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredChats.map((chat) => {
@@ -390,7 +418,10 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                       <button
                         key={chat.chatId}
                         type="button"
-                        onClick={() => setSelectedChatId(chat.chatId)}
+                        onClick={() => {
+                          setSelectedChatId(chat.chatId);
+                          void handleLoadMessages(chat.chatId, chat.unreadByAdmin);
+                        }}
                         className={`w-full px-3.5 py-3 border-b border-[#252C3E] flex items-start gap-3 text-left cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-[#252C40] border-l-[3px] border-l-[#F5A623]'
@@ -514,10 +545,20 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={statusUpdating}
-                      onClick={() => void handleToggleStatus()}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={loadingMessages}
+                        onClick={() => void handleLoadMessages(selectedChat.chatId, selectedChat.unreadByAdmin)}
+                        className="h-[34px] px-3 rounded-[7px] bg-[#0095FF]/20 hover:bg-[#0095FF]/30 border border-[#0095FF]/45 text-[#77CBFF] text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingMessages ? 'animate-spin' : ''}`} />
+                        <span className="hidden sm:inline">Check reply</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={statusUpdating}
+                        onClick={() => void handleToggleStatus()}
                       className={`h-[34px] px-3 rounded-[7px] text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 disabled:opacity-60 ${
                         selectedChat.status === 'open'
                           ? 'bg-[#0FAF59]/18 hover:bg-[#0FAF59]/28 border border-[#0FAF59]/55 text-[#2CE07F]'
@@ -536,13 +577,11 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                         </>
                       )}
                     </button>
+                    </div>
                   </div>
 
                   {/* Message Stream */}
-                  <div
-                    onClick={() => chatSleep.keepAlive()}
-                    className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3 dark-scroll"
-                  >
+                  <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3 dark-scroll">
                     {loadingMessages ? (
                       <div className="my-auto flex flex-col items-center gap-2 text-[#8E96B0] text-[12px]">
                         <Loader2 className="w-5 h-5 animate-spin text-[#FFC470]" />
@@ -630,11 +669,7 @@ export const EpaySupportOverlay: React.FC<EpaySupportOverlayProps> = ({ open, on
                       ref={composerRef}
                       rows={2}
                       value={replyDraft}
-                      onFocus={() => chatSleep.wake()}
-                      onChange={(e) => {
-                        setReplyDraft(e.target.value);
-                        chatSleep.keepAlive();
-                      }}
+                      onChange={(e) => setReplyDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();

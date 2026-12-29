@@ -19,15 +19,11 @@ import {
   CloudDepositRequest,
   CloudWithdrawalRequest,
   DepositRequestStatus,
-  SELF_SERVICE_HISTORY_RETENTION_DAYS,
-  SELF_SERVICE_HISTORY_RETENTION_MS,
   WithdrawalRequestStatus,
 } from '../firebase';
 import { getCurrencyConfig } from '../data/currencies';
 import { CurrencyCode } from '../types/trading';
 import { formatPaymentsDateTime } from '../utils/financialHistory';
-
-type ServiceFilter = 'all' | 'pending' | 'succeeded' | 'failed';
 
 export interface AdminSelfServiceActionResult {
   ok: boolean;
@@ -77,20 +73,17 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
   onReviewOwnDeposit,
   onReviewOwnWithdrawal,
 }) => {
-  const [filter, setFilter] = useState<ServiceFilter>('all');
   const [query, setQuery] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const isDeposit = mode === 'deposit';
-  const cutoffMs = Date.now() - SELF_SERVICE_HISTORY_RETENTION_MS;
 
   const recentDeposits = useMemo(() => {
     const q = query.trim().toLowerCase();
     return ownDeposits
-      .filter((d) => d.createdAtMs >= cutoffMs)
-      .filter((d) => (filter === 'all' ? true : d.status === filter))
+      .filter((d) => d.status === 'pending')
       .filter((d) => {
         if (!q) return true;
         return (
@@ -100,13 +93,12 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
         );
       })
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
-  }, [ownDeposits, cutoffMs, filter, query]);
+  }, [ownDeposits, query]);
 
   const recentWithdrawals = useMemo(() => {
     const q = query.trim().toLowerCase();
     return ownWithdrawals
-      .filter((w) => w.createdAtMs >= cutoffMs)
-      .filter((w) => (filter === 'all' ? true : w.status === filter))
+      .filter((w) => w.status === 'pending')
       .filter((w) => {
         if (!q) return true;
         return (
@@ -117,29 +109,19 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
         );
       })
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
-  }, [ownWithdrawals, cutoffMs, filter, query]);
+  }, [ownWithdrawals, query]);
 
-  const depositCounts = useMemo(() => {
-    const base = ownDeposits.filter((d) => d.createdAtMs >= cutoffMs);
-    return {
-      all: base.length,
-      pending: base.filter((d) => d.status === 'pending').length,
-      succeeded: base.filter((d) => d.status === 'succeeded').length,
-      failed: base.filter((d) => d.status === 'failed').length,
-    };
-  }, [ownDeposits, cutoffMs]);
+  const pendingDepositCount = useMemo(
+    () => ownDeposits.filter((d) => d.status === 'pending').length,
+    [ownDeposits]
+  );
 
-  const withdrawalCounts = useMemo(() => {
-    const base = ownWithdrawals.filter((w) => w.createdAtMs >= cutoffMs);
-    return {
-      all: base.length,
-      pending: base.filter((w) => w.status === 'pending').length,
-      succeeded: base.filter((w) => w.status === 'succeeded').length,
-      failed: base.filter((w) => w.status === 'failed').length,
-    };
-  }, [ownWithdrawals, cutoffMs]);
+  const pendingWithdrawalCount = useMemo(
+    () => ownWithdrawals.filter((w) => w.status === 'pending').length,
+    [ownWithdrawals]
+  );
 
-  const counts = isDeposit ? depositCounts : withdrawalCounts;
+  const pendingCount = isDeposit ? pendingDepositCount : pendingWithdrawalCount;
 
   const handleCopy = (id: string) => {
     try {
@@ -183,12 +165,7 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
     }
   };
 
-  const filterTabs: Array<{ id: ServiceFilter; label: string; count: number }> = [
-    { id: 'all', label: 'All', count: counts.all },
-    { id: 'pending', label: 'Pending', count: counts.pending },
-    { id: 'succeeded', label: 'Succeeded', count: counts.succeeded },
-    { id: 'failed', label: 'Failed', count: counts.failed },
-  ];
+
 
   return (
     <AnimatePresence>
@@ -238,7 +215,7 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
                     </span>
                     <span className="px-2 py-[2px] rounded-[4px] bg-[#232A3E] border border-[#363F5B] text-[#9FB0D0] text-[10px] font-bold inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />
-                      <span>{SELF_SERVICE_HISTORY_RETENTION_DAYS}-Day Auto-Clean</span>
+                      <span>Pending Only</span>
                     </span>
                   </div>
                   <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
@@ -283,8 +260,8 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
           {/* MAIN CONTENT */}
           <div className="flex-1 min-h-0 overflow-y-auto dark-scroll p-3 sm:p-5 lg:p-6">
             <div className="max-w-[1180px] mx-auto flex flex-col gap-4">
-              {/* Summary Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Summary Strip (Pending Only — zero old history loaded) */}
+              <div className="grid grid-cols-2 gap-3">
                 <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-3.5">
                   <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
                     My Live Balance
@@ -295,55 +272,29 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
                 </div>
                 <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-3.5">
                   <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#FFC470]">
-                    Pending (3d)
+                    Pending Requests
                   </div>
                   <div className="text-[18px] sm:text-[20px] font-extrabold font-mono-num text-[#FFC470] mt-1">
-                    {counts.pending}
-                  </div>
-                </div>
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-3.5">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#6FF5AA]">
-                    Succeeded (3d)
-                  </div>
-                  <div className="text-[18px] sm:text-[20px] font-extrabold font-mono-num text-[#6FF5AA] mt-1">
-                    {counts.succeeded}
-                  </div>
-                </div>
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-3.5">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#FF9B92]">
-                    Failed (3d)
-                  </div>
-                  <div className="text-[18px] sm:text-[20px] font-extrabold font-mono-num text-[#FF9B92] mt-1">
-                    {counts.failed}
+                    {pendingCount}
                   </div>
                 </div>
               </div>
 
-              {/* Filter + Search Bar */}
+              {/* Pending Filter Badge + Search Bar */}
               <div className="bg-[#1B2030] border border-[#2D344A] rounded-[10px] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {filterTabs.map((tab) => {
-                    const active = filter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setFilter(tab.id)}
-                        className={`px-3 py-1.5 rounded-[6px] text-[12px] font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                          active
-                            ? isDeposit
-                              ? 'bg-[#0095FF]/18 border-[#0095FF]/60 text-[#6BC5FF]'
-                              : 'bg-[#0FAF59]/18 border-[#0FAF59]/60 text-[#6FF5AA]'
-                            : 'bg-[#23293B] border-[#313950] text-[#9BA5C0] hover:text-white'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span className="px-1.5 py-[1px] rounded-[4px] bg-black/25 text-[10.5px] tabular-nums">
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-3 py-1.5 rounded-[6px] text-[12px] font-bold border inline-flex items-center gap-1.5 ${
+                      isDeposit
+                        ? 'bg-[#0095FF]/18 border-[#0095FF]/60 text-[#6BC5FF]'
+                        : 'bg-[#0FAF59]/18 border-[#0FAF59]/60 text-[#6FF5AA]'
+                    }`}
+                  >
+                    <span>Pending</span>
+                    <span className="px-1.5 py-[1px] rounded-[4px] bg-black/25 text-[10.5px] tabular-nums">
+                      {pendingCount}
+                    </span>
+                  </span>
                 </div>
 
                 <div className="relative w-full sm:w-[260px]">
@@ -365,8 +316,8 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
               {/* Notice Strip */}
               <div className="px-3.5 py-2.5 rounded-[8px] bg-[#1D2436] border border-[#2F3A54] text-[11.5px] text-[#A4B0CB] leading-relaxed">
                 {isDeposit
-                  ? 'Only your own account deposit requests from the last 3 days are shown here. Older records are automatically removed to keep this page clean.'
-                  : 'Only your own account withdrawal requests from the last 3 days are shown here. Older records are automatically removed to keep this page clean.'}
+                  ? 'Only pending deposit requests for your own account are loaded here. Previous accepted or rejected history is skipped to save reads and writes.'
+                  : 'Only pending withdrawal requests for your own account are loaded here. Previous accepted or rejected history is skipped to save reads and writes.'}
               </div>
 
               {/* LIST: DEPOSIT SERVICE */}
@@ -376,11 +327,10 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
                     <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] py-12 px-4 text-center">
                       <ArrowDownToLine className="w-8 h-8 text-[#4F5A78] mx-auto mb-2.5" />
                       <div className="text-[14px] font-bold text-white">
-                        No recent deposit requests
+                        No pending deposit requests
                       </div>
                       <div className="text-[12px] text-[#7D859F] mt-1">
-                        Your own deposit requests from the last {SELF_SERVICE_HISTORY_RETENTION_DAYS}{' '}
-                        days will appear here instantly.
+                        Only active pending deposit requests appear here.
                       </div>
                     </div>
                   ) : (
@@ -522,11 +472,10 @@ export const AdminSelfServiceOverlay: React.FC<AdminSelfServiceOverlayProps> = (
                     <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] py-12 px-4 text-center">
                       <ArrowUpFromLine className="w-8 h-8 text-[#4F5A78] mx-auto mb-2.5" />
                       <div className="text-[14px] font-bold text-white">
-                        No recent withdrawal requests
+                        No pending withdrawal requests
                       </div>
                       <div className="text-[12px] text-[#7D859F] mt-1">
-                        Your own withdrawal requests from the last{' '}
-                        {SELF_SERVICE_HISTORY_RETENTION_DAYS} days will appear here instantly.
+                        Only active pending withdrawal requests appear here.
                       </div>
                     </div>
                   ) : (

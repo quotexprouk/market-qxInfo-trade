@@ -10,7 +10,6 @@ import {
   KeyRound,
   Lock,
   LogOut,
-  MessageSquare,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -37,11 +36,9 @@ interface AdminDashboardShellProps {
   onlineUsersCount: number;
   pendingDepositsCount: number;
   pendingWithdrawalsCount: number;
-  unreadFeedbackCount: number;
   onGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
   onSwitchAccount: () => Promise<void>;
   onLogout: () => Promise<void>;
-  onOpenFeedbackInbox?: () => void;
   children: React.ReactNode;
 }
 
@@ -79,11 +76,9 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
   onlineUsersCount,
   pendingDepositsCount,
   pendingWithdrawalsCount,
-  unreadFeedbackCount,
   onGoogleSignIn,
   onSwitchAccount,
   onLogout,
-  onOpenFeedbackInbox,
   children,
 }) => {
   const [signingIn, setSigningIn] = useState(false);
@@ -538,23 +533,6 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Install App</span>
-              </button>
-            )}
-
-            {isSuperAdmin && onOpenFeedbackInbox && (
-              <button
-                type="button"
-                onClick={onOpenFeedbackInbox}
-                className="relative h-[34px] px-2.5 sm:px-3 rounded-[8px] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-[#CBD6EC] hover:text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                title="Open Admin Feedback Inbox"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-                <span className="hidden md:inline">Inbox</span>
-                {unreadFeedbackCount > 0 && (
-                  <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-[#EC5543] text-white text-[9.5px] font-extrabold flex items-center justify-center leading-none">
-                    {unreadFeedbackCount > 99 ? '99+' : unreadFeedbackCount}
-                  </span>
-                )}
               </button>
             )}
 

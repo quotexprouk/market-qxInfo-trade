@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  RefreshCw,
   X,
 } from 'lucide-react';
 import { AccountMode, AssetPair, CurrencyCode, TimeframeKey, TradeOrder } from '../types/trading';
@@ -35,6 +36,8 @@ interface TradesPageProps {
   earlyCloseWindowMs?: number;
   timeframe?: TimeframeKey;
   onRequestEarlySell?: (trade: TradeOrder) => void;
+  loading?: boolean;
+  onRefreshTrades?: () => Promise<void> | void;
 }
 
 type TradeSubTab = 'history' | 'pending';
@@ -156,10 +159,13 @@ export const TradesPage: React.FC<TradesPageProps> = ({
   earlyCloseWindowMs = DEFAULT_EARLY_CLOSE_WINDOW_MS,
   timeframe = '1m',
   onRequestEarlySell,
+  loading = false,
+  onRefreshTrades,
 }) => {
   const [subTab, setSubTab] = useState<TradeSubTab>('history');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>(activeAccountMode);
   const [page, setPage] = useState<number>(1);
+  const [hasLoadedHistory, setHasLoadedHistory] = useState<boolean>(false);
   const [dateMenuOpen, setDateMenuOpen] = useState<boolean>(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState<boolean>(false);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
@@ -245,7 +251,10 @@ export const TradesPage: React.FC<TradesPageProps> = ({
   }, [allPairs]);
 
   const filteredTrades = useMemo(() => {
-    return trades
+    if (subTab === 'history' && !hasLoadedHistory) {
+      return [];
+    }
+    const list = trades
       .filter((t) => {
         if (subTab === 'pending') {
           if (t.status !== 'pending') return false;
@@ -259,7 +268,18 @@ export const TradesPage: React.FC<TradesPageProps> = ({
         return true;
       })
       .sort((a, b) => b.openTime - a.openTime);
-  }, [trades, subTab, accountFilter, dateRange]);
+
+    // Keep strictly the 10 most recent trade histories (page 1 only)
+    return subTab === 'history' ? list.slice(0, ITEMS_PER_PAGE) : list;
+  }, [trades, subTab, accountFilter, dateRange, hasLoadedHistory]);
+
+  const handleRefreshClick = () => {
+    setHasLoadedHistory(true);
+    setPage(1);
+    if (onRefreshTrades) {
+      void onRefreshTrades();
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(filteredTrades.length / ITEMS_PER_PAGE));
 
@@ -582,9 +602,18 @@ export const TradesPage: React.FC<TradesPageProps> = ({
             </div>
           </div>
 
-          {/* Right: Export + Pagination (desktop); full-width Export button (mobile) */}
+          {/* Right: Refresh + Export + Pagination (desktop); Refresh + Export (mobile) */}
           <div className="flex items-center gap-[12px] w-full md:w-auto select-none">
-            <div className="relative w-full md:w-auto" ref={exportMenuRef}>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleRefreshClick}
+              className="h-[44px] md:h-[40px] px-[14px] rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-[7px] transition-colors cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-[14px] h-[14px] ${loading ? 'animate-spin' : ''}`} />
+              <span>{loading ? 'Loading...' : hasLoadedHistory ? 'Refresh' : 'Load'}</span>
+            </button>
+            <div className="relative flex-1 md:flex-none md:w-auto" ref={exportMenuRef}>
               <button
                 type="button"
                 onClick={() => {
@@ -674,10 +703,27 @@ export const TradesPage: React.FC<TradesPageProps> = ({
         {/* Mobile Dotted-Leader Trade Cards (ZERO horizontal scroll, exact match to screenshot) */}
         <div className="md:hidden w-full flex-1 flex flex-col">
           {pageItems.length === 0 ? (
-            <div className="min-h-[160px] flex items-center justify-center px-[8px] text-center text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.08]">
-              {subTab === 'pending'
-                ? `No pending trades for ${accountFilterLabel}.`
-                : `No trades found for ${accountFilterLabel} in the selected date range.`}
+            <div className="min-h-[160px] flex flex-col items-center justify-center gap-[12px] px-[12px] text-center text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.08]">
+              {subTab === 'pending' ? (
+                <span>{`No pending trades for ${accountFilterLabel}.`}</span>
+              ) : !hasLoadedHistory ? (
+                <>
+                  <span>Tap Load to view your 10 most recent trades.</span>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleRefreshClick}
+                    className="h-[36px] px-[16px] rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12.5px] font-semibold inline-flex items-center gap-[6px] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-[13px] h-[13px] ${loading ? 'animate-spin' : ''}`} />
+                    <span>{loading ? 'Loading...' : 'Load recent 10 trades'}</span>
+                  </button>
+                </>
+              ) : loading ? (
+                <span>Loading recent trades...</span>
+              ) : (
+                <span>{`No trades found for ${accountFilterLabel} in the last 24 hours.`}</span>
+              )}
             </div>
           ) : (
             <div className="flex flex-col flex-1">
@@ -969,10 +1015,27 @@ export const TradesPage: React.FC<TradesPageProps> = ({
 
             {/* Rows */}
             {pageItems.length === 0 ? (
-              <div className="min-h-[190px] flex items-center justify-center px-[16px] text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.06]">
-                {subTab === 'pending'
-                  ? `No pending trades for ${accountFilterLabel}.`
-                  : `No trades found for ${accountFilterLabel} in the selected date range.`}
+              <div className="min-h-[190px] flex flex-col items-center justify-center gap-[12px] px-[16px] text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.06]">
+                {subTab === 'pending' ? (
+                  <span>{`No pending trades for ${accountFilterLabel}.`}</span>
+                ) : !hasLoadedHistory ? (
+                  <>
+                    <span>Click Load to view your 10 most recent trades.</span>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleRefreshClick}
+                      className="h-[36px] px-[16px] rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12.5px] font-semibold inline-flex items-center gap-[6px] cursor-pointer"
+                    >
+                      <RefreshCw className={`w-[13px] h-[13px] ${loading ? 'animate-spin' : ''}`} />
+                      <span>{loading ? 'Loading...' : 'Load recent 10 trades'}</span>
+                    </button>
+                  </>
+                ) : loading ? (
+                  <span>Loading recent trades...</span>
+                ) : (
+                  <span>{`No trades found for ${accountFilterLabel} in the last 24 hours.`}</span>
+                )}
               </div>
             ) : (
               <div>

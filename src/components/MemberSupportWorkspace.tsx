@@ -7,25 +7,25 @@ import {
   Loader2,
   MessageSquareText,
   Paperclip,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
   X,
 } from 'lucide-react';
 import {
-  cleanupExpiredSupportRecordsIfDue,
+  auth,
   compressSupportAttachment,
+  fetchAllSupportTicketsOnce,
+  fetchSupportTicketMessagesOnce,
   markSupportTicketReadByAdmin,
   sendSupportTicketAdminReply,
   setSupportTicketStatus,
-  subscribeAllSupportTickets,
-  subscribeSupportTicketMessages,
   SupportTicketMessageRecord,
   SupportTicketRecord,
   SupportTicketStatus,
   SupportTicketSubjectType,
 } from '../firebase';
-import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface MemberSupportOverlayProps {
   open: boolean;
@@ -88,7 +88,8 @@ function statusBadge(status: SupportTicketStatus): { label: string; cls: string 
 
 export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open, onClose }) => {
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
-  const [loadingTickets, setLoadingTickets] = useState(true);
+  const [hasLoadedTickets, setHasLoadedTickets] = useState(false);
+  const [loadingTickets, setLoadingTickets] = useState(false);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupportTicketMessageRecord[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -110,61 +111,47 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const chatSleep = useChatSleepMode(open);
-
-  useEffect(() => {
-    if (!open) return;
-    if (!chatSleep.isLiveConnected) {
-      setLoadingTickets(false);
-      return;
-    }
+  const handleLoadTickets = async () => {
     setLoadingTickets(true);
     setErrorMsg(null);
-    const unsub = subscribeAllSupportTickets(
-      (list) => {
-        setTickets(list);
-        setLoadingTickets(false);
-      },
-      () => {
-        setLoadingTickets(false);
-        setErrorMsg('Unable to load member support tickets. Check admin permissions.');
-      }
-    );
-    void cleanupExpiredSupportRecordsIfDue('tickets');
-    return () => unsub();
-  }, [open, chatSleep.isLiveConnected]);
+    setHasLoadedTickets(true);
+    try {
+      const list = await fetchAllSupportTicketsOnce();
+      setTickets(list);
+    } catch {
+      setErrorMsg('Unable to load member support tickets. Check admin permissions.');
+    } finally {
+      setLoadingTickets(false);
+    }
+  };
 
   const selectedTicket = useMemo(
     () => tickets.find((t) => t.ticketId === selectedTicketId) ?? null,
     [tickets, selectedTicketId]
   );
 
-  useEffect(() => {
-    if (!open || !selectedTicketId) {
+  const handleLoadMessages = async (ticketId: string, unreadCount = 0) => {
+    if (!ticketId) {
       setMessages([]);
       return;
     }
-    if (!chatSleep.isLiveConnected) {
-      setLoadingMessages(false);
-      return;
-    }
     setLoadingMessages(true);
-    const unsub = subscribeSupportTicketMessages(
-      selectedTicketId,
-      (list) => {
-        setMessages(list);
-        setLoadingMessages(false);
-      },
-      () => setLoadingMessages(false)
-    );
-    return () => unsub();
-  }, [open, selectedTicketId, chatSleep.isLiveConnected]);
-
-  // Clear unreadByAdmin ONLY when unreadByAdmin > 0 (avoids unnecessary Firestore writes)
-  useEffect(() => {
-    if (!open || !chatSleep.isLiveConnected || !selectedTicket || selectedTicket.unreadByAdmin <= 0) return;
-    void markSupportTicketReadByAdmin(selectedTicket.ticketId);
-  }, [open, chatSleep.isLiveConnected, selectedTicket]);
+    setErrorMsg(null);
+    try {
+      const list = await fetchSupportTicketMessagesOnce(ticketId);
+      setMessages(list);
+      if (unreadCount > 0) {
+        setTickets((prev) =>
+          prev.map((tk) => (tk.ticketId === ticketId ? { ...tk, unreadByAdmin: 0 } : tk))
+        );
+        void markSupportTicketReadByAdmin(ticketId);
+      }
+    } catch {
+      setErrorMsg('Unable to load ticket messages.');
+    } finally {
+      setLoadingMessages(false);
+    }
+  };
 
   useEffect(() => {
     if (selectedTicketId && messages.length > 0) {
@@ -213,15 +200,44 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || (!replyDraft.trim() && replyAttachments.length === 0)) return;
-    chatSleep.wake();
+    const textToSend = replyDraft.trim();
+    const sentAttachments = [...replyAttachments];
+    const sentAtMs = Date.now();
     setSending(true);
     setErrorMsg(null);
     try {
       await sendSupportTicketAdminReply({
         ticketId: selectedTicket.ticketId,
-        text: replyDraft.trim(),
-        attachments: replyAttachments,
+        text: textToSend,
+        attachments: sentAttachments,
       });
+      const optimisticMsg: SupportTicketMessageRecord = {
+        messageId: `local-${sentAtMs}`,
+        ticketId: selectedTicket.ticketId,
+        senderUid: auth.currentUser?.uid || '',
+        senderRole: 'admin',
+        senderName: 'Support Team',
+        text: textToSend,
+        attachments: sentAttachments.map((a) => a.dataUrl),
+        attachmentNames: sentAttachments.map((a) => a.name),
+        createdAtMs: sentAtMs,
+      };
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setTickets((prev) =>
+        prev.map((tk) =>
+          tk.ticketId === selectedTicket.ticketId
+            ? {
+                ...tk,
+                status: 'answered',
+                lastMessageText: textToSend || 'Sent an attachment',
+                lastMessageSenderRole: 'admin',
+                lastMessageAtMs: sentAtMs,
+                unreadByAdmin: 0,
+                unreadByUser: tk.unreadByUser + 1,
+              }
+            : tk
+        )
+      );
       setReplyDraft('');
       setReplyAttachments([]);
     } catch {
@@ -236,6 +252,11 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
     setStatusUpdating(true);
     try {
       await setSupportTicketStatus(selectedTicket.ticketId, status);
+      setTickets((prev) =>
+        prev.map((tk) =>
+          tk.ticketId === selectedTicket.ticketId ? { ...tk, status } : tk
+        )
+      );
     } catch {
       setErrorMsg('Failed to update status.');
     } finally {
@@ -269,36 +290,29 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                   )}
                 </div>
                 <div className="text-[11px] text-[#8E96B0] truncate flex items-center gap-1.5">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
-                    }`}
-                  />
-                  <span>
-                    {chatSleep.isLiveConnected
-                      ? 'Live sync • Auto-sleep when idle • Last 3 days'
-                      : 'Sleep mode (paused to save reads)'}
-                  </span>
-                  {chatSleep.isSleeping && (
-                    <button
-                      type="button"
-                      onClick={() => chatSleep.wake()}
-                      className="ml-1 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] font-bold cursor-pointer"
-                    >
-                      Wake
-                    </button>
-                  )}
+                  <span>On-demand • Reads only when viewing or sending • Last 3 days</span>
                 </div>
               </div>
             </div>
-            <button
-              type="button"
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={loadingTickets}
+                onClick={() => void handleLoadTickets()}
+                className="h-9 px-3 rounded-[7px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? 'animate-spin' : ''}`} />
+                <span>{hasLoadedTickets ? 'Check messages' : 'Load messages'}</span>
+              </button>
+              <button
+                type="button"
               onClick={onClose}
               aria-label="Close Member Support"
               className="w-9 h-9 rounded-[7px] bg-[#252B3D] hover:bg-[#323952] text-[#DCE1EE] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4.5 h-4.5" />
             </button>
+            </div>
           </div>
 
           {errorMsg && (
@@ -377,8 +391,23 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     <span>Loading tickets...</span>
                   </div>
                 ) : filteredTickets.length === 0 ? (
-                  <div className="text-center py-14 px-4 text-[13px] text-[#7D859F]">
-                    No support requests match this filter.
+                  <div className="text-center py-14 px-4 flex flex-col items-center gap-3 text-[13px] text-[#7D859F]">
+                    <span>
+                      {hasLoadedTickets
+                        ? 'No support requests match this filter.'
+                        : 'Click Load messages to view member support requests.'}
+                    </span>
+                    {!hasLoadedTickets && (
+                      <button
+                        type="button"
+                        disabled={loadingTickets}
+                        onClick={() => void handleLoadTickets()}
+                        className="h-[34px] px-4 rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? 'animate-spin' : ''}`} />
+                        <span>Load messages</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredTickets.map((tk) => {
@@ -388,7 +417,10 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                       <button
                         key={tk.ticketId}
                         type="button"
-                        onClick={() => setSelectedTicketId(tk.ticketId)}
+                        onClick={() => {
+                          setSelectedTicketId(tk.ticketId);
+                          void handleLoadMessages(tk.ticketId, tk.unreadByAdmin);
+                        }}
                         className={`w-full px-3.5 py-3 text-left transition-colors cursor-pointer flex flex-col gap-1 ${
                           active ? 'bg-[#252E46]' : 'hover:bg-[#1E2435]'
                         }`}
@@ -493,6 +525,15 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={loadingMessages}
+                        onClick={() => void handleLoadMessages(selectedTicket.ticketId, selectedTicket.unreadByAdmin)}
+                        className="h-[30px] px-3 rounded-[6px] bg-[#0095FF]/20 hover:bg-[#0095FF]/30 border border-[#0095FF]/45 text-[#77CBFF] text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingMessages ? 'animate-spin' : ''}`} />
+                        <span>Check reply</span>
+                      </button>
                       {selectedTicket.status !== 'closed' ? (
                         <button
                           type="button"
@@ -518,10 +559,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                   </div>
 
                   {/* Messages — Two-sided social media layout (User LEFT, Admin RIGHT) */}
-                  <div
-                    onClick={() => chatSleep.keepAlive()}
-                    className="flex-1 overflow-y-auto dark-scroll p-4 flex flex-col gap-3"
-                  >
+                  <div className="flex-1 overflow-y-auto dark-scroll p-4 flex flex-col gap-3">
                     {loadingMessages ? (
                       <div className="flex items-center justify-center py-10 text-[#8E96B0] gap-2 text-[13px]">
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -662,11 +700,7 @@ export const MemberSupportOverlay: React.FC<MemberSupportOverlayProps> = ({ open
                       <input
                         type="text"
                         value={replyDraft}
-                        onFocus={() => chatSleep.wake()}
-                        onChange={(e) => {
-                          chatSleep.keepAlive();
-                          setReplyDraft(e.target.value);
-                        }}
+                        onChange={(e) => setReplyDraft(e.target.value)}
                         placeholder="Type reply or feedback guidance..."
                         className="flex-1 h-[42px] px-3.5 rounded-[6px] bg-[#22283A] border border-[#343C54] text-[13.5px] text-white placeholder-[#68708B] focus:outline-none focus:border-[#0095FF]"
                       />

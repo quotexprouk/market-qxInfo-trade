@@ -1,17 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Clock, Loader2, X } from 'lucide-react';
 import { CurrencyCode } from '../types/trading';
 import { SubNavHeader, WorkspaceSubTab } from './WorkspacePages';
 import {
   FinancialTransactionRecord,
   formatPaymentsDateTime,
+  mergeFinancialHistory,
 } from '../utils/financialHistory';
 import { WithdrawalFeeBadge } from './WithdrawalFeeBadge';
 import { calculateWithdrawalFee, formatCurrencyFull } from '../utils/withdrawalFee';
 import {
+  CloudDepositRequest,
   CloudPaymentPolicy,
+  CloudWithdrawalRequest,
   DEFAULT_PAYMENT_POLICY,
-  subscribePaymentPolicy,
+  fetchMyCloudDepositHistoryPage,
+  fetchMyCloudWithdrawalHistoryPage,
+  fetchPaymentPolicyOnce,
+  PaymentHistoryCursor,
 } from '../firebase';
 
 interface PaymentsPageProps {
@@ -24,9 +30,14 @@ interface PaymentsPageProps {
   cloudPendingWithdrawalIds?: Set<string>;
   onCancelPendingWithdrawal?: (tx: FinancialTransactionRecord) => void;
   onOpenPayFee?: (tx: FinancialTransactionRecord) => void;
+  authUid?: string | null;
+  authEmailVerified?: boolean;
+  deletedHistoryIds?: string[];
 }
 
 const ITEMS_PER_PAGE = 12;
+const MAX_PAYMENT_PAGES = 3;
+const MAX_PAYMENT_ITEMS = ITEMS_PER_PAGE * MAX_PAYMENT_PAGES;
 
 export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   accountCurrency,
@@ -38,19 +49,83 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   cloudPendingWithdrawalIds,
   onCancelPendingWithdrawal,
   onOpenPayFee,
+  authUid,
+  authEmailVerified,
+  deletedHistoryIds,
 }) => {
   const [page, setPage] = useState<number>(1);
+  const [loadedMaxPage, setLoadedMaxPage] = useState<number>(1);
+  const [loadingPage, setLoadingPage] = useState<boolean>(false);
   const [paymentPolicy, setPaymentPolicy] = useState<CloudPaymentPolicy>(DEFAULT_PAYMENT_POLICY);
+  const [fetchedDeposits, setFetchedDeposits] = useState<CloudDepositRequest[]>([]);
+  const [fetchedWithdrawals, setFetchedWithdrawals] = useState<CloudWithdrawalRequest[]>([]);
+  const [depHasMore, setDepHasMore] = useState<boolean>(false);
+  const [wdHasMore, setWdHasMore] = useState<boolean>(false);
 
+  const depCursorRef = useRef<PaymentHistoryCursor>(null);
+  const wdCursorRef = useRef<PaymentHistoryCursor>(null);
+  const didLoadPage1UidRef = useRef<string | null>(null);
+  const didLoadPolicyRef = useRef<boolean>(false);
+
+  // One-time policy fetch (zero live listener overhead)
   useEffect(() => {
-    const unsub = subscribePaymentPolicy(
-      (nextPolicy) => setPaymentPolicy(nextPolicy),
-      () => {
-        // Fallback cleanly to default policy
-      }
-    );
-    return () => unsub();
+    if (didLoadPolicyRef.current) return;
+    didLoadPolicyRef.current = true;
+    let cancelled = false;
+    void fetchPaymentPolicyOnce().then((nextPolicy) => {
+      if (!cancelled) setPaymentPolicy(nextPolicy);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Load Page 1 ONLY on entering Payments page (pages 2 & 3 are NOT read until Next is clicked)
+  useEffect(() => {
+    if (!authUid || !authEmailVerified) {
+      setFetchedDeposits([]);
+      setFetchedWithdrawals([]);
+      setDepHasMore(false);
+      setWdHasMore(false);
+      depCursorRef.current = null;
+      wdCursorRef.current = null;
+      didLoadPage1UidRef.current = null;
+      setLoadedMaxPage(1);
+      setPage(1);
+      return;
+    }
+    if (didLoadPage1UidRef.current === authUid) return;
+    didLoadPage1UidRef.current = authUid;
+
+    let cancelled = false;
+    setLoadingPage(true);
+    void Promise.all([
+      fetchMyCloudDepositHistoryPage(authUid, ITEMS_PER_PAGE, null),
+      fetchMyCloudWithdrawalHistoryPage(authUid, ITEMS_PER_PAGE, null),
+    ])
+      .then(([depRes, wdRes]) => {
+        if (cancelled) return;
+        setFetchedDeposits(depRes.items);
+        setFetchedWithdrawals(wdRes.items);
+        depCursorRef.current = depRes.lastDoc;
+        wdCursorRef.current = wdRes.lastDoc;
+        setDepHasMore(depRes.hasMore);
+        setWdHasMore(wdRes.hasMore);
+        setLoadedMaxPage(1);
+        setPage(1);
+      })
+      .catch((err) => {
+        console.error('Payments page 1 load warning:', err);
+        if (!cancelled) didLoadPage1UidRef.current = null;
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPage(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUid, authEmailVerified]);
 
   const policyWithdrawalFeePercent = Math.max(
     0,
@@ -62,18 +137,46 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
     )
   );
 
-  const sortedTransactions = useMemo(
-    () =>
-      [...transactions].sort(
-        (a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id)
-      ),
-    [transactions]
+  const sortedTransactions = useMemo(() => {
+    const cloudMerged = mergeFinancialHistory({
+      deposits: [],
+      localWithdrawals: [],
+      cloudDeposits: fetchedDeposits,
+      cloudWithdrawals: fetchedWithdrawals,
+      deletedIds: deletedHistoryIds,
+    });
+    const map = new Map<string, FinancialTransactionRecord>();
+    for (const tx of cloudMerged) {
+      map.set(`${tx.type}:${tx.id}`, tx);
+    }
+    // Live pending & local records take precedence so newly accepted/pending statuses show accurately
+    for (const tx of transactions) {
+      map.set(`${tx.type}:${tx.id}`, tx);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id))
+      .slice(0, MAX_PAYMENT_ITEMS);
+  }, [transactions, fetchedDeposits, fetchedWithdrawals, deletedHistoryIds]);
+
+  const loadedPagesCount = Math.min(
+    MAX_PAYMENT_PAGES,
+    Math.max(1, Math.ceil(sortedTransactions.length / ITEMS_PER_PAGE))
+  );
+  const cloudMayHaveNext =
+    Boolean(authUid && authEmailVerified) &&
+    (depHasMore || wdHasMore) &&
+    loadedMaxPage < MAX_PAYMENT_PAGES;
+
+  const totalPages = Math.min(
+    MAX_PAYMENT_PAGES,
+    Math.max(
+      loadedPagesCount,
+      cloudMayHaveNext ? loadedMaxPage + 1 : loadedMaxPage
+    )
   );
 
-  const totalPages = Math.max(1, Math.ceil(sortedTransactions.length / ITEMS_PER_PAGE));
-
   useEffect(() => {
-    setPage((prev) => Math.min(Math.max(1, prev), totalPages));
+    setPage((prev) => Math.min(Math.max(1, prev), Math.max(1, totalPages)));
   }, [totalPages]);
 
   const pageItems = useMemo(() => {
@@ -81,8 +184,83 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
     return sortedTransactions.slice(start, start + ITEMS_PER_PAGE);
   }, [sortedTransactions, page]);
 
-  const canPrev = page > 1;
-  const canNext = page < totalPages;
+  const canPrev = !loadingPage && page > 1;
+  const canNext =
+    !loadingPage &&
+    page < MAX_PAYMENT_PAGES &&
+    (page < loadedPagesCount || cloudMayHaveNext || page < loadedMaxPage);
+
+  const handleNextPage = useCallback(async () => {
+    if (loadingPage || page >= MAX_PAYMENT_PAGES) return;
+    const nextPage = page + 1;
+
+    // If next page is already loaded locally/in-memory, switch immediately (0 Firestore reads)
+    if (nextPage <= loadedMaxPage || !cloudMayHaveNext || !authUid || !authEmailVerified) {
+      setLoadedMaxPage((cur) => Math.max(cur, nextPage));
+      setPage(nextPage);
+      return;
+    }
+
+    // Lazily fetch the next batch of older history strictly on clicking Next
+    setLoadingPage(true);
+    try {
+      const [depRes, wdRes] = await Promise.all([
+        depHasMore && depCursorRef.current
+          ? fetchMyCloudDepositHistoryPage(authUid, ITEMS_PER_PAGE, depCursorRef.current)
+          : Promise.resolve({ items: [] as CloudDepositRequest[], lastDoc: depCursorRef.current, hasMore: false }),
+        wdHasMore && wdCursorRef.current
+          ? fetchMyCloudWithdrawalHistoryPage(authUid, ITEMS_PER_PAGE, wdCursorRef.current)
+          : Promise.resolve({ items: [] as CloudWithdrawalRequest[], lastDoc: wdCursorRef.current, hasMore: false }),
+      ]);
+
+      if (depRes.items.length > 0) {
+        setFetchedDeposits((prev) => {
+          const seen = new Set(prev.map((d) => d.orderId));
+          const merged = [...prev];
+          for (const item of depRes.items) {
+            if (!seen.has(item.orderId)) {
+              seen.add(item.orderId);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      }
+      if (wdRes.items.length > 0) {
+        setFetchedWithdrawals((prev) => {
+          const seen = new Set(prev.map((w) => w.requestId));
+          const merged = [...prev];
+          for (const item of wdRes.items) {
+            if (!seen.has(item.requestId)) {
+              seen.add(item.requestId);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      }
+
+      depCursorRef.current = depRes.lastDoc;
+      wdCursorRef.current = wdRes.lastDoc;
+      setDepHasMore(depRes.hasMore);
+      setWdHasMore(wdRes.hasMore);
+      setLoadedMaxPage((cur) => Math.min(MAX_PAYMENT_PAGES, Math.max(cur, nextPage)));
+      setPage(nextPage);
+    } catch (err) {
+      console.error('Payments next page load warning:', err);
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [
+    loadingPage,
+    page,
+    loadedMaxPage,
+    cloudMayHaveNext,
+    authUid,
+    authEmailVerified,
+    depHasMore,
+    wdHasMore,
+  ]);
 
   return (
     <div className="flex-1 min-h-0 w-full h-full overflow-y-auto dark-scroll bg-[#1C1F2D] font-['Roboto',Arial,Helvetica,sans-serif] text-white">
@@ -129,20 +307,24 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
           <button
             type="button"
             disabled={!canNext}
-            onClick={() => canNext && setPage((p) => p + 1)}
+            onClick={() => canNext && void handleNextPage()}
             className={`h-[40px] px-[14px] sm:px-[16px] rounded-[6px] bg-[#2D3346] flex items-center gap-[8px] text-[13.5px] font-normal transition-colors ${
               canNext
                 ? 'text-white hover:bg-[#384057] cursor-pointer'
                 : 'text-[#6E768E] opacity-75 cursor-not-allowed'
             }`}
           >
-            <span>Next</span>
+            <span>{loadingPage ? 'Loading...' : 'Next'}</span>
             <span
               className={`w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0 ${
                 canNext ? 'bg-white/20 text-white' : 'bg-[#5A627A] text-[#2D3346]'
               }`}
             >
-              <ChevronRight className="w-[12px] h-[12px] stroke-[2.6]" />
+              {loadingPage ? (
+                <Loader2 className="w-[11px] h-[11px] animate-spin" />
+              ) : (
+                <ChevronRight className="w-[12px] h-[12px] stroke-[2.6]" />
+              )}
             </span>
           </button>
         </div>
@@ -154,7 +336,12 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
             <span>Amount</span>
           </div>
 
-          {pageItems.length === 0 ? (
+          {loadingPage && pageItems.length === 0 ? (
+            <div className="min-h-[160px] flex items-center justify-center gap-2 px-[6px] text-[13px] font-normal text-[#9BA5C0] border-b border-white/[0.08]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#4DB8FF]" />
+              <span>Loading history...</span>
+            </div>
+          ) : pageItems.length === 0 ? (
             <div className="min-h-[160px] flex items-center justify-center px-[6px] text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.08]">
               No financial transactions yet.
             </div>
@@ -358,7 +545,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
               type="button"
               disabled={!canNext}
               aria-label="Next page"
-              onClick={() => canNext && setPage((p) => p + 1)}
+              onClick={() => canNext && void handleNextPage()}
               className={`flex-1 h-[40px] rounded-[6px] bg-[#2D3346] flex items-center justify-center transition-colors ${
                 canNext
                   ? 'hover:bg-[#384057] active:bg-[#3F4862] cursor-pointer'
@@ -370,7 +557,11 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                   canNext ? 'bg-white/25 text-white' : 'bg-[#636B82] text-[#2D3346]'
                 }`}
               >
-                <ChevronRight className="w-[13px] h-[13px] stroke-[2.8]" />
+                {loadingPage ? (
+                  <Loader2 className="w-[12px] h-[12px] animate-spin" />
+                ) : (
+                  <ChevronRight className="w-[13px] h-[13px] stroke-[2.8]" />
+                )}
               </span>
             </button>
           </div>
@@ -390,7 +581,12 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
             </div>
 
             {/* Table Rows */}
-            {pageItems.length === 0 ? (
+            {loadingPage && pageItems.length === 0 ? (
+              <div className="min-h-[160px] flex items-center justify-center gap-2 px-[14px] sm:px-[22px] lg:px-[28px] text-[13px] font-normal text-[#9BA5C0] border-b border-white/[0.06]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#4DB8FF]" />
+                <span>Loading history...</span>
+              </div>
+            ) : pageItems.length === 0 ? (
               <div className="min-h-[160px] flex items-center justify-center px-[14px] sm:px-[22px] lg:px-[28px] text-[13px] font-normal text-[#7F88A3] border-b border-white/[0.06]">
                 No financial transactions yet.
               </div>

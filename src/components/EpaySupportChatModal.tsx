@@ -6,21 +6,21 @@ import {
   Copy,
   Headphones,
   Loader2,
+  RefreshCw,
   Send,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import {
   auth,
+  fetchMySupportChatOnce,
+  fetchSupportMessagesOnce,
   markSupportChatReadByUser,
   sendUserSupportMessage,
   subscribeAuthUser,
-  subscribeMySupportChat,
-  subscribeSupportMessages,
   SupportChatRecord,
   SupportMessageRecord,
 } from '../firebase';
-import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 interface EpaySupportChatModalProps {
   open: boolean;
@@ -67,7 +67,8 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
   const [authUser, setAuthUser] = useState(auth.currentUser);
   const [chatMeta, setChatMeta] = useState<SupportChatRecord | null>(null);
   const [messages, setMessages] = useState<SupportMessageRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -82,51 +83,29 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
 
   const isVerifiedSignedIn = Boolean(authUser && authUser.emailVerified);
   const ownerUid = authUser?.uid || '';
-  const chatSleep = useChatSleepMode(Boolean(open && isVerifiedSignedIn && ownerUid));
 
-  useEffect(() => {
-    if (!open || !isVerifiedSignedIn || !ownerUid) {
-      setLoading(false);
-      return;
-    }
-    if (!chatSleep.isLiveConnected) {
-      setLoading(false);
-      return;
-    }
-
+  const handleLoadMessages = async () => {
+    if (!open || !isVerifiedSignedIn || !ownerUid) return;
     setLoading(true);
     setErrorMsg(null);
-
-    const unsubChat = subscribeMySupportChat(
-      ownerUid,
-      (next) => {
-        setChatMeta(next);
-        if (next && next.unreadByUser > 0) {
-          void markSupportChatReadByUser(ownerUid);
-        }
-      },
-      () => {
-        // Keep UI graceful on permission/network issue
+    setHasLoaded(true);
+    try {
+      const [meta, list] = await Promise.all([
+        fetchMySupportChatOnce(ownerUid),
+        fetchSupportMessagesOnce(ownerUid),
+      ]);
+      setChatMeta(meta);
+      setMessages(list);
+      if (meta && meta.unreadByUser > 0) {
+        void markSupportChatReadByUser(ownerUid);
+        setChatMeta({ ...meta, unreadByUser: 0 });
       }
-    );
-
-    const unsubMsgs = subscribeSupportMessages(
-      ownerUid,
-      (list) => {
-        setMessages(list);
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
-        setErrorMsg('Unable to load live messages right now. Please try again.');
-      }
-    );
-
-    return () => {
-      unsubChat();
-      unsubMsgs();
-    };
-  }, [open, isVerifiedSignedIn, ownerUid, chatSleep.isLiveConnected]);
+    } catch {
+      setErrorMsg('Unable to load messages right now. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -169,7 +148,7 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
   const handleSend = async (overrideText?: string) => {
     const textToSend = (overrideText ?? draft).trim();
     if (!textToSend || sending || !isVerifiedSignedIn) return;
-    chatSleep.wake();
+    const sentAtMs = Date.now();
     setSending(true);
     setErrorMsg(null);
     try {
@@ -183,6 +162,34 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
         amount,
         currency,
       });
+      const optimisticMsg: SupportMessageRecord = {
+        messageId: `local-${sentAtMs}`,
+        chatId: ownerUid,
+        senderUid: ownerUid,
+        senderRole: 'user',
+        senderName: userName || authUser?.displayName || 'Trader',
+        senderEmail: authUser?.email || userEmail || '',
+        text: textToSend,
+        orderId,
+        methodName,
+        amount,
+        currency,
+        createdAtMs: sentAtMs,
+      };
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setChatMeta((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'open',
+              lastMessageText: textToSend,
+              lastMessageSenderRole: 'user',
+              lastMessageAtMs: sentAtMs,
+              unreadByAdmin: prev.unreadByAdmin + 1,
+              unreadByUser: 0,
+            }
+          : prev
+      );
       if (!overrideText) {
         setDraft('');
       }
@@ -279,22 +286,18 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
                   >
                     E-Pay Deposit Support
                   </div>
-                  <div
-                    className={`text-[11.5px] font-medium flex items-center gap-1.5 mt-0.5 ${
-                      chatSleep.isLiveConnected ? 'text-[#18B85B]' : 'text-[#94A3B8]'
-                    }`}
-                  >
-                    <span>
-                      {chatSleep.isLiveConnected ? 'Live Chat • Last 3 days' : 'Sleep Mode'}
-                    </span>
+                  <div className="text-[11.5px] font-medium flex items-center gap-1.5 mt-0.5 text-[#94A3B8]">
+                    <span>On-demand • Last 3 days</span>
                     <span style={{ color: colors.muted }}>&bull; {methodName}</span>
-                    {chatSleep.isSleeping && (
+                    {isVerifiedSignedIn && (
                       <button
                         type="button"
-                        onClick={() => chatSleep.wake()}
-                        className="ml-1 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold cursor-pointer"
+                        disabled={loading}
+                        onClick={() => void handleLoadMessages()}
+                        className="ml-1 px-2 py-[1px] rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                       >
-                        Wake
+                        <RefreshCw className={`w-2.5 h-2.5 ${loading ? 'animate-spin' : ''}`} />
+                        <span>{hasLoaded ? 'Check reply' : 'Load chat'}</span>
                       </button>
                     )}
                   </div>
@@ -524,11 +527,7 @@ export const EpaySupportChatModal: React.FC<EpaySupportChatModalProps> = ({
                   ref={inputRef}
                   rows={1}
                   value={draft}
-                  onFocus={() => chatSleep.wake()}
-                  onChange={(e) => {
-                    chatSleep.keepAlive();
-                    setDraft(e.target.value);
-                  }}
+                  onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();

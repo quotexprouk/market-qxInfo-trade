@@ -501,8 +501,17 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
     : investPercentMode
     ? String(investPercent)
     : investmentDisplay;
-  const openTradesCount = activeTrades.filter((t) => t.status === 'open').length;
-  const displayedList = activeBottomTab === 'orders' ? orders : activeTrades;
+  const recentActiveTrades = React.useMemo(() => {
+    const sorted = [...activeTrades].sort((a, b) => {
+      const aOpen = a.status === 'open' ? 0 : 1;
+      const bOpen = b.status === 'open' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      return b.openTime - a.openTime;
+    });
+    return sorted.slice(0, 20);
+  }, [activeTrades]);
+  const openTradesCount = recentActiveTrades.filter((t) => t.status === 'open').length;
+  const displayedList = activeBottomTab === 'orders' ? orders : recentActiveTrades;
   const curMinOpen = Math.floor(utcNowMs / 60_000) * 60_000;
   const rolloverSlot = utcNowMs - curMinOpen >= 30_000 ? 1 : 0;
   const activePresetList = timeAsClock ? TIME_PRESET_SECONDS : TIMER_PRESET_ROWS.flat();

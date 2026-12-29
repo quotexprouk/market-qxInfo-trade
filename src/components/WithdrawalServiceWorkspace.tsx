@@ -13,6 +13,7 @@ import {
   Copy,
   Edit3,
   History,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -125,6 +126,8 @@ export interface WithdrawalServiceOverlayProps {
   managedUsers: ManagedUserRecord[];
   withdrawalRequests: CloudWithdrawalRequest[];
   rulesPending?: boolean;
+  historyLoading?: boolean;
+  onLoadHistory?: (force?: boolean) => Promise<void> | void;
   onClose: () => void;
   onConnectCloudAdmin?: () => Promise<boolean>;
   onReviewWithdrawal: (
@@ -226,6 +229,8 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
   managedUsers,
   withdrawalRequests,
   rulesPending = false,
+  historyLoading = false,
+  onLoadHistory,
   onClose,
   onConnectCloudAdmin,
   onReviewWithdrawal,
@@ -275,7 +280,10 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
     setExpandedUserKey(null);
     setExpandedReqId(null);
     setFeedback(null);
-  }, [activeTab]);
+    if (open && (activeTab === 'edit' || activeTab === 'recent')) {
+      void onLoadHistory?.(false);
+    }
+  }, [activeTab, open, onLoadHistory]);
 
   // Periodic clock check for 48-hour auto-expiry and 3-day recent history (zero Firestore reads)
   useEffect(() => {
@@ -1276,14 +1284,28 @@ export const WithdrawalServiceOverlay: React.FC<WithdrawalServiceOverlayProps> =
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab(null)}
-                      aria-label="Back to Withdrawal Service"
-                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {(activeTab === 'edit' || activeTab === 'recent') && onLoadHistory && (
+                        <button
+                          type="button"
+                          onClick={() => void onLoadHistory(true)}
+                          disabled={historyLoading}
+                          aria-label="Refresh withdrawal history"
+                          className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 text-[#D2D8E8] hover:text-white flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+                          <span className="hidden sm:inline">{historyLoading ? 'Loading...' : 'Refresh'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(null)}
+                        aria-label="Back to Withdrawal Service"
+                        className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </header>
 

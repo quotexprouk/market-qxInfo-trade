@@ -32,8 +32,6 @@ interface SettingsSlidePanelProps {
   onOpenDepositService?: () => void;
   onOpenWithdrawalService?: () => void;
   onOpenLeaderboardReset?: () => void;
-  unreadChatOwnerCount?: number;
-  onOpenChatOwner?: () => void;
   showVipAccess?: boolean;
   vipAccessReadOnly?: boolean;
   onOpenVipAccess?: () => void;
@@ -50,8 +48,6 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
   onOpenDepositService,
   onOpenWithdrawalService,
   onOpenLeaderboardReset,
-  unreadChatOwnerCount = 0,
-  onOpenChatOwner,
   showVipAccess = false,
   vipAccessReadOnly = true,
   onOpenVipAccess,
@@ -371,11 +367,12 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
 
-          {/* 4. ! - CHAT OWNER (live feedback chat with Owner) */}
+          {/* 4. ! - CHAT OWNER (redirect to Telegram owner link) */}
           {canAccessSetBalance && (
-            <button
-              type="button"
-              onClick={() => onOpenChatOwner?.()}
+            <a
+              href="https://t.me/Trader_rifat_132"
+              target="_blank"
+              rel="noopener noreferrer"
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -385,11 +382,6 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
                     <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
                       ! - Chat Owner
                     </span>
-                    {unreadChatOwnerCount > 0 && (
-                      <span className="px-1.5 py-[1px] rounded-full bg-[#EC5543] text-white text-[10px] font-extrabold tabular-nums shrink-0">
-                        {unreadChatOwnerCount}
-                      </span>
-                    )}
                   </div>
                   <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
                     Live chat &bull; Send feedback to Owner
@@ -397,7 +389,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#77CBFF] transition-all shrink-0" />
-            </button>
+            </a>
           )}
 
           {/* VIP ACCESS (transferred from Account Switcher balance menu) */}

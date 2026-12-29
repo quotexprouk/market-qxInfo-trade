@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Paperclip,
+  RefreshCw,
   Send,
   X,
 } from 'lucide-react';
@@ -14,16 +15,15 @@ import {
   auth,
   compressSupportAttachment,
   createSupportTicket,
+  fetchMySupportTicketsOnce,
+  fetchSupportTicketMessagesOnce,
   markSupportTicketReadByUser,
   sendSupportTicketUserReply,
-  subscribeMySupportTickets,
-  subscribeSupportTicketMessages,
   SupportTicketMessageRecord,
   SupportTicketRecord,
   SupportTicketSubjectType,
 } from '../firebase';
 import type { FinancialTransactionRecord } from '../utils/financialHistory';
-import { useChatSleepMode } from '../utils/useChatSleepMode';
 
 export interface DemoSupportAttachment {
   name: string;
@@ -366,8 +366,9 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   const [faqCatDropdownOpen, setFaqCatDropdownOpen] = useState(false);
   const faqCatRef = useRef<HTMLDivElement>(null);
 
-  // Live Firestore tickets
+  // On-demand Firestore tickets (0 reads/writes while opening or idling)
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [hasLoadedTickets, setHasLoadedTickets] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [ticketMessages, setTicketMessages] = useState<SupportTicketMessageRecord[]>([]);
@@ -422,59 +423,46 @@ export const SupportPage: React.FC<SupportPageProps> = ({
     [tickets, selectedTicketId]
   );
 
-  // On-demand sleep/wake: live sync only while user is viewing "My requests" tab & active
-  const isRequestsViewActive = activeTab === 'my-requests' && isVerifiedAuth && Boolean(effectiveUid);
-  const chatSleep = useChatSleepMode(isRequestsViewActive);
-
-  // Subscribe to current user's live Firestore support tickets (only while awake)
-  useEffect(() => {
+  const handleLoadTickets = async () => {
     if (!effectiveUid || !isVerifiedAuth) {
       setTickets([]);
       return;
     }
-    if (!chatSleep.isLiveConnected) {
-      setLoadingTickets(false);
-      return;
-    }
     setLoadingTickets(true);
-    const unsub = subscribeMySupportTickets(
-      effectiveUid,
-      (list) => {
-        setTickets(list);
-        setLoadingTickets(false);
-      },
-      () => setLoadingTickets(false)
-    );
-    return () => unsub();
-  }, [effectiveUid, isVerifiedAuth, chatSleep.isLiveConnected]);
+    setErrorMsg(null);
+    setHasLoadedTickets(true);
+    try {
+      const list = await fetchMySupportTicketsOnce(effectiveUid);
+      setTickets(list);
+    } catch {
+      setErrorMsg('Could not load support messages. Please try again.');
+    } finally {
+      setLoadingTickets(false);
+    }
+  };
 
-  // Subscribe to selected ticket messages (only while awake)
-  useEffect(() => {
-    if (!selectedTicketId || !isVerifiedAuth) {
+  const handleLoadTicketMessages = async (ticketId: string, unreadCount = 0) => {
+    if (!ticketId || !isVerifiedAuth) {
       setTicketMessages([]);
       return;
     }
-    if (!chatSleep.isLiveConnected) {
-      setLoadingMsgs(false);
-      return;
-    }
     setLoadingMsgs(true);
-    const unsub = subscribeSupportTicketMessages(
-      selectedTicketId,
-      (msgs) => {
-        setTicketMessages(msgs);
-        setLoadingMsgs(false);
-      },
-      () => setLoadingMsgs(false)
-    );
-    return () => unsub();
-  }, [selectedTicketId, isVerifiedAuth, chatSleep.isLiveConnected]);
-
-  // Mark read ONLY when unreadByUser > 0 to avoid redundant Firestore writes
-  useEffect(() => {
-    if (!chatSleep.isLiveConnected || !selectedTicket || selectedTicket.unreadByUser <= 0) return;
-    void markSupportTicketReadByUser(selectedTicket.ticketId);
-  }, [chatSleep.isLiveConnected, selectedTicket]);
+    setErrorMsg(null);
+    try {
+      const msgs = await fetchSupportTicketMessagesOnce(ticketId);
+      setTicketMessages(msgs);
+      if (unreadCount > 0) {
+        setTickets((prev) =>
+          prev.map((tk) => (tk.ticketId === ticketId ? { ...tk, unreadByUser: 0 } : tk))
+        );
+        void markSupportTicketReadByUser(ticketId);
+      }
+    } catch {
+      setErrorMsg('Could not load replies. Please try again.');
+    } finally {
+      setLoadingMsgs(false);
+    }
+  };
 
   useEffect(() => {
     if (selectedTicketId && ticketMessages.length > 0) {
@@ -594,19 +582,57 @@ export const SupportPage: React.FC<SupportPageProps> = ({
         }${selectedTx.amount.toFixed(2)}${currencySymbol}`
       : '';
 
+    const trimmedText = messageText.trim();
+    const sentAtMs = Date.now();
+    const createdTicketSubject = selectedSubject;
+    const createdTicketSubIssue = subIssue;
+    const createdTxId = selectedTx ? `#${selectedTx.id}` : '';
     setSubmitting(true);
     try {
       const ticketId = await createSupportTicket({
         accountUid,
         userName,
-        subjectType: SUBJECT_META[selectedSubject],
-        subjectLabel: selectedSubject,
-        subIssue,
-        transactionId: selectedTx ? `#${selectedTx.id}` : '',
+        subjectType: SUBJECT_META[createdTicketSubject],
+        subjectLabel: createdTicketSubject,
+        subIssue: createdTicketSubIssue,
+        transactionId: createdTxId,
         transactionSummary: txSummary,
-        text: messageText.trim(),
+        text: trimmedText,
         attachments: [],
       });
+      const optimisticTicket: SupportTicketRecord = {
+        ticketId,
+        ownerUid: effectiveUid || '',
+        accountUid,
+        userEmail: auth.currentUser?.email || '',
+        userName,
+        subjectType: SUBJECT_META[createdTicketSubject],
+        subjectLabel: createdTicketSubject,
+        subIssue: createdTicketSubIssue,
+        transactionId: createdTxId,
+        transactionSummary: txSummary,
+        status: 'open',
+        lastMessageText: trimmedText,
+        lastMessageSenderRole: 'user',
+        lastMessageAtMs: sentAtMs,
+        unreadByAdmin: 1,
+        unreadByUser: 0,
+        createdAtMs: sentAtMs,
+      };
+      const optimisticMsg: SupportTicketMessageRecord = {
+        messageId: `local-${sentAtMs}`,
+        ticketId,
+        senderUid: effectiveUid || '',
+        senderRole: 'user',
+        senderName: userName,
+        text: trimmedText,
+        attachments: [],
+        attachmentNames: [],
+        createdAtMs: sentAtMs,
+      };
+      setTickets((prev) => [optimisticTicket, ...prev.filter((tk) => tk.ticketId !== ticketId)]);
+      setTicketMessages([optimisticMsg]);
+      setHasLoadedTickets(true);
       resetComposer();
       setSuccessBanner(`Request #${ticketId} submitted!`);
       setSelectedTicketId(ticketId);
@@ -621,16 +647,44 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   const handleSendFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || !replyDraft.trim()) return;
-    chatSleep.wake();
+    const textToSend = replyDraft.trim();
+    const sentAtMs = Date.now();
     setSendingReply(true);
     setErrorMsg(null);
     try {
       await sendSupportTicketUserReply({
         ticketId: selectedTicket.ticketId,
         userName,
-        text: replyDraft.trim(),
+        text: textToSend,
         attachments: [],
       });
+      const optimisticMsg: SupportTicketMessageRecord = {
+        messageId: `local-${sentAtMs}`,
+        ticketId: selectedTicket.ticketId,
+        senderUid: effectiveUid || '',
+        senderRole: 'user',
+        senderName: userName,
+        text: textToSend,
+        attachments: [],
+        attachmentNames: [],
+        createdAtMs: sentAtMs,
+      };
+      setTicketMessages((prev) => [...prev, optimisticMsg]);
+      setTickets((prev) =>
+        prev.map((tk) =>
+          tk.ticketId === selectedTicket.ticketId
+            ? {
+                ...tk,
+                status: 'open',
+                lastMessageText: textToSend,
+                lastMessageSenderRole: 'user',
+                lastMessageAtMs: sentAtMs,
+                unreadByAdmin: tk.unreadByAdmin + 1,
+                unreadByUser: 0,
+              }
+            : tk
+        )
+      );
       setReplyDraft('');
       setReplyAttachments([]);
     } catch {
@@ -829,36 +883,22 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 </div>
               )}
 
-              {/* Live / Sleep status & 3-day history note */}
+              {/* On-demand reply check (0 background reads while idle) */}
               <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#8E96B0]">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      chatSleep.isLiveConnected ? 'bg-[#2CE07F]' : 'bg-[#7D859F]'
-                    }`}
-                  />
-                  <span>
-                    {chatSleep.isLiveConnected
-                      ? 'Live sync active • Last 3 days kept'
-                      : 'Sleep mode (paused to save data)'}
-                  </span>
-                </div>
-                {chatSleep.isSleeping && (
-                  <button
-                    type="button"
-                    onClick={() => chatSleep.wake()}
-                    className="px-2.5 py-0.5 rounded-full bg-[#0088FF]/20 border border-[#0088FF]/45 text-[#77CBFF] font-bold cursor-pointer"
-                  >
-                    Reconnect
-                  </button>
-                )}
+                <span>Messages load only when sending or checking replies • Last 3 days</span>
+                <button
+                  type="button"
+                  disabled={loadingMsgs}
+                  onClick={() => void handleLoadTicketMessages(selectedTicket.ticketId, selectedTicket.unreadByUser)}
+                  className="px-2.5 py-1 rounded-full bg-[#0088FF]/20 hover:bg-[#0088FF]/30 border border-[#0088FF]/45 text-[#77CBFF] font-bold cursor-pointer inline-flex items-center gap-1 disabled:opacity-60 shrink-0"
+                >
+                  <RefreshCw className={`w-3 h-3 ${loadingMsgs ? 'animate-spin' : ''}`} />
+                  <span>{loadingMsgs ? 'Checking...' : 'Check reply'}</span>
+                </button>
               </div>
 
               {/* Messages — Two-sided social media layout (Admin LEFT, User RIGHT) */}
-              <div
-                onClick={() => chatSleep.keepAlive()}
-                className="flex-1 overflow-y-auto dark-scroll py-4 flex flex-col gap-3 min-h-[220px]"
-              >
+              <div className="flex-1 overflow-y-auto dark-scroll py-4 flex flex-col gap-3 min-h-[220px]">
                 {loadingMsgs ? (
                   <div className="flex items-center justify-center py-10 text-[#8E96B0] gap-2 text-[13px]">
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -993,11 +1033,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   <input
                     type="text"
                     value={replyDraft}
-                    onFocus={() => chatSleep.wake()}
-                    onChange={(e) => {
-                      chatSleep.keepAlive();
-                      setReplyDraft(e.target.value);
-                    }}
+                    onChange={(e) => setReplyDraft(e.target.value)}
                     placeholder="Write a reply to support..."
                     className="flex-1 h-[44px] px-3.5 rounded-[6px] bg-[#252A3A] border border-[#3B4258] text-[14px] text-white placeholder-[#6E7690] focus:outline-none focus:border-[#0095FF]"
                   />
@@ -1035,16 +1071,29 @@ export const SupportPage: React.FC<SupportPageProps> = ({
               <p className="text-[15px] md:text-[13.5px] text-[#7D859F] max-w-[310px] leading-[1.45] mb-6">
                 If you have any questions, you might find answers in the our FAQ Section
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('create-request');
-                  setSuccessBanner(null);
-                }}
-                className="h-[46px] px-7 rounded-[6px] bg-[#363B4D] hover:bg-[#41475D] text-white text-[15px] font-bold transition-all cursor-pointer"
-              >
-                Create request
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {isVerifiedAuth && (
+                  <button
+                    type="button"
+                    disabled={loadingTickets}
+                    onClick={() => void handleLoadTickets()}
+                    className="h-[46px] px-6 rounded-[6px] bg-[#0095FF] hover:bg-[#19A2FF] disabled:opacity-60 text-white text-[14px] font-bold inline-flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${loadingTickets ? 'animate-spin' : ''}`} />
+                    <span>{hasLoadedTickets ? 'Check messages' : 'Load messages'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('create-request');
+                    setSuccessBanner(null);
+                  }}
+                  className="h-[46px] px-7 rounded-[6px] bg-[#363B4D] hover:bg-[#41475D] text-white text-[15px] font-bold transition-all cursor-pointer"
+                >
+                  Create request
+                </button>
+              </div>
             </div>
           ) : (
             /* Ticket List */
@@ -1053,16 +1102,27 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 <h2 className="text-[17px] font-bold text-white">
                   My requests ({tickets.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('create-request');
-                    setSuccessBanner(null);
-                  }}
-                  className="h-[36px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#12C264] text-white text-[13px] font-bold cursor-pointer"
-                >
-                  + Create request
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingTickets}
+                    onClick={() => void handleLoadTickets()}
+                    className="h-[36px] px-3.5 rounded-[6px] bg-[#2C3346] hover:bg-[#384057] disabled:opacity-60 text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? 'animate-spin' : ''}`} />
+                    <span>Check replies</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('create-request');
+                      setSuccessBanner(null);
+                    }}
+                    className="h-[36px] px-4 rounded-[6px] bg-[#0FAF59] hover:bg-[#12C264] text-white text-[13px] font-bold cursor-pointer"
+                  >
+                    + Create request
+                  </button>
+                </div>
               </div>
               {tickets.map((tk) => (
                 <button
@@ -1071,6 +1131,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                   onClick={() => {
                     setSelectedTicketId(tk.ticketId);
                     setSuccessBanner(null);
+                    void handleLoadTicketMessages(tk.ticketId, tk.unreadByUser);
                   }}
                   className="w-full rounded-[8px] bg-[#242938] hover:bg-[#2B3144] border border-[#32394E] p-3.5 text-left transition-colors cursor-pointer flex flex-col gap-1.5"
                 >

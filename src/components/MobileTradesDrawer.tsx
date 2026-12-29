@@ -248,11 +248,21 @@ export const MobileTradesDrawer: React.FC<MobileTradesDrawerProps> = ({
   });
   const suppressClickUntilRef = useRef<number>(0);
 
-  const openTradesCount = activeTrades.filter((tr) => tr.status === 'open').length;
+  const recentActiveTrades = useMemo(() => {
+    const sorted = [...activeTrades].sort((a, b) => {
+      const aOpen = a.status === 'open' ? 0 : 1;
+      const bOpen = b.status === 'open' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      return b.openTime - a.openTime;
+    });
+    return sorted.slice(0, 20);
+  }, [activeTrades]);
+
+  const openTradesCount = recentActiveTrades.filter((tr) => tr.status === 'open').length;
 
   const tradeGroups = useMemo(
-    () => groupTradesByDate(activeTrades, tzOffsetMin),
-    [activeTrades, tzOffsetMin]
+    () => groupTradesByDate(recentActiveTrades, tzOffsetMin),
+    [recentActiveTrades, tzOffsetMin]
   );
   const orderGroups = useMemo(
     () => groupTradesByDate(orders, tzOffsetMin),

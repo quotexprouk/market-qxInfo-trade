@@ -16,6 +16,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   Firestore,
   FirestoreSettings,
   getDoc,
@@ -27,8 +28,10 @@ import {
   onSnapshot,
   orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
@@ -1613,8 +1616,9 @@ export async function adminSetCloudUserClosed(input: {
    ============================================================================ */
 
 const USER_TRADE_STATES_COLLECTION = 'userTradeStates';
-const MAX_TRADES_JSON_LENGTH = 119000;
-const MAX_CLOUD_TRADES = 250;
+const MAX_TRADES_JSON_LENGTH = 12000;
+const MAX_CLOUD_SETTLED_TRADES = 10;
+const TRADE_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const HISTORY_RETENTION_DAYS = 7;
 export const HISTORY_RETENTION_MS = HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -1650,73 +1654,81 @@ export interface CloudUserTradeState {
   updatedAtMs: number;
 }
 
+function getTradeSortTimeMs(t: CloudTradeRecord): number {
+  if (typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs) && t.closedAtMs > 0) {
+    return t.closedAtMs;
+  }
+  if (Number.isFinite(t.expiryTime) && t.expiryTime > 0) return t.expiryTime;
+  return Number.isFinite(t.openTime) ? t.openTime : 0;
+}
+
+function sanitizeCloudTradeRecord(t: CloudTradeRecord): CloudTradeRecord {
+  const clean: CloudTradeRecord = {
+    id: String(t.id).slice(0, 64),
+    pairId: String(t.pairId).slice(0, 32),
+    symbol: String(t.symbol).slice(0, 32),
+    accountMode: t.accountMode === 'demo' ? 'demo' : 'live',
+    direction: t.direction,
+    amount: Number(Number(t.amount).toFixed(2)),
+    payoutRate: Number(Number(t.payoutRate || 0).toFixed(2)),
+    entryPrice: Number(t.entryPrice || 0),
+    openTime: Math.round(t.openTime),
+    expiryTime: Math.round(t.expiryTime),
+    status: t.status,
+  };
+  if (typeof t.triggerPrice === 'number' && Number.isFinite(t.triggerPrice)) {
+    clean.triggerPrice = t.triggerPrice;
+  }
+  if (typeof t.closePrice === 'number' && Number.isFinite(t.closePrice)) {
+    clean.closePrice = t.closePrice;
+  }
+  if (typeof t.profit === 'number' && Number.isFinite(t.profit)) {
+    clean.profit = Number(t.profit.toFixed(2));
+  }
+  if (typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs)) {
+    clean.closedAtMs = Math.round(t.closedAtMs);
+  }
+  if (typeof t.earlyCloseAmount === 'number' && Number.isFinite(t.earlyCloseAmount)) {
+    clean.earlyCloseAmount = Number(t.earlyCloseAmount.toFixed(2));
+  }
+  if (t.expiryMode === 'time' || t.expiryMode === 'timer') {
+    clean.expiryMode = t.expiryMode;
+  }
+  return clean;
+}
+
 function compactTradesForCloud(trades: CloudTradeRecord[]): CloudTradeRecord[] {
-  const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
-  return trades
-    .filter((t) => {
-      if (
-        !t ||
-        typeof t.id !== 'string' ||
-        typeof t.pairId !== 'string' ||
-        typeof t.symbol !== 'string' ||
-        (t.direction !== 'buy' && t.direction !== 'sell') ||
-        (t.status !== 'open' &&
-          t.status !== 'pending' &&
-          t.status !== 'won' &&
-          t.status !== 'lost' &&
-          t.status !== 'early_closed') ||
-        !Number.isFinite(t.amount) ||
-        !Number.isFinite(t.openTime) ||
-        !Number.isFinite(t.expiryTime)
-      ) {
-        return false;
-      }
-      if (t.status !== 'open' && t.status !== 'pending') {
-        const settledAt =
-          typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs) && t.closedAtMs > 0
-            ? t.closedAtMs
-            : t.expiryTime > 0
-            ? t.expiryTime
-            : t.openTime;
-        if (settledAt < cutoffMs) return false;
-      }
-      return true;
-    })
-    .slice(0, MAX_CLOUD_TRADES)
-    .map((t) => {
-      const clean: CloudTradeRecord = {
-        id: String(t.id).slice(0, 64),
-        pairId: String(t.pairId).slice(0, 32),
-        symbol: String(t.symbol).slice(0, 32),
-        accountMode: t.accountMode === 'demo' ? 'demo' : 'live',
-        direction: t.direction,
-        amount: Number(Number(t.amount).toFixed(2)),
-        payoutRate: Number(Number(t.payoutRate || 0).toFixed(2)),
-        entryPrice: Number(t.entryPrice || 0),
-        openTime: Math.round(t.openTime),
-        expiryTime: Math.round(t.expiryTime),
-        status: t.status,
-      };
-      if (typeof t.triggerPrice === 'number' && Number.isFinite(t.triggerPrice)) {
-        clean.triggerPrice = t.triggerPrice;
-      }
-      if (typeof t.closePrice === 'number' && Number.isFinite(t.closePrice)) {
-        clean.closePrice = t.closePrice;
-      }
-      if (typeof t.profit === 'number' && Number.isFinite(t.profit)) {
-        clean.profit = Number(t.profit.toFixed(2));
-      }
-      if (typeof t.closedAtMs === 'number' && Number.isFinite(t.closedAtMs)) {
-        clean.closedAtMs = Math.round(t.closedAtMs);
-      }
-      if (typeof t.earlyCloseAmount === 'number' && Number.isFinite(t.earlyCloseAmount)) {
-        clean.earlyCloseAmount = Number(t.earlyCloseAmount.toFixed(2));
-      }
-      if (t.expiryMode === 'time' || t.expiryMode === 'timer') {
-        clean.expiryMode = t.expiryMode;
-      }
-      return clean;
-    });
+  const cutoffMs = Date.now() - TRADE_HISTORY_RETENTION_MS;
+  const activeTrades: CloudTradeRecord[] = [];
+  const settledTrades: CloudTradeRecord[] = [];
+
+  for (const t of trades) {
+    if (
+      !t ||
+      typeof t.id !== 'string' ||
+      typeof t.pairId !== 'string' ||
+      typeof t.symbol !== 'string' ||
+      (t.direction !== 'buy' && t.direction !== 'sell') ||
+      (t.status !== 'open' &&
+        t.status !== 'pending' &&
+        t.status !== 'won' &&
+        t.status !== 'lost' &&
+        t.status !== 'early_closed') ||
+      !Number.isFinite(t.amount) ||
+      !Number.isFinite(t.openTime) ||
+      !Number.isFinite(t.expiryTime)
+    ) {
+      continue;
+    }
+    if (t.status === 'open' || t.status === 'pending') {
+      activeTrades.push(sanitizeCloudTradeRecord(t));
+    } else if (getTradeSortTimeMs(t) >= cutoffMs) {
+      settledTrades.push(sanitizeCloudTradeRecord(t));
+    }
+  }
+
+  settledTrades.sort((a, b) => getTradeSortTimeMs(b) - getTradeSortTimeMs(a));
+  return [...activeTrades, ...settledTrades.slice(0, MAX_CLOUD_SETTLED_TRADES)];
 }
 
 function serializeTradesBounded(trades: CloudTradeRecord[]): {
@@ -1744,6 +1756,49 @@ function parseCloudTradesJson(raw: unknown): CloudTradeRecord[] {
   }
 }
 
+function mapCloudTradeStateDoc(
+  ownerUid: string,
+  d: Record<string, unknown>,
+  fallbackUpdatedAtMs = 0
+): CloudUserTradeState {
+  const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
+  const updatedAtMs =
+    updatedAtRaw && typeof updatedAtRaw.toMillis === 'function'
+      ? updatedAtRaw.toMillis()
+      : fallbackUpdatedAtMs;
+  const trades = parseCloudTradesJson(d.tradesJson);
+  return {
+    ownerUid: String(d.ownerUid ?? ownerUid),
+    accountUid: String(d.accountUid ?? ''),
+    trades,
+    tradeCount: trades.length,
+    liveBalance: Math.max(0, Math.min(100_000_000, Number(d.liveBalance ?? 0))),
+    demoBalance: Math.max(0, Math.min(100_000_000, Number(d.demoBalance ?? 10000))),
+    currency: sanitizeCurrency(String(d.currency ?? 'USD')),
+    accountMode: d.accountMode === 'demo' ? 'demo' : 'live',
+    updatedAtMs,
+  };
+}
+
+export async function fetchMyCloudTradeStateOnce(
+  ownerUid: string
+): Promise<CloudUserTradeState | null> {
+  if (!ownerUid) return null;
+  const path = `${USER_TRADE_STATES_COLLECTION}/${ownerUid}`;
+  try {
+    const docSnap = await getDoc(doc(db, USER_TRADE_STATES_COLLECTION, ownerUid));
+    if (!docSnap.exists()) return null;
+    return mapCloudTradeStateDoc(
+      ownerUid,
+      docSnap.data() as Record<string, unknown>,
+      docSnap.metadata.hasPendingWrites ? Date.now() : 0
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return null;
+  }
+}
+
 export function subscribeMyCloudTradeState(
   ownerUid: string,
   onData: (state: CloudUserTradeState | null) => void,
@@ -1757,26 +1812,13 @@ export function subscribeMyCloudTradeState(
         onData(null);
         return;
       }
-      const d = docSnap.data();
-      const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
-      const updatedAtMs =
-        updatedAtRaw && typeof updatedAtRaw.toMillis === 'function'
-          ? updatedAtRaw.toMillis()
-          : docSnap.metadata.hasPendingWrites
-          ? Date.now()
-          : 0;
-      const trades = parseCloudTradesJson(d.tradesJson);
-      onData({
-        ownerUid: String(d.ownerUid ?? ownerUid),
-        accountUid: String(d.accountUid ?? ''),
-        trades,
-        tradeCount: trades.length,
-        liveBalance: Math.max(0, Math.min(100_000_000, Number(d.liveBalance ?? 0))),
-        demoBalance: Math.max(0, Math.min(100_000_000, Number(d.demoBalance ?? 10000))),
-        currency: sanitizeCurrency(String(d.currency ?? 'USD')),
-        accountMode: d.accountMode === 'demo' ? 'demo' : 'live',
-        updatedAtMs,
-      });
+      onData(
+        mapCloudTradeStateDoc(
+          ownerUid,
+          docSnap.data() as Record<string, unknown>,
+          docSnap.metadata.hasPendingWrites ? Date.now() : 0
+        )
+      );
     },
     (error) => {
       try {
@@ -2216,6 +2258,110 @@ export async function createCloudWithdrawalRequest(input: {
   });
 }
 
+function isMissingIndexError(error: unknown): boolean {
+  const err = error as { code?: string; message?: string } | null;
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code === 'failed-precondition' || msg.includes('requires an index');
+}
+
+export type PaymentHistoryCursor = QueryDocumentSnapshot<DocumentData> | null;
+
+export interface PaginatedHistoryResult<T> {
+  items: T[];
+  lastDoc: PaymentHistoryCursor;
+  hasMore: boolean;
+  usedFallback?: boolean;
+}
+
+let withdrawalHistoryCompositeMissing = false;
+let depositHistoryCompositeMissing = false;
+
+export async function fetchMyCloudWithdrawalHistoryPage(
+  ownerUid: string,
+  pageSize = 12,
+  cursor: PaymentHistoryCursor = null
+): Promise<PaginatedHistoryResult<CloudWithdrawalRequest>> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !ownerUid || user.uid !== ownerUid) {
+    return { items: [], lastDoc: null, hasMore: false };
+  }
+  const safeSize = Math.max(1, Math.min(12, Math.round(pageSize)));
+  try {
+    if (!withdrawalHistoryCompositeMissing) {
+      const q = cursor
+        ? query(
+            collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+            where('ownerUid', '==', ownerUid),
+            orderBy('createdAtMs', 'desc'),
+            startAfter(cursor),
+            limit(safeSize)
+          )
+        : query(
+            collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+            where('ownerUid', '==', ownerUid),
+            orderBy('createdAtMs', 'desc'),
+            limit(safeSize)
+          );
+      const snapshot = await getDocs(q);
+      const items: CloudWithdrawalRequest[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(
+          mapWithdrawalDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+        );
+      });
+      const lastDoc =
+        snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+      return {
+        items,
+        lastDoc,
+        hasMore: snapshot.docs.length === safeSize,
+        usedFallback: false,
+      };
+    }
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { items: [], lastDoc: null, hasMore: false };
+    }
+    if (isMissingIndexError(error)) {
+      withdrawalHistoryCompositeMissing = true;
+    } else {
+      handleFirestoreError(error, OperationType.LIST, WITHDRAWAL_REQUESTS_COLLECTION);
+    }
+  }
+
+  // Fallback without composite index: fetch up to 3 pages (36 docs) once and slice client-side
+  if (cursor) {
+    return { items: [], lastDoc: null, hasMore: false, usedFallback: true };
+  }
+  try {
+    const q = query(
+      collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+      where('ownerUid', '==', ownerUid),
+      limit(36)
+    );
+    const snapshot = await getDocs(q);
+    const items: CloudWithdrawalRequest[] = [];
+    snapshot.forEach((docSnap) => {
+      items.push(
+        mapWithdrawalDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+      );
+    });
+    items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return {
+      items: items.slice(0, 36),
+      lastDoc: null,
+      hasMore: false,
+      usedFallback: true,
+    };
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { items: [], lastDoc: null, hasMore: false, usedFallback: true };
+    }
+    handleFirestoreError(error, OperationType.LIST, WITHDRAWAL_REQUESTS_COLLECTION);
+  }
+}
+
 export function subscribeMyCloudWithdrawalRequests(
   ownerUid: string,
   onData: (items: CloudWithdrawalRequest[]) => void,
@@ -2225,7 +2371,8 @@ export function subscribeMyCloudWithdrawalRequests(
   const q = query(
     collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
     where('ownerUid', '==', ownerUid),
-    limit(50)
+    where('status', '==', 'pending'),
+    limit(25)
   );
   return onSnapshot(
     q,
@@ -2261,40 +2408,27 @@ export function subscribeSuperAdminWithdrawalRequests(
   onData: (items: CloudWithdrawalRequest[]) => void,
   onError?: (err: unknown) => void,
   onRulesNotDeployed?: () => void,
-  onExpiredIds?: (expiredIds: string[]) => void
+  _onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
   const q = query(
     collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
-    orderBy('createdAtMs', 'desc'),
-    limit(100)
+    where('status', '==', 'pending'),
+    limit(25)
   );
   return onSnapshot(
     q,
     (snapshot) => {
-      const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
       const list: CloudWithdrawalRequest[] = [];
-      const expiredIds: string[] = [];
       snapshot.forEach((docSnap) => {
         const mapped = mapWithdrawalDoc(
           docSnap.id,
           docSnap.data() as Record<string, unknown>,
           docSnap.metadata.hasPendingWrites
         );
-        if (
-          mapped.status !== 'pending' &&
-          mapped.createdAtMs > 0 &&
-          mapped.createdAtMs < cutoffMs
-        ) {
-          expiredIds.push(mapped.requestId);
-        } else {
-          list.push(mapped);
-        }
+        list.push(mapped);
       });
       list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onData(list);
-      if (expiredIds.length > 0 && onExpiredIds) {
-        onExpiredIds(expiredIds);
-      }
     },
     (error) => {
       if (isPermissionDeniedError(error)) {
@@ -2308,6 +2442,44 @@ export function subscribeSuperAdminWithdrawalRequests(
       }
     }
   );
+}
+
+export async function fetchSuperAdminWithdrawalHistory(maxItems = 25): Promise<{
+  items: CloudWithdrawalRequest[];
+  expiredIds: string[];
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !isVerifiedSuperAdmin(user)) {
+    return { items: [], expiredIds: [] };
+  }
+  const safeLimit = Math.max(1, Math.min(50, Math.round(maxItems)));
+  const q = query(
+    collection(db, WITHDRAWAL_REQUESTS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const cutoffMs = Date.now() - HISTORY_RETENTION_MS;
+  const items: CloudWithdrawalRequest[] = [];
+  const expiredIds: string[] = [];
+  snapshot.forEach((docSnap) => {
+    const mapped = mapWithdrawalDoc(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+      false
+    );
+    if (
+      mapped.status !== 'pending' &&
+      mapped.createdAtMs > 0 &&
+      mapped.createdAtMs < cutoffMs
+    ) {
+      expiredIds.push(mapped.requestId);
+    } else {
+      items.push(mapped);
+    }
+  });
+  items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return { items, expiredIds };
 }
 
 export async function superAdminReviewWithdrawalRequest(input: {
@@ -3035,6 +3207,91 @@ export async function markDepositRequestSucceeded(
   }
 }
 
+export async function fetchMyCloudDepositHistoryPage(
+  ownerUid: string,
+  pageSize = 12,
+  cursor: PaymentHistoryCursor = null
+): Promise<PaginatedHistoryResult<CloudDepositRequest>> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !ownerUid || user.uid !== ownerUid) {
+    return { items: [], lastDoc: null, hasMore: false };
+  }
+  const safeSize = Math.max(1, Math.min(12, Math.round(pageSize)));
+  try {
+    if (!depositHistoryCompositeMissing) {
+      const q = cursor
+        ? query(
+            collection(db, DEPOSIT_REQUESTS_COLLECTION),
+            where('ownerUid', '==', ownerUid),
+            orderBy('createdAtMs', 'desc'),
+            startAfter(cursor),
+            limit(safeSize)
+          )
+        : query(
+            collection(db, DEPOSIT_REQUESTS_COLLECTION),
+            where('ownerUid', '==', ownerUid),
+            orderBy('createdAtMs', 'desc'),
+            limit(safeSize)
+          );
+      const snapshot = await getDocs(q);
+      const items: CloudDepositRequest[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(
+          mapDepositDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+        );
+      });
+      const lastDoc =
+        snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+      return {
+        items,
+        lastDoc,
+        hasMore: snapshot.docs.length === safeSize,
+        usedFallback: false,
+      };
+    }
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { items: [], lastDoc: null, hasMore: false };
+    }
+    if (isMissingIndexError(error)) {
+      depositHistoryCompositeMissing = true;
+    } else {
+      handleFirestoreError(error, OperationType.LIST, DEPOSIT_REQUESTS_COLLECTION);
+    }
+  }
+
+  // Fallback without composite index: fetch up to 3 pages (36 docs) once and slice client-side
+  if (cursor) {
+    return { items: [], lastDoc: null, hasMore: false, usedFallback: true };
+  }
+  try {
+    const q = query(
+      collection(db, DEPOSIT_REQUESTS_COLLECTION),
+      where('ownerUid', '==', ownerUid),
+      limit(36)
+    );
+    const snapshot = await getDocs(q);
+    const items: CloudDepositRequest[] = [];
+    snapshot.forEach((docSnap) => {
+      items.push(
+        mapDepositDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false)
+      );
+    });
+    items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return {
+      items: items.slice(0, 36),
+      lastDoc: null,
+      hasMore: false,
+      usedFallback: true,
+    };
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return { items: [], lastDoc: null, hasMore: false, usedFallback: true };
+    }
+    handleFirestoreError(error, OperationType.LIST, DEPOSIT_REQUESTS_COLLECTION);
+  }
+}
+
 export function subscribeMyCloudDepositRequests(
   ownerUid: string,
   onData: (items: CloudDepositRequest[]) => void,
@@ -3044,7 +3301,8 @@ export function subscribeMyCloudDepositRequests(
   const q = query(
     collection(db, DEPOSIT_REQUESTS_COLLECTION),
     where('ownerUid', '==', ownerUid),
-    limit(100)
+    where('status', '==', 'pending'),
+    limit(25)
   );
   return onSnapshot(
     q,
@@ -3083,40 +3341,27 @@ export function subscribeSuperAdminDepositRequests(
   onData: (items: CloudDepositRequest[]) => void,
   onError?: (err: unknown) => void,
   onRulesNotDeployed?: () => void,
-  onExpiredIds?: (expiredIds: string[]) => void
+  _onExpiredIds?: (expiredIds: string[]) => void
 ): () => void {
   const q = query(
     collection(db, DEPOSIT_REQUESTS_COLLECTION),
-    orderBy('createdAtMs', 'desc'),
-    limit(100)
+    where('status', '==', 'pending'),
+    limit(25)
   );
   return onSnapshot(
     q,
     (snapshot) => {
-      const cutoffMs = Date.now() - DEPOSIT_HISTORY_RETENTION_MS;
       const list: CloudDepositRequest[] = [];
-      const expiredIds: string[] = [];
       snapshot.forEach((docSnap) => {
         const mapped = mapDepositDoc(
           docSnap.id,
           docSnap.data() as Record<string, unknown>,
           docSnap.metadata.hasPendingWrites
         );
-        if (
-          mapped.status !== 'pending' &&
-          mapped.createdAtMs > 0 &&
-          mapped.createdAtMs < cutoffMs
-        ) {
-          expiredIds.push(mapped.orderId);
-        } else {
-          list.push(mapped);
-        }
+        list.push(mapped);
       });
       list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onData(list);
-      if (expiredIds.length > 0 && onExpiredIds) {
-        onExpiredIds(expiredIds);
-      }
     },
     (error) => {
       if (isPermissionDeniedError(error)) {
@@ -3130,6 +3375,44 @@ export function subscribeSuperAdminDepositRequests(
       }
     }
   );
+}
+
+export async function fetchSuperAdminDepositHistory(maxItems = 25): Promise<{
+  items: CloudDepositRequest[];
+  expiredIds: string[];
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !isVerifiedSuperAdmin(user)) {
+    return { items: [], expiredIds: [] };
+  }
+  const safeLimit = Math.max(1, Math.min(50, Math.round(maxItems)));
+  const q = query(
+    collection(db, DEPOSIT_REQUESTS_COLLECTION),
+    orderBy('createdAtMs', 'desc'),
+    limit(safeLimit)
+  );
+  const snapshot = await getDocs(q);
+  const cutoffMs = Date.now() - DEPOSIT_HISTORY_RETENTION_MS;
+  const items: CloudDepositRequest[] = [];
+  const expiredIds: string[] = [];
+  snapshot.forEach((docSnap) => {
+    const mapped = mapDepositDoc(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+      false
+    );
+    if (
+      mapped.status !== 'pending' &&
+      mapped.createdAtMs > 0 &&
+      mapped.createdAtMs < cutoffMs
+    ) {
+      expiredIds.push(mapped.orderId);
+    } else {
+      items.push(mapped);
+    }
+  });
+  items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return { items, expiredIds };
 }
 
 export async function superAdminReviewDepositRequest(input: {
@@ -4339,6 +4622,27 @@ function mapIdentityVerificationDoc(
   };
 }
 
+export async function fetchMyIdentityVerificationOnce(
+  ownerUid: string
+): Promise<CloudIdentityVerification | null> {
+  const cleanUid = sanitizeAuthUid(ownerUid);
+  if (!cleanUid) return null;
+  const path = `${IDENTITY_VERIFICATIONS_COLLECTION}/${cleanUid}`;
+  try {
+    const docSnap = await getDoc(doc(db, IDENTITY_VERIFICATIONS_COLLECTION, cleanUid));
+    if (!docSnap.exists()) return null;
+    return mapIdentityVerificationDoc(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+      docSnap.metadata.hasPendingWrites
+    );
+  } catch (error) {
+    if (isPermissionDeniedError(error)) return null;
+    handleFirestoreError(error, OperationType.GET, path);
+    return null;
+  }
+}
+
 export function subscribeMyIdentityVerification(
   ownerUid: string,
   onData: (record: CloudIdentityVerification | null) => void,
@@ -5357,6 +5661,28 @@ function mapDocToPaymentPolicy(d: Record<string, unknown>): CloudPaymentPolicy {
   };
 }
 
+export async function fetchPaymentPolicyOnce(): Promise<CloudPaymentPolicy> {
+  const ref = doc(db, PAYMENT_POLICIES_COLLECTION, GLOBAL_PAYMENT_POLICY_ID);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return DEFAULT_PAYMENT_POLICY;
+    return mapDocToPaymentPolicy(snap.data() as Record<string, unknown>);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return DEFAULT_PAYMENT_POLICY;
+    }
+    try {
+      handleFirestoreError(
+        error,
+        OperationType.GET,
+        `${PAYMENT_POLICIES_COLLECTION}/${GLOBAL_PAYMENT_POLICY_ID}`
+      );
+    } catch {
+      return DEFAULT_PAYMENT_POLICY;
+    }
+  }
+}
+
 export function subscribePaymentPolicy(
   onData: (policy: CloudPaymentPolicy) => void,
   onError?: (err: unknown) => void
@@ -5907,6 +6233,58 @@ const SUPPORT_RETENTION_MS = SUPPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const SUPPORT_CLEANUP_LAST_RUN_KEY = 'qx_support_3d_cleanup_last_ms_v2';
 const SUPPORT_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+export async function fetchMySupportChatOnce(
+  ownerUid: string
+): Promise<SupportChatRecord | null> {
+  const safeUid = sanitizeIdForSupport(ownerUid, '', 128);
+  if (!safeUid) return null;
+  try {
+    const snap = await getDoc(doc(db, SUPPORT_CHATS_COLLECTION, safeUid));
+    if (!snap.exists()) return null;
+    return parseSupportChatDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch (err) {
+    console.error('fetchMySupportChatOnce error:', err);
+    throw err;
+  }
+}
+
+export async function fetchAllSupportChatsOnce(): Promise<SupportChatRecord[]> {
+  const cutoffMs = getSupportCutoffMs();
+  const q = query(
+    collection(db, SUPPORT_CHATS_COLLECTION),
+    where('lastMessageAtMs', '>=', cutoffMs),
+    orderBy('lastMessageAtMs', 'desc'),
+    limit(35)
+  );
+  const snap = await getDocs(q);
+  const list: SupportChatRecord[] = [];
+  snap.forEach((docSnap) => {
+    list.push(parseSupportChatDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
+  });
+  return list;
+}
+
+export async function fetchSupportMessagesOnce(
+  chatId: string
+): Promise<SupportMessageRecord[]> {
+  const safeChatId = sanitizeIdForSupport(chatId, '', 128);
+  if (!safeChatId) return [];
+  const cutoffMs = getSupportCutoffMs();
+  const q = query(
+    collection(db, SUPPORT_CHATS_COLLECTION, safeChatId, SUPPORT_MESSAGES_SUBCOLLECTION),
+    where('createdAtMs', '>=', cutoffMs),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  const snap = await getDocs(q);
+  const list: SupportMessageRecord[] = [];
+  snap.forEach((docSnap) => {
+    list.push(parseSupportMessageDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
+  });
+  list.reverse();
+  return list;
+}
+
 export function getSupportCutoffMs(): number {
   return Date.now() - SUPPORT_RETENTION_MS;
 }
@@ -6442,6 +6820,57 @@ export function subscribeSupportTicketMessages(
       if (onError) onError(err);
     }
   );
+}
+
+export async function fetchMySupportTicketsOnce(
+  ownerUid: string
+): Promise<SupportTicketRecord[]> {
+  const safeUid = sanitizeIdForSupport(ownerUid, '', 128);
+  if (!safeUid || !auth.currentUser?.emailVerified) return [];
+  const q = query(
+    collection(db, SUPPORT_TICKETS_COLLECTION),
+    where('ownerUid', '==', safeUid),
+    limit(50)
+  );
+  const snap = await getDocs(q);
+  const cutoffMs = getSupportCutoffMs();
+  return snap.docs
+    .map((d) => parseSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
+    .filter((t) => t.lastMessageAtMs >= cutoffMs)
+    .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+}
+
+export async function fetchAllSupportTicketsOnce(): Promise<SupportTicketRecord[]> {
+  if (!auth.currentUser?.emailVerified) return [];
+  const cutoffMs = getSupportCutoffMs();
+  const q = query(
+    collection(db, SUPPORT_TICKETS_COLLECTION),
+    where('lastMessageAtMs', '>=', cutoffMs),
+    orderBy('lastMessageAtMs', 'desc'),
+    limit(35)
+  );
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => parseSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+}
+
+export async function fetchSupportTicketMessagesOnce(
+  ticketId: string
+): Promise<SupportTicketMessageRecord[]> {
+  const safeId = sanitizeIdForSupport(ticketId, '', 128);
+  if (!safeId || !auth.currentUser?.emailVerified) return [];
+  const cutoffMs = getSupportCutoffMs();
+  const q = query(
+    collection(db, SUPPORT_TICKETS_COLLECTION, safeId, SUPPORT_TICKET_MESSAGES_SUBCOLLECTION),
+    where('createdAtMs', '>=', cutoffMs),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => parseSupportTicketMessageDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => a.createdAtMs - b.createdAtMs);
 }
 
 /**
