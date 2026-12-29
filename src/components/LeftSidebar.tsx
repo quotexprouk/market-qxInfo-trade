@@ -50,13 +50,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }
 
   return (
-    <aside className="hidden md:flex w-[72px] px-[6px] bg-[#1C1F2D] flex-col items-center justify-between pb-2 pt-0.5 shrink-0 z-30 select-none overflow-y-auto no-scrollbar">
+    <aside className="qx-left-sidebar hidden md:flex w-[72px] px-[6px] bg-[#1C1F2D] flex-col items-center justify-between pb-2 pt-0.5 shrink-0 z-30 select-none overflow-y-auto no-scrollbar">
       {/* Top primary navigation — exact 60px centered column matching nav.FOuNe */}
-      <nav className="w-[60px] flex flex-col items-center gap-[6px] [@media(min-height:860px)]:gap-[8px]">
+      <nav className="qx-left-sidebar-inner w-[60px] flex flex-col items-center gap-[6px] [@media(min-height:860px)]:gap-[8px]">
         {/* TRADE */}
         <button
           onClick={() => onSelectSection('trade')}
-          className={`w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
             activeSection === 'trade'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -75,7 +75,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* SUPPORT */}
         <button
           onClick={() => onSelectSection('support')}
-          className={`w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
             activeSection === 'support'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -94,7 +94,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* ACCOUNT */}
         <button
           onClick={() => onSelectSection('account')}
-          className={`w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
             activeSection === 'account'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -113,7 +113,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* TOURNAMENTS */}
         <button
           onClick={() => onSelectSection('tournaments')}
-          className={`relative w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[7px] [@media(min-height:860px)]:py-[9px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[4px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn relative w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[7px] [@media(min-height:860px)]:py-[9px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[4px] transition-colors cursor-pointer ${
             activeSection === 'tournaments'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -149,7 +149,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* MARKET */}
         <button
           onClick={() => onSelectSection('market')}
-          className={`relative w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn relative w-[60px] h-[54px] [@media(min-height:860px)]:h-[60px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
             activeSection === 'market'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -177,7 +177,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* MORE */}
         <button
           onClick={() => onSelectSection('more')}
-          className={`w-[60px] h-[52px] [@media(min-height:860px)]:h-[58px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
+          className={`qx-left-sidebar-btn w-[60px] h-[52px] [@media(min-height:860px)]:h-[58px] py-[8px] [@media(min-height:860px)]:py-[10px] px-0 rounded-[7px] flex flex-col items-center justify-center gap-[5px] transition-colors cursor-pointer ${
             activeSection === 'more' || activeSection === 'analytics'
               ? 'bg-[#026FD3] text-white'
               : 'text-[#D6DBE8] hover:bg-[#262B3D]'
@@ -202,15 +202,15 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           <img
             src="/assets/icons/trader_2026.png"
             alt="Trader of the Year 2026"
-            className="w-[60px] h-[66px] [@media(min-height:860px)]:h-[74px] object-cover block"
+            className="qx-left-sidebar-banner w-[60px] h-[66px] [@media(min-height:860px)]:h-[74px] object-cover block"
           />
         </button>
       </nav>
 
       {/* Bottom controls — exact 60 x 176 container with 10px top padding */}
-      <div className="w-[60px] pt-[10px] flex flex-col items-center gap-[8px] shrink-0">
+      <div className="qx-left-sidebar-inner w-[60px] pt-[10px] flex flex-col items-center gap-[8px] shrink-0">
         {/* 2x2 utility icons */}
-        <div className="w-[60px] grid grid-cols-2 gap-x-[8px] gap-y-[7px] items-center justify-items-center">
+        <div className="qx-left-sidebar-inner w-[60px] grid grid-cols-2 gap-x-[8px] gap-y-[7px] items-center justify-items-center">
           <button
             type="button"
             onClick={onToggleFullscreen}
@@ -317,7 +317,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* JOIN US */}
         <button
           onClick={() => onSelectSection('joinus')}
-          className="w-[60px] h-[46px] py-[7px] rounded-[6px] bg-[#19273E] hover:bg-[#223452] transition-colors flex flex-col items-center justify-center gap-[4px] cursor-pointer"
+          className="qx-left-sidebar-btn w-[60px] h-[46px] py-[7px] rounded-[6px] bg-[#19273E] hover:bg-[#223452] transition-colors flex flex-col items-center justify-center gap-[4px] cursor-pointer"
         >
           <img
             src="/assets/icons/icon_joinus.png"
@@ -332,7 +332,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {/* Help */}
         <button
           onClick={() => onSelectSection('help')}
-          className="w-[60px] h-[46px] py-[7px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] transition-colors flex flex-col items-center justify-center gap-[4px] cursor-pointer"
+          className="qx-left-sidebar-btn w-[60px] h-[46px] py-[7px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] transition-colors flex flex-col items-center justify-center gap-[4px] cursor-pointer"
         >
           <img
             src="/assets/icons/icon_help_dot.png"

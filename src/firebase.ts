@@ -1751,8 +1751,8 @@ export async function adminSetCloudUserClosed(input: {
    ============================================================================ */
 
 const USER_TRADE_STATES_COLLECTION = 'userTradeStates';
-const MAX_TRADES_JSON_LENGTH = 12000;
-const MAX_CLOUD_SETTLED_TRADES = 10;
+const MAX_TRADES_JSON_LENGTH = 100000;
+const MAX_CLOUD_SETTLED_TRADES = 200;
 const TRADE_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const HISTORY_RETENTION_DAYS = 7;
 export const HISTORY_RETENTION_MS = HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;

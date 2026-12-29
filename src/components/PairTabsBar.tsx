@@ -180,7 +180,7 @@ export const PairTabsBar: React.FC<PairTabsBarProps> = ({
               key={pair.id}
               data-pair-tab-card="true"
               onClick={() => onSelectPair(pair.id)}
-              className={`group pointer-events-auto relative h-[42px] min-w-[183px] pt-[5px] pr-[12px] pb-[5px] pl-[10px] rounded-[4px] flex items-center gap-[8px] shrink-0 cursor-pointer transition-all duration-150 ease-out ${
+              className={`group pointer-events-auto relative h-[42px] min-w-[152px] lg:min-w-[183px] pt-[5px] pr-[10px] lg:pr-[12px] pb-[5px] pl-[8px] lg:pl-[10px] rounded-[4px] flex items-center gap-[7px] lg:gap-[8px] shrink-0 cursor-pointer transition-all duration-150 ease-out ${
                 isActive
                   ? 'bg-[#000000] text-white'
                   : 'pair-tab-inactive bg-[#2B3040] hover:bg-[#4F566D] border border-[#394054] hover:border-[#5E6680] text-white'

@@ -12,6 +12,7 @@ import {
   useSettings,
   formatTzHm,
   formatTzFullTimestamp,
+  formatTzCycleDateGroup,
   formatTzDateGroup,
 } from '../context/SettingsContext';
 import { SmoothCollapse } from './SmoothCollapse';
@@ -519,27 +520,60 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
     Math.abs(s - tradeDurationSec) < Math.abs(best - tradeDurationSec) ? s : best
   );
 
-  // Group displayed trades/orders by timezone-adjusted date label preserving newest-first order
+  // For Trades tab: count all trades in each 06:00 AM -> 06:00 AM cycle,
+  // while showing only the 25 most recent trade rows in the step-by-step list.
+  const tradeFullCountsByLabel = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of activeTrades) {
+      const label = formatTzCycleDateGroup(item.openTime, tzOffsetMin);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return counts;
+  }, [activeTrades, tzOffsetMin]);
+
+  const cappedDisplayedTrades = React.useMemo(() => {
+    if (activeBottomTab !== 'trades') return displayedList;
+    const sorted = [...activeTrades].sort((a, b) => {
+      const aOpen = a.status === 'open' ? 0 : 1;
+      const bOpen = b.status === 'open' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      return b.openTime - a.openTime;
+    });
+    return sorted.slice(0, 25);
+  }, [activeBottomTab, activeTrades, displayedList]);
+
+  // Group displayed trades/orders by cycle-adjusted (trades) or calendar (orders) date label preserving newest-first order
   const groupedByDate = React.useMemo(() => {
-    const groups: Array<{ dateLabel: string; items: TradeOrder[] }> = [];
-    for (const item of displayedList) {
-      const label = formatTzDateGroup(item.openTime, tzOffsetMin);
+    const groups: Array<{ dateLabel: string; totalCount: number; items: TradeOrder[] }> = [];
+    for (const item of cappedDisplayedTrades) {
+      const label =
+        activeBottomTab === 'trades'
+          ? formatTzCycleDateGroup(item.openTime, tzOffsetMin)
+          : formatTzDateGroup(item.openTime, tzOffsetMin);
       const lastGroup = groups[groups.length - 1];
       if (lastGroup && lastGroup.dateLabel === label) {
         lastGroup.items.push(item);
       } else {
-        groups.push({ dateLabel: label, items: [item] });
+        groups.push({
+          dateLabel: label,
+          totalCount:
+            activeBottomTab === 'trades'
+              ? tradeFullCountsByLabel.get(label) ?? 1
+              : 0,
+          items: [item],
+        });
       }
     }
     return groups;
-  }, [displayedList, tzOffsetMin]);
+  }, [cappedDisplayedTrades, activeBottomTab, tradeFullCountsByLabel, tzOffsetMin]);
 
   return (
-    <aside className="hidden md:flex w-[220px] bg-[#1C1F2D] font-['Roboto',Arial,Helvetica,sans-serif] flex-col shrink-0 pr-[10px] pb-[10px] gap-[10px] select-none z-20 overflow-hidden">
-      {/* Top Trading Ticket Card (210 x 358.38px, 15px padding matching Screenshot 120542) */}
-      <div className="w-[210px] bg-[#2B3040] rounded-[6px] p-[15px] flex flex-col shrink-0 relative">
+    <aside className="qx-right-panel hidden md:flex w-[220px] bg-[#1C1F2D] font-['Roboto',Arial,Helvetica,sans-serif] flex-col shrink-0 pr-[10px] pb-[10px] select-none z-20 overflow-hidden">
+      <div className="qx-right-panel-track flex-1 flex flex-col gap-[10px] min-h-0 w-full">
+      {/* Top Trading Ticket Card (fluid inside adaptive panel; 210px on standard desktop) */}
+      <div className="qx-right-ticket-card w-full bg-[#2B3040] rounded-[6px] p-[15px] flex flex-col shrink-0 relative">
         {/* Pair Header (180 x 18px, margin-bottom 12px) */}
-        <div className="h-[18px] mb-[12px] flex items-center justify-between gap-1.5">
+        <div className="qx-right-ticket-gap h-[18px] mb-[12px] flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-[7px] min-w-0">
             <img
               src={activePair.largeIcon ?? activePair.icon}
@@ -556,7 +590,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
         </div>
 
         {/* PENDING TRADE Toggle Row */}
-        <div className="h-[18px] mb-[15px] flex items-center justify-between">
+        <div className="qx-right-ticket-gap h-[18px] mb-[15px] flex items-center justify-between">
           <div className="flex items-center gap-[6px]">
             <img
               src="/assets/icons/icon_pending_clock.png"
@@ -867,7 +901,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
         </div>
 
         {/* Payout Summary Row (matching Screenshot 120532 & 120542) */}
-        <div className="mb-[13px] flex items-baseline justify-between gap-[4px] text-[12px] font-['Roboto',Arial,Helvetica,sans-serif]">
+        <div className="qx-right-ticket-gap mb-[13px] flex items-baseline justify-between gap-[4px] text-[12px] font-['Roboto',Arial,Helvetica,sans-serif]">
           <span className="text-[rgba(255,255,255,0.5)] font-normal leading-[16px] shrink-0">{t('payout')}</span>
           <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
           <span className="text-white font-extrabold tabular-nums text-[12px] leading-[16px] whitespace-nowrap shrink-0">
@@ -892,7 +926,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             onMouseLeave={() => onHoverTradeDirection?.(null)}
             onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'buy')}
             onClick={(e) => handlePlaceOrderButtonClick(e, 'buy')}
-            className="h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            className="qx-right-ticket-btn h-[44px] rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('buy')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -909,7 +943,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             onMouseLeave={() => onHoverTradeDirection?.(null)}
             onPointerDown={(e) => handlePlaceOrderPointerDown(e, 'sell')}
             onClick={(e) => handlePlaceOrderButtonClick(e, 'sell')}
-            className="h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
+            className="qx-right-ticket-btn h-[44px] rounded-[6px] bg-[#DB4635] hover:bg-[#EC5543] disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[14px] flex items-center justify-between text-white font-bold text-[14px] cursor-pointer shadow-sm"
           >
             <span>{t('sell')}</span>
             <span className="w-[20px] h-[20px] rounded-full bg-white/25 flex items-center justify-center">
@@ -919,8 +953,8 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
         </div>
       </div>
 
-      {/* Bottom Trades & Orders History Panel (210px wide: 146px active + 64px collapsed x 42px height) */}
-      <div className="flex-1 w-[210px] bg-[#2B3040] rounded-[6px] flex flex-col min-h-0 overflow-hidden relative">
+      {/* Bottom Trades & Orders History Panel (fluid inside adaptive panel; 210px on standard desktop) */}
+      <div className="flex-1 w-full bg-[#2B3040] rounded-[6px] flex flex-col min-h-0 overflow-hidden relative">
         {/* Tabs header: Trades (manual) | Orders (pending) */}
         <div className="flex items-stretch shrink-0 h-[42px]">
           <button
@@ -1024,7 +1058,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
                       {group.dateLabel}
                     </span>
                     <span className="min-w-[18px] h-[18px] px-[5px] rounded-full bg-[#43495A] text-[10.5px] font-bold text-[#DCE1EE] flex items-center justify-center tabular-nums leading-none">
-                      {group.items.length}
+                      {activeBottomTab === 'trades' ? group.totalCount : group.items.length}
                     </span>
                   </div>
 
@@ -1299,6 +1333,7 @@ export const RightTradePanel: React.FC<RightTradePanelProps> = ({
             )}
           </div>
         </div>
+      </div>
 
       {/* Trade Confirmation Modal when 1-click trade is disabled */}
       {pendingConfirmDir && (

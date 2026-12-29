@@ -314,7 +314,7 @@ export const SelectPairPanel: React.FC<SelectPairPanelProps> = ({
   }
 
   return (
-    <div className="select-pair-panel bg-[#191919] rounded-[6px] shadow-[0_18px_48px_rgba(0,0,0,0.65)] flex flex-col select-none font-['Roboto',Arial,Helvetica,sans-serif] w-[558px] max-w-[calc(100vw-96px)] h-[calc(100vh-140px)] max-h-[664px]">
+    <div className="select-pair-panel bg-[#191919] rounded-[6px] shadow-[0_18px_48px_rgba(0,0,0,0.65)] flex flex-col select-none font-['Roboto',Arial,Helvetica,sans-serif] w-[min(558px,calc(100vw-var(--qx-sidebar-w,72px)-var(--qx-right-panel-w,220px)-18px))] min-w-[280px] max-w-[calc(100vw-24px)] h-[calc(100dvh-140px)] max-h-[664px]">
       {/* Header */}
       <div className="px-[11px] pt-[14px] pb-[10px] flex items-center justify-between shrink-0">
         <h2 className="text-[16px] font-bold text-white leading-[20px] tracking-[-0.01em]">

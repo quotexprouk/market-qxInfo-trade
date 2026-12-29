@@ -273,7 +273,7 @@ const INITIAL_BOOT_UTC_MS = getOfficialUtcNow();
 const CHART_STATE_STORAGE_KEY = 'qx_chart_state_v1';
 
 const TRADE_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
-const MAX_RECENT_SETTLED_TRADES = 20;
+const MAX_RECENT_SETTLED_TRADES = 500;
 
 const VERIFIED_ACCOUNT_SNAPSHOT_PREFIX = 'qx_verified_account_snapshot_v1_';
 
@@ -3928,18 +3928,15 @@ function AppWorkspace() {
       const cloudState = await fetchMyCloudTradeStateOnce(authUid);
       const isFirstHydration = didHydrateTradesUidRef.current !== authUid;
       const nowForHydration = getSyncedUtcNow();
-      const activeLocalOpenTrades = latestTradesRef.current.filter(
-        (t) =>
-          !INITIAL_SEEDED_TRADE_IDS.has(t.id) &&
-          (t.status === 'open' || t.status === 'pending') &&
-          (t.status === 'pending' || t.expiryTime > nowForHydration - 5_000)
+      const allLocalRealTrades = latestTradesRef.current.filter(
+        (t) => !INITIAL_SEEDED_TRADE_IDS.has(t.id)
       );
 
       if (!cloudState) {
         if (isFirstHydration) {
           didHydrateTradesUidRef.current = authUid;
           setCloudTradesHydratedForUid(authUid);
-          const keptTrades = pruneExpiredTrades(activeLocalOpenTrades, nowForHydration);
+          const keptTrades = pruneExpiredTrades(allLocalRealTrades, nowForHydration);
           latestTradesRef.current = keptTrades;
           setTrades(keptTrades);
           try {
@@ -3960,16 +3957,8 @@ function AppWorkspace() {
         return;
       }
 
-      const cloudOnlyTrades: TradeOrder[] = pruneExpiredTrades(
-        cloudState.trades.map((ct) => ({ ...ct })),
-        nowForHydration
-      );
       const rawMerged = pruneExpiredTrades(
-        isFirstHydration
-          ? activeLocalOpenTrades.length > 0
-            ? mergeCloudAndLocalTrades(cloudState.trades, activeLocalOpenTrades)
-            : cloudOnlyTrades
-          : mergeCloudAndLocalTrades(cloudState.trades, latestTradesRef.current),
+        mergeCloudAndLocalTrades(cloudState.trades, allLocalRealTrades),
         nowForHydration
       );
 
@@ -4022,51 +4011,10 @@ function AppWorkspace() {
         // Ignore storage error
       }
 
-      const pendingCloudOpenLivePayouts = offlineSettled.livePayoutTrades.filter((p) =>
-        cloudOpenIds.has(p.id)
-      );
+      // Never auto-modify liveBalance during trade history refresh/hydration.
+      // Wallet balance stays strictly locked to the authoritative account balance.
       const targetAccountUid =
         cloudWalletAccountUidRef.current || initialWalletSyncPayloadRef.current.accountUid;
-      if (
-        isFirstHydration &&
-        pendingCloudOpenLivePayouts.length > 0 &&
-        targetAccountUid &&
-        auth.currentUser?.emailVerified
-      ) {
-        const totalCloudPayout = Number(
-          pendingCloudOpenLivePayouts.reduce((acc, p) => acc + p.amount, 0).toFixed(2)
-        );
-        const nextLive = Number((liveBalanceRef.current + totalCloudPayout).toFixed(2));
-        liveBalanceRef.current = nextLive;
-        setLiveBalance(nextLive);
-        try {
-          localStorage.setItem('qx_live_balance_v1', String(nextLive));
-        } catch {
-          // Ignore storage error
-        }
-        for (const payout of pendingCloudOpenLivePayouts) {
-          pendingLivePayoutCountRef.current += 1;
-          void syncMyLiveTradePayoutToCloudWallet({
-            accountUid: targetAccountUid,
-            tradeId: payout.id,
-            payoutAmount: payout.amount,
-          })
-            .then((res) => {
-              if (res.ok && typeof res.newLiveBalance === 'number') {
-                lastSyncedWalletKeyRef.current = `${targetAccountUid}|${res.newLiveBalance.toFixed(
-                  2
-                )}|${demoBalanceRef.current.toFixed(2)}|${accountCurrencyRef.current}`;
-              }
-            })
-            .finally(() => {
-              pendingLivePayoutCountRef.current = Math.max(
-                0,
-                pendingLivePayoutCountRef.current - 1
-              );
-            });
-        }
-      }
-
       if (offlineSettled.settledIds.length > 0 && auth.currentUser?.emailVerified) {
         const settledSig = `${mergedSig}|${liveBalanceRef.current.toFixed(
           2
@@ -4100,6 +4048,15 @@ function AppWorkspace() {
       setCloudTradesLoading(false);
     }
   }, [authUid]);
+
+  // One-shot cloud Trade History hydration on verified login (1 Firestore read per device login,
+  // zero continuous listener) so all devices share identical 25-row panel history, 6 AM daily count,
+  // Trades page recent 10 history, and Leaderboard profit totals.
+  useEffect(() => {
+    if (isAdminAppMode || !authUid || !authEmailVerified) return;
+    if (didHydrateTradesUidRef.current === authUid) return;
+    void handleRefreshCloudTrades();
+  }, [isAdminAppMode, authUid, authEmailVerified, handleRefreshCloudTrades]);
 
   const DOC_VERIFICATION_ADMIN_UNAVAILABLE = true;
   const autoVerifyOwnerKey = authUid || activeAccountEmail || activeAccountId || 'guest';
@@ -5136,15 +5093,6 @@ function AppWorkspace() {
                 'qx_user_trades_v1',
                 JSON.stringify(pruneExpiredTrades(settledOffline.trades))
               );
-              if (settledOffline.demoReturnDelta > 0) {
-                const curDemo = Number(localStorage.getItem('qx_demo_balance_v1') || '10000');
-                if (Number.isFinite(curDemo)) {
-                  localStorage.setItem(
-                    'qx_demo_balance_v1',
-                    String(Number((curDemo + settledOffline.demoReturnDelta).toFixed(2)))
-                  );
-                }
-              }
             } catch {
               // Ignore storage error
             }
@@ -7958,7 +7906,7 @@ function AppWorkspace() {
     () => activeModeTrades.filter((t) => t.status === 'pending'),
     [activeModeTrades]
   );
-  const tradesList = useMemo(() => {
+  const allNonPendingModeTrades = useMemo(() => {
     const filtered = activeModeTrades.filter((t) => t.status !== 'pending');
     filtered.sort((a, b) => {
       const aOpen = a.status === 'open' ? 0 : 1;
@@ -7966,8 +7914,12 @@ function AppWorkspace() {
       if (aOpen !== bOpen) return aOpen - bOpen;
       return b.openTime - a.openTime;
     });
-    return filtered.slice(0, 20);
+    return filtered;
   }, [activeModeTrades]);
+  const tradesList = useMemo(
+    () => allNonPendingModeTrades.slice(0, 25),
+    [allNonPendingModeTrades]
+  );
   const openTradesList = useMemo(
     () => activeModeTrades.filter((t) => t.status === 'open'),
     [activeModeTrades]
@@ -7991,12 +7943,15 @@ function AppWorkspace() {
 
   // Strict Live-Balance-only settled trade stats for the active 06:00 AM cycle (after any reset/refresh).
   // Demo trades and manual Live Balance edits are never included here.
+  // Persisted locally per cycle/cutoff so refreshing never shrinks or shifts Leaderboard profit/loss.
+  const currentCycleCutoffMs = Math.max(
+    currentLbCycleStartMs,
+    personalLeaderboardResetAtMs,
+    effectiveGlobalRefreshAtMs
+  );
+  const lbOwnCycleStatsKey = `${authUid || activeAccountId || 'guest'}|${currentLbCycleIndex}|${currentCycleCutoffMs}`;
+
   const currentCycleLiveTradeStats = useMemo(() => {
-    const cutoffMs = Math.max(
-      currentLbCycleStartMs,
-      personalLeaderboardResetAtMs,
-      effectiveGlobalRefreshAtMs
-    );
     const settled = liveOnlyTrades.filter((t) => {
       if (t.status !== 'won' && t.status !== 'lost' && t.status !== 'early_closed') {
         return false;
@@ -8005,7 +7960,7 @@ function AppWorkspace() {
         t.status === 'early_closed' && typeof t.closedAtMs === 'number' && t.closedAtMs > 0
           ? t.closedAtMs
           : t.expiryTime;
-      return settledAtMs >= cutoffMs && settledAtMs < currentLbCycleEndMs;
+      return settledAtMs >= currentCycleCutoffMs && settledAtMs < currentLbCycleEndMs;
     });
     let profitBalance = 0;
     let lossBalance = 0;
@@ -8016,28 +7971,73 @@ function AppWorkspace() {
     }
     profitBalance = Number(profitBalance.toFixed(2));
     lossBalance = Number(lossBalance.toFixed(2));
-    const netProfit = Number((profitBalance - lossBalance).toFixed(2));
-    return {
+    const computed = {
       count: settled.length,
       profitBalance,
       lossBalance,
-      netProfit,
+      netProfit: Number((profitBalance - lossBalance).toFixed(2)),
     };
-  }, [
-    liveOnlyTrades,
-    currentLbCycleStartMs,
-    currentLbCycleEndMs,
-    personalLeaderboardResetAtMs,
-    effectiveGlobalRefreshAtMs,
-  ]);
+
+    try {
+      const rawSaved = localStorage.getItem('qx_lb_own_cycle_stats_v1');
+      if (rawSaved) {
+        const parsed = JSON.parse(rawSaved) as {
+          key?: string;
+          count?: number;
+          profitBalance?: number;
+          lossBalance?: number;
+        };
+        if (
+          parsed &&
+          parsed.key === lbOwnCycleStatsKey &&
+          typeof parsed.count === 'number' &&
+          parsed.count > computed.count &&
+          typeof parsed.profitBalance === 'number' &&
+          typeof parsed.lossBalance === 'number' &&
+          Number.isFinite(parsed.profitBalance) &&
+          Number.isFinite(parsed.lossBalance)
+        ) {
+          const pBal = Number(parsed.profitBalance.toFixed(2));
+          const lBal = Number(parsed.lossBalance.toFixed(2));
+          return {
+            count: parsed.count,
+            profitBalance: pBal,
+            lossBalance: lBal,
+            netProfit: Number((pBal - lBal).toFixed(2)),
+          };
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+
+    return computed;
+  }, [liveOnlyTrades, currentCycleCutoffMs, currentLbCycleEndMs, lbOwnCycleStatsKey]);
 
   const isMyManualOverrideActive = hasManualVipOverride && Boolean(mySavedLeaderboardOverride);
 
-  // Auto-sync settled Live Balance cumulative net profit to the shared Firestore leaderboard
-  // when signed in with Google and no active manual VIP override is saved.
+  // Persist exact live-trade profit/loss locally per 06:00 AM cycle so refreshes never shift it
   useEffect(() => {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified || !authUid) return;
+    if (isMyManualOverrideActive) return;
+    if (currentCycleLiveTradeStats.count <= 0) return;
+    try {
+      localStorage.setItem(
+        'qx_lb_own_cycle_stats_v1',
+        JSON.stringify({
+          key: lbOwnCycleStatsKey,
+          count: currentCycleLiveTradeStats.count,
+          profitBalance: currentCycleLiveTradeStats.profitBalance,
+          lossBalance: currentCycleLiveTradeStats.lossBalance,
+        })
+      );
+    } catch {
+      // Ignore storage error
+    }
+  }, [isMyManualOverrideActive, lbOwnCycleStatsKey, currentCycleLiveTradeStats]);
+
+  // Auto-sync settled Live Balance cumulative net profit to the shared Firestore leaderboard
+  // and keep local leaderboard cache aligned immediately (without activating manual VIP override mode).
+  useEffect(() => {
     if (isMyManualOverrideActive) return;
     if (currentCycleLiveTradeStats.count <= 0) return;
 
@@ -8049,8 +8049,45 @@ function AppWorkspace() {
       return;
     }
 
-    const displayName = accountProfile.nickname.trim() || '#91973015';
+    const displayName = accountProfile.nickname.trim() || `#${activeAccountId || '91973015'}`;
     const country = effectiveLeaderboardCountry.trim().slice(0, 40) || 'Bangladesh';
+    const localSnapshot: PublicLeaderboardOverride = {
+      id: authUid || '__local_vip__',
+      ownerUid: authUid || '',
+      accountUid: activeAccountId || '91973015',
+      displayName,
+      country,
+      profitBalance: currentCycleLiveTradeStats.profitBalance,
+      lossBalance: currentCycleLiveTradeStats.lossBalance,
+      netProfit: currentCycleLiveTradeStats.netProfit,
+      position: 0,
+      isPublic: true,
+      avatarUrl: accountProfile.avatarUrl ?? undefined,
+      updatedAtMs: Date.now(),
+    };
+
+    // Keep local leaderboard snapshot immediately synced so refreshes show exact P/L without flicker
+    if (
+      !localVipOverride ||
+      localVipOverride.profitBalance !== localSnapshot.profitBalance ||
+      localVipOverride.lossBalance !== localSnapshot.lossBalance ||
+      localVipOverride.displayName !== localSnapshot.displayName ||
+      localVipOverride.country !== localSnapshot.country
+    ) {
+      setLocalVipOverride(localSnapshot);
+      try {
+        localStorage.setItem('qx_vip_leaderboard_local_v1', JSON.stringify(localSnapshot));
+      } catch {
+        // Ignore storage error
+      }
+    }
+
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified || !authUid) return;
+    // Wait until this device has hydrated cloud trade history before pushing Leaderboard totals
+    // so logging in on a new device never overwrites another device's complete profit/loss.
+    if (cloudTradesHydratedForUid !== authUid) return;
+
     const syncKey = `${currentLbCycleIndex}|${currentCycleLiveTradeStats.count}|${currentCycleLiveTradeStats.profitBalance}|${currentCycleLiveTradeStats.lossBalance}|${displayName}|${country}`;
     if (lastAutoSyncedLbKeyRef.current === syncKey) return;
 
@@ -8085,6 +8122,8 @@ function AppWorkspace() {
     accountProfile.nickname,
     effectiveLeaderboardCountry,
     accountProfile.avatarUrl,
+    localVipOverride,
+    cloudTradesHydratedForUid,
   ]);
 
   const handleSaveLeaderboardCountry = useCallback(
@@ -10609,10 +10648,10 @@ function AppWorkspace() {
     <div
       ref={appContainerRef}
       data-theme={settings.theme}
-      className={`${
+      className={`qx-adaptive-shell ${
         isFullscreen
           ? 'fixed inset-0 z-[100] w-full'
-          : 'fixed inset-0 md:relative md:inset-auto w-full max-w-full md:h-screen md:h-[100dvh]'
+          : 'fixed inset-0 md:relative md:inset-auto w-full max-w-full md:h-[100dvh]'
       } bg-[#1C1F2D] text-white flex flex-col overflow-hidden`}
     >
       {/* Top Header (kept in native OS fullscreen; collapses in iframe viewport-fullscreen fallback) */}
@@ -10928,7 +10967,7 @@ function AppWorkspace() {
           {isFullPageSection ? (
             <div
               key={activeSidebarSection}
-              className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden page-enter-120fps"
+              className="qx-page-container flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden page-enter-120fps"
             >
               {activeSidebarSection === 'support' && (
                 <SupportPage
@@ -11700,7 +11739,7 @@ function AppWorkspace() {
             investPercentMode={investPercentMode}
             pendingTrade={pendingTrade}
             orders={ordersList}
-            activeTrades={tradesList}
+            activeTrades={allNonPendingModeTrades}
             accountBalance={activeBalance}
             currencySymbol={currencyCfg.symbol}
             dailyLimitBlocked={dailyLimitBlocked}
@@ -11787,7 +11826,7 @@ function AppWorkspace() {
               currentPrice={effectiveDisplayPrice}
               utcNowMs={utcNowMs}
               orders={ordersList}
-              activeTrades={tradesList}
+              activeTrades={allNonPendingModeTrades}
               currencySymbol={currencyCfg.symbol}
               earlyCloseWindowMs={earlyCloseWindowMs}
               timeframe={timeframe}

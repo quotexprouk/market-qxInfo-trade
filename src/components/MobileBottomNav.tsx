@@ -52,7 +52,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     activeKey === key ? 'text-white' : 'text-[#61636C] hover:text-[#9AA0B2]';
 
   const btnClass = (key: MobileNavKey) =>
-    `mob-bottom-nav-btn mob-press-strong relative h-[40px] flex items-center justify-center transition-colors cursor-pointer ${colorClass(
+    `mob-bottom-nav-btn mob-press-strong relative h-[40px] min-[360px]:h-[45px] flex items-center justify-center transition-colors cursor-pointer ${colorClass(
       key
     )}`;
 

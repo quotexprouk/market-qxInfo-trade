@@ -242,100 +242,127 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
     <div
       data-open={isOpen ? 'true' : 'false'}
       aria-hidden={!isOpen}
-      className={`qx-account-panel fixed md:absolute left-2 top-[calc(50px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 right-auto w-[min(256px,calc(100vw-16px))] ${
-        showVipSection ? 'md:w-[376px]' : 'md:w-[248px]'
-      } md:max-w-none max-h-[calc(100dvh-60px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] border border-[#1E212B] rounded-[6px] p-[9px] shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-stretch gap-1.5 z-50 select-none`}
+      onClick={(e) => e.stopPropagation()}
+      className={`qx-account-panel fixed md:absolute left-[10px] top-[calc(36px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 right-auto w-[min(260px,calc(100vw-20px))] ${
+        showVipSection ? 'md:w-[392px]' : 'md:w-[260px]'
+      } md:max-w-none max-h-[calc(100dvh-48px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] rounded-[4px] p-[8px] font-['Roboto',Arial,Helvetica,sans-serif] flex items-stretch gap-1.5 z-50 select-none`}
     >
-      {/* Left Column: Account Details & Live / Demo Switcher Card (#1C1F2D inside #000000 frame) */}
-      <div className="flex-1 bg-[#1C1F2D] border border-[#262936] rounded-[6px] p-3 min-[340px]:p-3.5 flex flex-col min-w-0">
-        {/* Top Tier Status (STANDARD / PRO / VIP) + Split Eye Button */}
-        <div className="bg-[#282A38] rounded-[5px] flex items-stretch overflow-hidden mb-3">
-          <div className="flex-1 px-2.5 py-2 flex items-center gap-2.5 min-w-0">
-            {balanceHidden ? (
-              <img
-                src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
-                alt="QUOTEX"
-                className="w-[22px] h-[22px] object-contain shrink-0"
-              />
-            ) : (
-              <img
-                src={liveTier.icon}
-                alt={liveTier.label}
-                className="w-[21px] h-[21px] object-contain shrink-0"
-              />
-            )}
-            <div className="leading-tight min-w-0">
-              <div className="text-[10px] font-semibold text-[#8E96B0] tracking-[0.02em]">
-                {balanceHidden ? '***:' : `${liveTier.label}:`}
-              </div>
-              <div className="text-[12px] font-bold text-white tracking-[0.02em]">
-                {balanceHidden ? '*******' : liveTier.profitText}
+      {/* Inner Dark Navy Card (244px wide on mobile inside 8px #000000 frame) */}
+      <div className="qx-acc-card flex-1 bg-[#1C1F2D] rounded-[4px] flex flex-col min-w-0 overflow-hidden">
+        {/* Section 1: Account Header + User Info — exact DevTools: 244 × 150.73 (204 × 122 content, 14px 20px padding) */}
+        <div className="qx-acc-divider px-[20px] py-[14px] border-b border-solid border-[rgba(255,255,255,0.1)] flex flex-col min-w-0">
+          {/* Top Tier Status (156×42 left + 48×42 eye button = 204×42) */}
+          <div className="h-[42px] flex items-stretch overflow-hidden rounded-[4px]">
+            <div className="qx-acc-tier-box w-[156px] flex-1 min-w-0 py-[2px] px-[4px] bg-[rgba(255,255,255,0.05)] rounded-l-[4px] flex items-center gap-[8px]">
+              {balanceHidden ? (
+                <img
+                  src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"
+                  alt="QUOTEX"
+                  className="w-[21px] h-[21px] object-contain shrink-0 ml-[4px]"
+                />
+              ) : (
+                <img
+                  src={liveTier.icon}
+                  alt={liveTier.label}
+                  className="w-[20px] h-[20px] object-contain shrink-0 ml-[4px]"
+                />
+              )}
+              <div className="leading-[1.2] min-w-0 flex flex-col justify-center">
+                <div className="text-[10px] font-normal text-[rgba(255,255,255,0.5)] tracking-[0.02em] leading-[12px] truncate">
+                  {balanceHidden ? '***:' : `${liveTier.label}:`}
+                </div>
+                <div className="text-[12px] font-bold text-white tracking-[0.01em] leading-[15px] truncate mt-[1px]">
+                  {balanceHidden ? '*******' : liveTier.profitText}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBalanceHidden();
+              }}
+              aria-label={balanceHidden ? 'Show balance' : 'Hide balance'}
+              title={balanceHidden ? 'Show balance' : 'Hide balance'}
+              className="qx-acc-eye-btn w-[48px] h-[42px] bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.08)] border-l border-[rgba(255,255,255,0.06)] rounded-r-[4px] flex items-center justify-center text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              {balanceHidden ? <EyeOff className="w-[15px] h-[15px]" /> : <Eye className="w-[15px] h-[15px]" />}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onToggleBalanceHidden}
-            aria-label={balanceHidden ? 'Show balance' : 'Hide balance'}
-            title={balanceHidden ? 'Show balance' : 'Hide balance'}
-            className="w-[44px] border-l border-[#373A49] hover:bg-[#303344] flex items-center justify-center text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            {balanceHidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          </button>
+
+          {/* Email & Account ID — exact DevTools: 204 × 40 */}
+          <div className="min-h-[40px] mt-[10px] flex flex-col justify-center min-w-0">
+            <div className="text-[12px] font-bold text-white leading-[18px] truncate tracking-[0.01em]">
+              {balanceHidden ? '***************' : accountEmail}
+            </div>
+            <div className="text-[12px] font-normal text-[rgba(255,255,255,0.5)] leading-[18px] tabular-nums tracking-[0.01em]">
+              ID: {balanceHidden ? '*******' : accountId}
+            </div>
+          </div>
+
+          {/* Currency Row + CHANGE button (22px height → 42+10+40+8+22 = 122px content) */}
+          <div className="flex items-center gap-[8px] mt-[8px] h-[22px] min-w-0">
+            <span className="text-[12px] font-normal text-[rgba(255,255,255,0.5)] leading-none whitespace-nowrap">
+              {t('currencyLabel')}{' '}
+              <strong className="text-white font-bold">{accountCurrency}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenExchangeCurrency();
+              }}
+              className="h-[20px] px-[8px] rounded-[3px] bg-[#2B99FF] hover:bg-[#3FA4FF] text-white text-[9.5px] font-bold tracking-[0.03em] leading-none uppercase cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center"
+            >
+              {t('change')}
+            </button>
+          </div>
         </div>
 
-        {/* Email & Account ID */}
-        <div className="text-[12px] font-bold text-white truncate tracking-[0.01em]">
-          {balanceHidden ? '***************' : accountEmail}
-        </div>
-        <div className="text-[11px] font-medium text-[#7D859F] tabular-nums mt-0.5 tracking-[0.02em]">
-          ID: {balanceHidden ? '*******' : accountId}
-        </div>
-
-        {/* Currency Row + CHANGE button */}
-        <div className="flex items-center gap-2 mt-2 pb-3 border-b border-[#333642]">
-          <span className="text-[11.5px] text-[#7D859F]">
-            {t('currencyLabel')} <strong className="text-white font-bold">{accountCurrency}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={onOpenExchangeCurrency}
-            className="px-2 py-[2.5px] rounded-[3px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[9.5px] font-bold tracking-[0.04em] cursor-pointer transition-colors"
-          >
-            {t('change')}
-          </button>
-        </div>
-
-        {/* Live Account Radio Option */}
-        <div className="py-3 border-b border-[#333642]">
-          <button
-            type="button"
-            onClick={() => onSelectMode('live')}
-            className="w-full flex items-center gap-2.5 text-left cursor-pointer group"
-          >
+        {/* Section 2: Live Account — exact DevTools: 244 × 121.73 (204 × 93 content, 14px 20px padding) */}
+        <div
+          role="radio"
+          aria-checked={accountMode === 'live'}
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectMode('live');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectMode('live');
+            }
+          }}
+          className="qx-acc-divider px-[20px] py-[14px] min-h-[121px] border-b border-solid border-[rgba(255,255,255,0.1)] flex flex-col justify-between cursor-pointer group focus:outline-none"
+        >
+          <div className="flex items-center gap-[10px] h-[23px] pb-[3px]">
             <span
-              className={`w-[15px] h-[15px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
                 accountMode === 'live'
                   ? 'border-[1.8px] border-white bg-transparent'
-                  : 'border-[1.8px] border-[#666F8D] group-hover:border-[#9CA4BF]'
+                  : 'border-[1.5px] border-[rgba(255,255,255,0.45)] group-hover:border-white/75'
               }`}
             >
-              {accountMode === 'live' && <span className="w-[7px] h-[7px] rounded-full bg-white" />}
+              {accountMode === 'live' && <span className="w-[8px] h-[8px] rounded-full bg-white" />}
             </span>
-            <span className="text-[12px] font-semibold text-white">{t('liveAccountTitle')}</span>
-          </button>
+            <span className="text-[13.5px] font-normal text-white leading-[20px]">
+              {t('liveAccountTitle')}
+            </span>
+          </div>
 
-          <div className="pl-[25px] mt-1">
-            <div className="text-[12.5px] font-bold text-white tabular-nums tracking-[0.02em]">
+          <div className="pl-[26px] flex flex-col flex-1 justify-between">
+            <div className="text-[13px] font-bold text-white leading-[19px] tabular-nums tracking-[0.01em]">
               {balanceHidden ? '*******' : fmt(liveBalance)}
             </div>
             <div
-              className={`text-[10.5px] mt-1 leading-snug ${
+              className={`text-[11.5px] leading-[15px] mt-[4px] ${
                 limitReached
                   ? 'text-[#EC5543] font-semibold'
                   : dailyLossLimit !== null
-                  ? 'text-[#A8B1CC]'
-                  : 'text-[#7D859F]'
+                  ? 'text-[rgba(255,255,255,0.75)]'
+                  : 'text-[rgba(255,255,255,0.5)]'
               }`}
             >
               {dailyLossLimit === null
@@ -344,35 +371,55 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                 ? `Daily limit reached (${fmt(dailyLossLimit)})`
                 : `Daily limit: ${fmt(dailyLossLimit)}`}
             </div>
-            <button
-              type="button"
-              onClick={onOpenDailyLimit}
-              className="mt-1.5 text-[10px] font-bold tracking-[0.03em] text-[#0095FF] hover:text-[#3DB1FF] uppercase cursor-pointer"
-            >
-              {dailyLossLimit === null ? t('setLimit') : t('editLimit')}
-            </button>
+            <div className="mt-[8px]">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDailyLimit();
+                }}
+                className="text-[10px] font-bold tracking-[0.03em] leading-none text-[#2B99FF] hover:text-[#55AEFF] uppercase cursor-pointer transition-colors"
+              >
+                {dailyLossLimit === null ? t('setLimit') : t('editLimit')}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Demo Account Radio Option */}
-        <div className="pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectMode('demo')}
-              className="flex items-center gap-2.5 text-left cursor-pointer group min-w-0"
-            >
+        {/* Section 3: Demo Account — exact DevTools: 244 × 69 (204 × 41 content, 14px 20px padding) */}
+        <div
+          role="radio"
+          aria-checked={accountMode === 'demo'}
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectMode('demo');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectMode('demo');
+            }
+          }}
+          className="px-[20px] py-[14px] min-h-[69px] flex flex-col justify-center cursor-pointer group focus:outline-none"
+        >
+          {/* Row 1 (a.ovamb): 204 × 23 (padding-bottom: 3px) */}
+          <div className="h-[23px] pb-[3px] flex items-center justify-between gap-[8px] min-w-0">
+            <div className="flex items-center gap-[10px] min-w-0">
               <span
-                className={`w-[15px] h-[15px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
                   accountMode === 'demo'
                     ? 'border-[1.8px] border-white bg-transparent'
-                    : 'border-[1.8px] border-[#666F8D] group-hover:border-[#9CA4BF]'
+                    : 'border-[1.5px] border-[rgba(255,255,255,0.45)] group-hover:border-white/75'
                 }`}
               >
-                {accountMode === 'demo' && <span className="w-[7px] h-[7px] rounded-full bg-white" />}
+                {accountMode === 'demo' && <span className="w-[8px] h-[8px] rounded-full bg-white" />}
               </span>
-              <span className="text-[12px] font-semibold text-white truncate">{t('demoAccountTitle')}</span>
-            </button>
+              <span className="text-[13.5px] font-normal text-white leading-[20px] truncate">
+                {t('demoAccountTitle')}
+              </span>
+            </div>
 
             <button
               type="button"
@@ -383,13 +430,14 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
               }}
               aria-label="Edit demo balance"
               title="Edit demo balance"
-              className="text-[#8E96B0] hover:text-white p-0.5 cursor-pointer shrink-0"
+              className="text-[rgba(255,255,255,0.5)] hover:text-white p-0.5 cursor-pointer shrink-0 transition-colors"
             >
               <Pencil className="w-[13px] h-[13px]" />
             </button>
           </div>
 
-          <div className="pl-[25px] mt-1">
+          {/* Row 2: Demo Balance + Refill icon (18px height → 23+18 = 41px content, 41+28 = 69px total) */}
+          <div className="pl-[26px] min-h-[18px] flex items-center" onClick={(e) => editingDemo && e.stopPropagation()}>
             {editingDemo ? (
               <div className="flex items-center gap-1 mt-1">
                 <input
@@ -402,28 +450,34 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                     if (e.key === 'Enter') handleSaveDemo();
                     else if (e.key === 'Escape') setEditingDemo(false);
                   }}
-                  className="w-[96px] h-[26px] px-2 rounded-[4px] bg-[#161925] border border-[#0095FF] text-[12px] font-bold text-white tabular-nums focus:outline-none"
+                  className="w-[96px] h-[24px] px-2 rounded-[4px] bg-[#161925] border border-[#2B99FF] text-[12px] font-bold text-white tabular-nums focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={handleSaveDemo}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSaveDemo();
+                  }}
                   aria-label="Save demo balance"
-                  className="w-[24px] h-[24px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] text-white flex items-center justify-center cursor-pointer"
+                  className="w-[22px] h-[22px] rounded-[4px] bg-[#0FAF59] hover:bg-[#13C264] text-white flex items-center justify-center cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditingDemo(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingDemo(false);
+                  }}
                   aria-label="Cancel"
-                  className="w-[24px] h-[24px] rounded-[4px] bg-[#32394E] hover:bg-[#3F4761] text-[#B6BED4] flex items-center justify-center cursor-pointer"
+                  className="w-[22px] h-[22px] rounded-[4px] bg-[#32394E] hover:bg-[#3F4761] text-[#B6BED4] flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-[12.5px] font-bold text-white tabular-nums tracking-[0.02em]">
+              <div className="flex items-center gap-[7px]">
+                <span className="text-[13px] font-bold text-white leading-[18px] tabular-nums tracking-[0.01em]">
                   {balanceHidden ? '*******' : fmt(demoBalance)}
                 </span>
                 {!balanceHidden && (
@@ -432,10 +486,10 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
                     onClick={handleTriggerRefill}
                     aria-label="Refill demo balance"
                     title="Refill Demo Account"
-                    className="text-white/80 hover:text-white cursor-pointer"
+                    className="text-[rgba(255,255,255,0.65)] hover:text-white cursor-pointer transition-colors"
                   >
                     <RotateCw
-                      className={`w-[13px] h-[13px] transition-transform duration-500 ${
+                      className={`w-[12.5px] h-[12.5px] transition-transform duration-500 ${
                         refillSpinning ? 'rotate-[360deg]' : ''
                       }`}
                     />
@@ -670,7 +724,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       className="mob-header-bar pt-[env(safe-area-inset-top,0px)] h-[calc(39.2px+env(safe-area-inset-top,0px))] md:pt-0 md:h-[63px] bg-[#1C1F2D] font-['Roboto',Arial,Helvetica,sans-serif] shrink-0 z-40 relative"
     >
       {/* MOBILE HEADER (< 768px) — exact equal 25.2px height (+5% downward expansion) & spacing matching IMG_0546 / IMG_0547 */}
-      <div className="flex md:hidden items-start pt-[7px] justify-between flex-nowrap h-full w-full max-w-full overflow-hidden px-[10px] gap-[6px]">
+      <div className="mob-header-bar-inner flex md:hidden items-start pt-[7px] justify-between flex-nowrap h-full w-full max-w-full overflow-hidden px-[10px] gap-[6px]">
         <div className="flex items-center flex-nowrap gap-[6px] min-w-0 flex-1 overflow-hidden">
           <div className="relative min-w-0 max-w-full flex-shrink flex items-center" ref={mobileDropdownRef}>
             <button
@@ -739,7 +793,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   showAdvancedCharts={showAdvancedCharts}
                   onSelectMode={(m) => {
                     onToggleAccountMode(m);
-                    setAccountDropdownOpen(false);
                   }}
                   onToggleBalanceHidden={onToggleBalanceHidden}
                   onOpenExchangeCurrency={() => {
@@ -820,17 +873,17 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
       {/* WINDOWS / DESKTOP HEADER (>= 768px) — Exact 63px height, 15px 10px 10px bar padding, 38px controls */}
       <div className="hidden md:flex items-stretch h-full relative">
-        {/* Far-Left Hamburger aligned with 72px sidebar (60px centered nav) */}
+        {/* Far-Left Hamburger aligned with adaptive sidebar width (60px tablet, 72px desktop) */}
         <button
           onClick={onToggleSidebar}
           aria-label="Open navigation menu"
-          className="w-[72px] h-full pt-[5px] flex items-center justify-center text-[#9BA3BC] hover:text-white transition-colors shrink-0 cursor-pointer"
+          className="qx-left-sidebar h-full pt-[5px] flex items-center justify-center text-[#9BA3BC] hover:text-white transition-colors shrink-0 cursor-pointer"
         >
           <Menu className="w-[21px] h-[21px] stroke-[1.8]" />
         </button>
 
         {/* Main Top Header Bar (height 63px, padding: 15px 10px 10px 10px -> 38px inner track) */}
-        <div className="flex-1 flex items-center justify-between min-w-0 pt-[15px] pr-[10px] pb-[10px] pl-[10px]">
+        <div className="qx-header-desktop-inner flex-1 flex items-center justify-between min-w-0 pt-[15px] pr-[10px] pb-[10px] pl-[10px] gap-2">
           {/* Left: QUOTEX Brand + Descriptor */}
           <div className="flex items-center gap-[9px] min-w-0 shrink-0">
             <img
@@ -906,7 +959,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   setNotificationsOpen(false);
                   setAccountDropdownOpen((v) => !v);
                 }}
-                className="qx-account-trigger h-[38px] min-w-[126px] lg:min-w-[150px] py-[4px] px-2.5 lg:px-[12px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] flex items-center justify-between gap-2 lg:gap-[10px] cursor-pointer shrink-0"
+                className="qx-account-trigger h-[38px] min-w-[118px] lg:min-w-[150px] py-[4px] px-2 lg:px-[12px] rounded-[4px] bg-[#2B3040] hover:bg-[#343B4F] flex items-center justify-between gap-1.5 lg:gap-[10px] cursor-pointer shrink-0"
               >
                 <div className="flex items-center gap-[9px] min-w-0">
                   {!balanceHidden && (
@@ -965,7 +1018,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   showAdvancedCharts={showAdvancedCharts}
                   onSelectMode={(m) => {
                     onToggleAccountMode(m);
-                    setAccountDropdownOpen(false);
                   }}
                   onToggleBalanceHidden={onToggleBalanceHidden}
                   onOpenExchangeCurrency={() => {

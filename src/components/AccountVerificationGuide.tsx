@@ -1915,30 +1915,30 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
 
   const modalHeightClass =
     phase === 'initial'
-      ? 'h-[min(215px,calc(100vh-32px))]'
+      ? 'h-[min(215px,calc(100dvh-32px))]'
       : phase === 'loading' || phase === 'settling'
-      ? 'h-[min(498px,calc(100vh-32px))]'
+      ? 'h-[min(498px,calc(100dvh-32px))]'
       : phase === 'verifying'
-      ? 'h-[min(510px,calc(100vh-32px))]'
+      ? 'h-[min(510px,calc(100dvh-32px))]'
       : phase === 'approved'
-      ? 'h-[min(510px,calc(100vh-32px))]'
+      ? 'h-[min(510px,calc(100dvh-32px))]'
       : phase === 'rejected'
       ? rejectionAccordionOpen
-        ? 'h-[min(635px,calc(100vh-32px))]'
-        : 'h-[min(570px,calc(100vh-32px))]'
+        ? 'h-[min(635px,calc(100dvh-32px))]'
+        : 'h-[min(570px,calc(100dvh-32px))]'
       : phase === 'upload' && isPassportSelected
       ? uploadError || hasPerSideRejectionBanner
-        ? 'h-[min(865px,calc(100vh-32px))]'
-        : 'h-[min(785px,calc(100vh-32px))]'
+        ? 'h-[min(865px,calc(100dvh-32px))]'
+        : 'h-[min(785px,calc(100dvh-32px))]'
       : phase === 'upload'
       ? hasPerSideRejectionBanner
-        ? 'h-[min(845px,calc(100vh-32px))]'
+        ? 'h-[min(845px,calc(100dvh-32px))]'
         : uploadError || submitError
-        ? 'h-[min(765px,calc(100vh-32px))]'
-        : 'h-[min(685px,calc(100vh-32px))]'
+        ? 'h-[min(765px,calc(100dvh-32px))]'
+        : 'h-[min(685px,calc(100dvh-32px))]'
       : phase === 'next'
-      ? 'h-[min(560px,calc(100vh-32px))]'
-      : 'h-[min(705px,calc(100vh-32px))]';
+      ? 'h-[min(560px,calc(100dvh-32px))]'
+      : 'h-[min(705px,calc(100dvh-32px))]';
 
   const shouldStagger = phase === 'document' && shouldStaggerForm;
 

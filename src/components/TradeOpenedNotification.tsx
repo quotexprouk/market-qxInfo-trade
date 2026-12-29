@@ -87,7 +87,7 @@ export const TradeOpenedNotificationStack: React.FC<TradeOpenedNotificationStack
       className={
         isMobile
           ? 'flex flex-col items-stretch gap-[5px] w-full max-w-full overflow-hidden'
-          : 'flex flex-col items-start gap-[5px] max-h-[calc(100vh-220px)] max-w-[324px] overflow-hidden'
+          : 'flex flex-col items-start gap-[5px] max-h-[calc(100dvh-220px)] max-w-[324px] overflow-hidden'
       }
     >
       {visible.map((item) => (

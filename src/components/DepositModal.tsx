@@ -1020,9 +1020,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         className={`hidden md:flex flex-col w-full ${
           selectedMethod
             ? showBonusTerms
-              ? 'max-w-[680px] min-h-[420px] max-h-[calc(100vh-32px)]'
-              : 'max-w-[460px] max-h-[calc(100vh-32px)]'
-            : 'max-w-[904px] h-[min(600px,calc(100vh-32px))]'
+              ? 'max-w-[680px] min-h-[420px] max-h-[calc(100dvh-32px)]'
+              : 'max-w-[460px] max-h-[calc(100dvh-32px)]'
+            : 'max-w-[904px] h-[min(600px,calc(100dvh-32px))]'
         } p-[26px] sm:p-[30px] bg-[#2B3040] rounded-[8px] shadow-[0_28px_70px_rgba(0,0,0,0.65)] overflow-hidden modal-pop-120fps select-none relative`}
         onClick={(e) => e.stopPropagation()}
       >

@@ -264,8 +264,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   const rolloverSlot = utcNowMs - curMinOpen >= 30_000 ? 1 : 0;
 
   return (
-    <div className="flex md:hidden flex-col w-full max-w-full bg-[#2B3040] shrink-0 select-none z-30">
-      {/* Mobile Trade Ticket — exact DevTools box model: p-[10px], ~173px total height */}
+    <div className="qx-dock-container flex md:hidden flex-col w-full max-w-full bg-[#2B3040] font-['Roboto',Arial,Helvetica,sans-serif] shrink-0 select-none z-30">
+      {/* Mobile Trade Ticket — exact DevTools box model: 375.27 × 173.64, p-[10px] */}
       <div className="mob-dock-inner p-[10px] flex flex-col">
         {/* Row 1: Pair Selector + PENDING TRADE */}
         <div className="flex flex-wrap min-[340px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1 min-w-0 h-[26px]">
@@ -280,7 +280,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               alt={activePair.symbol}
               className="w-[20px] h-[16px] object-contain shrink-0"
             />
-            <span className="max-w-[81px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
+            <span className="qx-dock-pair-name max-w-[81px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
               {activePair.symbol}
             </span>
             <span className="text-[12.8px] font-bold leading-[16px] text-[#FF8A00] tabular-nums whitespace-nowrap shrink-0">
@@ -289,54 +289,62 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             <ChevronDown className="w-[14px] h-[14px] text-white stroke-[2.2] shrink-0" />
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            <span className="text-[10px] min-[340px]:text-[10.5px] font-bold tracking-[0.02em] text-[#2B99FF] whitespace-nowrap leading-none">
+          <div className="flex items-center gap-[6px] shrink-0 ml-auto">
+            <span
+              onClick={onTogglePending}
+              className="text-[10px] font-bold tracking-[0.01em] text-[#2B99FF] whitespace-nowrap leading-[12px] cursor-pointer"
+            >
               {t('pendingTrade')}
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={pendingTrade}
-              aria-label="Toggle pending trade"
-              onClick={onTogglePending}
-              className={`mob-press w-[32px] h-[19px] min-[340px]:w-[34px] min-[340px]:h-[20px] rounded-full border-[1.5px] border-[#2B99FF] transition-colors duration-200 relative cursor-pointer shrink-0 ${
-                pendingTrade
-                  ? 'bg-[#2B99FF]/20'
-                  : 'bg-transparent hover:bg-[#2B99FF]/10'
-              }`}
-            >
-              <span
-                className={`absolute top-1/2 -translate-y-1/2 left-[2.5px] w-[12px] h-[12px] rounded-full transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            <div id="pending-checkbox" className="flex items-center shrink-0">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pendingTrade}
+                aria-label="Toggle pending trade"
+                onClick={onTogglePending}
+                className={`mob-press w-[29px] h-[17px] rounded-full border-[1.5px] border-[#0085FC] transition-colors duration-200 relative cursor-pointer shrink-0 ${
                   pendingTrade
-                    ? 'translate-x-[13px] min-[340px]:translate-x-[14px] bg-[#2B99FF]'
-                    : 'translate-x-0 bg-[#2B99FF]'
+                    ? 'bg-[#0085FC]/20'
+                    : 'bg-transparent hover:bg-[#0085FC]/10'
                 }`}
-              />
-            </button>
+              >
+                <span
+                  className={`absolute top-[2px] left-[2px] w-[10px] h-[10px] rounded-full bg-[#0085FC] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    pendingTrade ? 'translate-x-[12px]' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Row 2: Time & Investment side-by-side */}
+        {/* Row 2: Time & Investment side-by-side — exact DevTools: 171.64px each, 12px gap */}
         <div
           data-tutorial-target="trade-settings"
-          className="mt-[8px] grid grid-cols-1 min-[240px]:grid-cols-2 gap-2 min-[340px]:gap-[10px] min-w-0"
+          className="mt-[6px] grid grid-cols-1 min-[240px]:grid-cols-2 gap-2 min-[360px]:gap-[12px] min-w-0"
         >
-          {/* Time Box (exact reference match) */}
-          <div className="relative pt-[6px] min-w-0" ref={timeBoxRef}>
-            <span className="absolute left-2.5 min-[340px]:left-3 top-[1px] px-1 min-[340px]:px-1.5 bg-[#2B3040] text-[10px] min-[340px]:text-[10.5px] font-normal text-[#6B6F7A] z-10 leading-none truncate max-w-[calc(100%-16px)] pointer-events-none">
-              {timeAsClock ? t('timeLabel') : t('timerLabel')}
-            </span>
+          {/* Time Fieldset — exact DevTools: 171.64 × 47.73, radius 4px, border rgba(255,255,255,0.5), value centered vertically */}
+          <div className="relative min-w-0 group" ref={timeBoxRef}>
+            <fieldset
+              aria-hidden="true"
+              className={`qx-fieldset-time mob-dock-input-box m-0 p-0 min-w-0 w-full h-[48px] border border-solid rounded-[4px] px-[12px] pointer-events-none transition-colors ${
+                timePickerOpen || timeEditing
+                  ? 'border-[#2B99FF]'
+                  : 'border-[rgba(255,255,255,0.5)] group-hover:border-[rgba(255,255,255,0.7)]'
+              }`}
+            >
+              <legend className="qx-fieldset-legend px-[4px] -ml-[4px] h-[10px] text-[10px] font-normal text-[rgba(255,255,255,0.5)] leading-[10px] whitespace-nowrap max-w-[calc(100%-8px)] truncate pointer-events-none">
+                {timeAsClock ? t('timeLabel') : t('timerLabel')}
+              </legend>
+            </fieldset>
             <div
               onClick={() => {
                 if (!timeEditing) {
                   setTimePickerOpen((v) => !v);
                 }
               }}
-              className={`mob-dock-input-box mob-press border rounded-[6px] h-[38px] px-3 flex items-center justify-start cursor-pointer min-w-0 transition-colors focus-within:border-[#2B99FF] ${
-                timePickerOpen || timeEditing
-                  ? 'border-[#2B99FF]'
-                  : 'border-[#555966] hover:border-[#6D7282]'
-              }`}
+              className="mob-press absolute inset-x-0 top-[5px] bottom-0 px-[12px] flex items-center justify-start cursor-pointer min-w-0"
             >
               {timeEditing ? (
                 <input
@@ -353,12 +361,12 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     }
                   }}
                   aria-label="Trade time"
-                  className="w-full min-w-0 bg-transparent text-left text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:text-white focus:outline-none cursor-text"
+                  className="w-full min-w-0 bg-transparent text-left text-[14px] min-[340px]:text-[15px] leading-[18px] tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:text-white focus:outline-none cursor-text"
                 />
               ) : (
                 <span
                   aria-label="Trade time"
-                  className="text-left text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums whitespace-nowrap select-none"
+                  className="min-w-[47px] h-[18px] inline-flex items-center text-left text-[14px] min-[340px]:text-[15px] leading-[18px] tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums whitespace-nowrap select-none"
                 >
                   {displayTime}
                 </span>
@@ -475,110 +483,111 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             )}
           </div>
 
-          {/* Investment Box (exact reference match) */}
-          <div className="relative pt-[6px] min-w-0">
-            <span className="absolute left-2.5 min-[340px]:left-3 top-[1px] px-1 min-[340px]:px-1.5 bg-[#2B3040] text-[10px] min-[340px]:text-[10.5px] font-normal text-[#6B6F7A] z-10 leading-none truncate max-w-[calc(100%-16px)] pointer-events-none">
-              {t('investment')}
-            </span>
-            <div className="relative">
-              <div className="mob-dock-input-box border border-[#555966] hover:border-[#6D7282] focus-within:border-[#2B99FF] transition-colors rounded-[6px] h-[38px] px-1.5 min-[340px]:px-2 flex items-center justify-between gap-1.5 min-w-0 overflow-hidden">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => handleInvestStep(-1)}
-                    aria-label="Decrease investment"
-                    className="mob-press-strong w-[21px] h-[21px] min-[340px]:w-[22px] min-[340px]:h-[22px] rounded-full bg-[#414553] hover:bg-[#4F5464] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          {/* Investment Fieldset — exact DevTools: 171.64 × 49.73, radius 4px, border rgba(255,255,255,0.3), controls centered vertically */}
+          <div className="relative min-w-0 group">
+            <fieldset
+              aria-hidden="true"
+              className="qx-fieldset-invest mob-dock-input-box m-0 p-0 min-w-0 w-full h-[48px] border border-solid border-[rgba(255,255,255,0.3)] group-hover:border-[rgba(255,255,255,0.5)] group-focus-within:border-[#2B99FF] transition-colors rounded-[4px] px-[8px] pointer-events-none"
+            >
+              <legend className="qx-fieldset-legend ml-[4px] px-[4px] h-[10px] text-[10px] font-normal text-[rgba(255,255,255,0.5)] leading-[10px] whitespace-nowrap max-w-[calc(100%-8px)] truncate pointer-events-none">
+                {t('investment')}
+              </legend>
+            </fieldset>
+            <div className="absolute inset-x-0 top-[5px] bottom-0 px-[8px] flex items-center justify-between min-w-0 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => handleInvestStep(-1)}
+                aria-label="Decrease investment"
+                className="mob-press-strong w-[22px] h-[22px] rounded-full bg-[#414553] hover:bg-[#4F5464] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <Minus className="w-3 h-3 stroke-[2.5]" />
+              </button>
+              <div className="flex items-center justify-start gap-[4px] mx-[6px] flex-1 min-w-0 overflow-hidden">
+                <div className="relative inline-flex items-center min-w-[10px]">
+                  <span
+                    aria-hidden="true"
+                    className="invisible whitespace-pre text-[13px] min-[340px]:text-[15px] leading-[18px] tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] tabular-nums pr-[1px]"
                   >
-                    <Minus className="w-3 h-3 stroke-[2.5]" />
-                  </button>
-                <div className="flex items-center justify-start gap-[4px] min-w-0 overflow-hidden">
-                  <div className="relative inline-flex items-center min-w-[10px]">
-                    <span
-                      aria-hidden="true"
-                      className="invisible whitespace-pre text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] tabular-nums pr-[1px]"
-                    >
-                      {activeInvestText || '0'}
-                    </span>
-                    <input
-                      type="text"
-                      size={1}
-                      inputMode="decimal"
-                      value={activeInvestText}
-                      onFocus={(e) => {
-                        setInvestEditing(true);
-                        setInvestDraft(investPercentMode ? String(investPercent) : investmentDisplay);
-                        e.currentTarget.select();
-                      }}
-                      onChange={(e) => {
-                        if (investPercentMode) {
-                          const cleaned = e.target.value.replace(/[^0-9]/g, '');
-                          if (!cleaned) {
-                            setInvestDraft('');
-                            return;
-                          }
-                          const n = parseInt(cleaned, 10);
-                          if (Number.isNaN(n)) return;
-                          if (n > 100) {
-                            setInvestDraft('100');
-                            onChangeInvestPercent(100);
-                          } else {
-                            setInvestDraft(cleaned);
-                            if (n >= 1) onChangeInvestPercent(n);
-                          }
-                        } else {
-                          const raw = e.target.value.replace(/[^0-9.]/g, '');
-                          const dotIdx = raw.indexOf('.');
-                          const cleaned =
-                            dotIdx === -1
-                              ? raw
-                              : `${raw.slice(0, dotIdx + 1)}${raw.slice(dotIdx + 1).replace(/\./g, '')}`;
-                          setInvestDraft(cleaned);
-                          const n = parseFloat(cleaned);
-                          if (!Number.isNaN(n) && n >= 1) {
-                            onChangeInvestment(Number(n.toFixed(2)));
-                          }
+                    {activeInvestText || '0'}
+                  </span>
+                  <input
+                    type="text"
+                    size={1}
+                    inputMode="decimal"
+                    value={activeInvestText}
+                    onFocus={(e) => {
+                      setInvestEditing(true);
+                      setInvestDraft(investPercentMode ? String(investPercent) : investmentDisplay);
+                      e.currentTarget.select();
+                    }}
+                    onChange={(e) => {
+                      if (investPercentMode) {
+                        const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                        if (!cleaned) {
+                          setInvestDraft('');
+                          return;
                         }
-                      }}
-                      onBlur={() => {
+                        const n = parseInt(cleaned, 10);
+                        if (Number.isNaN(n)) return;
+                        if (n > 100) {
+                          setInvestDraft('100');
+                          onChangeInvestPercent(100);
+                        } else {
+                          setInvestDraft(cleaned);
+                          if (n >= 1) onChangeInvestPercent(n);
+                        }
+                      } else {
+                        const raw = e.target.value.replace(/[^0-9.]/g, '');
+                        const dotIdx = raw.indexOf('.');
+                        const cleaned =
+                          dotIdx === -1
+                            ? raw
+                            : `${raw.slice(0, dotIdx + 1)}${raw.slice(dotIdx + 1).replace(/\./g, '')}`;
+                        setInvestDraft(cleaned);
+                        const n = parseFloat(cleaned);
+                        if (!Number.isNaN(n) && n >= 1) {
+                          onChangeInvestment(Number(n.toFixed(2)));
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      setInvestEditing(false);
+                      commitInvestDraft(investDraft);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
                         setInvestEditing(false);
                         commitInvestDraft(investDraft);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          setInvestEditing(false);
-                          commitInvestDraft(investDraft);
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      aria-label="Mobile investment amount"
-                      className="absolute inset-0 w-full min-w-0 bg-transparent text-left text-[13px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:outline-none"
-                    />
-                  </div>
-                  <span className="text-[12.5px] min-[340px]:text-[15px] leading-none tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums shrink-0">
-                    {investPercentMode ? '%' : currencySymbol}
-                  </span>
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    aria-label="Mobile investment amount"
+                    className="absolute inset-0 w-full min-w-0 bg-transparent text-left text-[13px] min-[340px]:text-[15px] leading-[18px] tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums focus:outline-none"
+                  />
                 </div>
+                <span className="text-[12.5px] min-[340px]:text-[15px] leading-[18px] tracking-[0.01em] font-normal font-['Roboto',Arial,Helvetica,sans-serif] text-white tabular-nums shrink-0">
+                  {investPercentMode ? '%' : currencySymbol}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => handleInvestStep(1)}
                 aria-label="Increase investment"
-                className="mob-press-strong w-[21px] h-[21px] min-[340px]:w-[22px] min-[340px]:h-[22px] rounded-full bg-[#414553] hover:bg-[#4F5464] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="mob-press-strong w-[22px] h-[22px] rounded-full bg-[#414553] hover:bg-[#4F5464] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 <Plus className="w-3 h-3 stroke-[2.5]" />
               </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setInvestEditing(false);
-                  onToggleInvestPercentMode();
-                }}
-                className="mob-press absolute left-1/2 -translate-x-1/2 bottom-0 translate-y-1/2 px-1.5 min-[340px]:px-2 bg-[#2B3040] text-[9.5px] min-[340px]:text-[10px] font-bold tracking-[0.03em] leading-none text-[#2B99FF] hover:text-[#55AEFF] transition-colors cursor-pointer whitespace-nowrap z-10"
-              >
-                {t('switchLabel')}
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setInvestEditing(false);
+                onToggleInvestPercentMode();
+              }}
+              className="mob-press absolute left-1/2 -translate-x-1/2 bottom-0 translate-y-1/2 px-[6px] bg-[#2B3040] text-[10px] font-bold tracking-[0.02em] uppercase leading-none text-[#2B99FF] hover:text-[#55AEFF] transition-colors cursor-pointer whitespace-nowrap z-10"
+            >
+              {t('switchLabel')}
+            </button>
           </div>
         </div>
 
@@ -587,7 +596,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           <div className="flex items-baseline justify-between text-[12px] leading-[16px] min-w-0 gap-[4px]">
             <span className="text-[rgba(255,255,255,0.5)] font-normal shrink-0">{t('payout')}</span>
             <span aria-hidden="true" className="qx-payout-dots mb-[1px]" />
-            <span className="text-white font-extrabold tabular-nums text-[12px] min-[340px]:text-[12.5px] leading-[16px] whitespace-nowrap shrink-0">
+            <span className="text-white font-bold tabular-nums text-[12px] leading-[16px] whitespace-nowrap shrink-0">
               {payoutAmount} {currencySymbol}
             </span>
           </div>
@@ -602,23 +611,23 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           )}
         </div>
 
-        {/* Row 4: Side-by-side Buy & Sell — exact DevTools box model: mt-[14px], h-[38px] */}
+        {/* Row 4: Side-by-side Buy & Sell — exact DevTools alignment: 12px gap, 38px height, 4px radius */}
         <div
           id="trade-button"
           data-tutorial-target="buy-sell-controls"
-          className="mt-[14px] grid grid-cols-2 gap-2 min-[340px]:gap-[10px] min-w-0"
+          className="mt-[10px] grid grid-cols-2 gap-2 min-[360px]:gap-[12px] min-w-0"
         >
           <button
             type="button"
             disabled={dailyLimitBlocked}
             onPointerDown={(e) => handleTradePointerDown(e, 'buy')}
             onClick={(e) => handleTradeClick(e, 'buy')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer ${
               dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
             <span className="truncate">{t('buy')}</span>
-            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-[#57C78B] flex items-center justify-center shrink-0">
+            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-white/25 flex items-center justify-center shrink-0">
               <ArrowUp className="w-3 h-3 stroke-[2.7] text-white" />
             </span>
           </button>
@@ -628,12 +637,12 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             disabled={dailyLimitBlocked}
             onPointerDown={(e) => handleTradePointerDown(e, 'sell')}
             onClick={(e) => handleTradeClick(e, 'sell')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[6px] bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.1)] ${
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer ${
               dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
             <span className="truncate">{t('sell')}</span>
-            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-[#E67E72] flex items-center justify-center shrink-0">
+            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-white/25 flex items-center justify-center shrink-0">
               <ArrowDown className="w-3 h-3 stroke-[2.7] text-white" />
             </span>
           </button>

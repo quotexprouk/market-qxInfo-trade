@@ -203,6 +203,12 @@ export function formatTzDateGroup(utcMs: number, offsetMin: number): string {
   return `${d.getUTCDate()} ${MONTH_NAMES_EN[d.getUTCMonth()]}`;
 }
 
+export function formatTzCycleDateGroup(utcMs: number, offsetMin: number): string {
+  const SIX_HOURS_MS = 6 * 3600_000;
+  const d = new Date(utcMs + offsetMin * 60_000 - SIX_HOURS_MS);
+  return `${d.getUTCDate()} ${MONTH_NAMES_EN[d.getUTCMonth()]}`;
+}
+
 // Comprehensive UI translations for full website localization
 const EN_DICT = {
   // Header

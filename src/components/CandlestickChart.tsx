@@ -3919,6 +3919,74 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     };
   }, [zoomBy, clampCameraTargets, autoFitVisiblePriceAxis, checkIsPannedAway, checkShouldAutoFollow]);
 
+  // Keep canvas camera framing & backing store synchronized on container resize, rotation, zoom, or fullscreen
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof window === 'undefined') return;
+
+    let rafId = 0;
+    let lastW = container.clientWidth;
+    let lastH = container.clientHeight;
+
+    const syncAfterResize = () => {
+      rafId = 0;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0) return;
+
+      const deltaW = Math.abs(w - lastW);
+      const deltaH = Math.abs(h - lastH);
+      lastW = w;
+      lastH = h;
+
+      if (deltaW < 2 && deltaH < 2) return;
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const rawDpr = window.devicePixelRatio || 1;
+        const dpr = latestRef.current.settings.performanceMode ? Math.min(rawDpr, 2) : rawDpr;
+        const nextW = Math.floor(w * dpr);
+        const nextH = Math.floor(h * dpr);
+        if (canvas.width !== nextW || canvas.height !== nextH) {
+          canvas.width = nextW;
+          canvas.height = nextH;
+        }
+      }
+
+      if (cameraRef.current.autoFollow) {
+        clampCameraTargets(w, h, { isScaleY: manualPriceAxisRef.current });
+      }
+    };
+
+    const scheduleSync = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(syncAfterResize);
+    };
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleSync);
+      ro.observe(container);
+    }
+
+    const vv = window.visualViewport;
+    window.addEventListener('orientationchange', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    document.addEventListener('fullscreenchange', scheduleSync, { passive: true });
+    document.addEventListener('webkitfullscreenchange', scheduleSync, { passive: true });
+    vv?.addEventListener('resize', scheduleSync, { passive: true });
+
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('orientationchange', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      document.removeEventListener('fullscreenchange', scheduleSync);
+      document.removeEventListener('webkitfullscreenchange', scheduleSync);
+      vv?.removeEventListener('resize', scheduleSync);
+    };
+  }, [clampCameraTargets]);
+
   // Dragging floating edit toolbar smoothly via its 6-dot grip
   const handleToolbarGripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();

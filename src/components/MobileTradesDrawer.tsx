@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Clock } from 'lucide-react';
 import { AssetPair, TimeframeKey, TradeOrder } from '../types/trading';
 import {
+  formatTzCycleDateGroup,
   formatTzDateGroup,
   formatTzFullTimestamp,
   formatTzHm,
@@ -192,18 +193,30 @@ const MobileTradeMiniChart: React.FC<{
 
 interface GroupedTrades {
   dateLabel: string;
+  totalCount: number;
   items: TradeOrder[];
 }
 
-function groupTradesByDate(list: TradeOrder[], tzOffsetMin: number): GroupedTrades[] {
+function groupTradesByDate(
+  list: TradeOrder[],
+  tzOffsetMin: number,
+  useCycleBoundary = false,
+  fullCountsByLabel?: Map<string, number>
+): GroupedTrades[] {
   const groups: GroupedTrades[] = [];
   for (const item of list) {
-    const label = formatTzDateGroup(item.openTime, tzOffsetMin);
+    const label = useCycleBoundary
+      ? formatTzCycleDateGroup(item.openTime, tzOffsetMin)
+      : formatTzDateGroup(item.openTime, tzOffsetMin);
     const lastGroup = groups[groups.length - 1];
     if (lastGroup && lastGroup.dateLabel === label) {
       lastGroup.items.push(item);
     } else {
-      groups.push({ dateLabel: label, items: [item] });
+      groups.push({
+        dateLabel: label,
+        totalCount: fullCountsByLabel?.get(label) ?? 1,
+        items: [item],
+      });
     }
   }
   return groups;
@@ -248,6 +261,15 @@ export const MobileTradesDrawer: React.FC<MobileTradesDrawerProps> = ({
   });
   const suppressClickUntilRef = useRef<number>(0);
 
+  const tradeFullCountsByLabel = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tr of activeTrades) {
+      const label = formatTzCycleDateGroup(tr.openTime, tzOffsetMin);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return counts;
+  }, [activeTrades, tzOffsetMin]);
+
   const recentActiveTrades = useMemo(() => {
     const sorted = [...activeTrades].sort((a, b) => {
       const aOpen = a.status === 'open' ? 0 : 1;
@@ -255,17 +277,17 @@ export const MobileTradesDrawer: React.FC<MobileTradesDrawerProps> = ({
       if (aOpen !== bOpen) return aOpen - bOpen;
       return b.openTime - a.openTime;
     });
-    return sorted.slice(0, 20);
+    return sorted.slice(0, 25);
   }, [activeTrades]);
 
-  const openTradesCount = recentActiveTrades.filter((tr) => tr.status === 'open').length;
+  const openTradesCount = activeTrades.filter((tr) => tr.status === 'open').length;
 
   const tradeGroups = useMemo(
-    () => groupTradesByDate(recentActiveTrades, tzOffsetMin),
-    [recentActiveTrades, tzOffsetMin]
+    () => groupTradesByDate(recentActiveTrades, tzOffsetMin, true, tradeFullCountsByLabel),
+    [recentActiveTrades, tzOffsetMin, tradeFullCountsByLabel]
   );
   const orderGroups = useMemo(
-    () => groupTradesByDate(orders, tzOffsetMin),
+    () => groupTradesByDate(orders, tzOffsetMin, false),
     [orders, tzOffsetMin]
   );
 
@@ -386,7 +408,7 @@ export const MobileTradesDrawer: React.FC<MobileTradesDrawerProps> = ({
                   {group.dateLabel}
                 </span>
                 <span className="ml-[6px] min-w-[16px] h-[16px] px-[3px] rounded-[8px] bg-[#A8B0BF] text-[10px] font-bold text-[#2B3040] flex items-center justify-center tabular-nums leading-none">
-                  {group.items.length}
+                  {emptyVariant === 'trades' ? group.totalCount : group.items.length}
                 </span>
               </div>
             </div>

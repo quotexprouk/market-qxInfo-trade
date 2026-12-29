@@ -271,7 +271,7 @@ export const PayFeeModal: React.FC<PayFeeModalProps> = ({
             )}
 
             {/* Body */}
-            <div className="p-[18px] flex flex-col gap-[14px] max-h-[calc(100vh-110px)] overflow-y-auto dark-scroll">
+            <div className="p-[18px] flex flex-col gap-[14px] max-h-[calc(100dvh-110px)] overflow-y-auto dark-scroll">
               {step === 'pay' && (
                 <>
                   {/* Amount & Timer Summary */}
