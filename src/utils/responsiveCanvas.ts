@@ -118,7 +118,7 @@ function applyCanvasMetricsToRoot(m: ResponsiveCanvasState): void {
     m.width < 768
       ? m.isCompactLandscape
         ? 38
-        : 39.2
+        : 36
       : m.isCompactLandscape
       ? 44
       : m.isShortDesktop

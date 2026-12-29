@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -23,6 +24,13 @@ import {
 import { CurrencyCode } from '../types/trading';
 import { useBackHandler } from '../utils/backNavigation';
 
+export interface LocalFakeLeaderboardPosition {
+  profitBalance: number;
+  lossBalance: number;
+  position: number;
+  updatedAtMs: number;
+}
+
 interface LeaderboardResetOverlayProps {
   open: boolean;
   accountUid: string;
@@ -37,6 +45,13 @@ interface LeaderboardResetOverlayProps {
   currentCountry: string;
   loginCountry: string;
   isCustomCountry: boolean;
+  localFakePosition: LocalFakeLeaderboardPosition | null;
+  onSaveLocalFakePosition: (draft: {
+    profitBalance: number;
+    lossBalance: number;
+    position: number;
+  }) => void;
+  onClearLocalFakePosition: () => void;
   onClose: () => void;
   onResetLeaderboard: () => Promise<void>;
   onSaveLeaderboardCountry: (countryName: string) => Promise<void>;
@@ -66,14 +81,22 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
   currentCountry,
   loginCountry,
   isCustomCountry,
+  localFakePosition,
+  onSaveLocalFakePosition,
+  onClearLocalFakePosition,
   onClose,
   onResetLeaderboard,
   onSaveLeaderboardCountry,
   onResetLeaderboardCountry,
 }) => {
+  const [activeView, setActiveView] = useState<'hub' | 'fakePosition' | 'flag' | 'reset'>('hub');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [fakeProfitInput, setFakeProfitInput] = useState('');
+  const [fakeLossInput, setFakeLossInput] = useState('');
+  const [fakePosition, setFakePosition] = useState(0);
 
   const [flagSearch, setFlagSearch] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -81,15 +104,27 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
   const [savingFlag, setSavingFlag] = useState(false);
   const [revertingFlag, setRevertingFlag] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      setActiveView('hub');
+      setNotice(null);
+    }
+    wasOpenRef.current = open;
     if (open) {
+      const initProfit = localFakePosition ? localFakePosition.profitBalance : profitBalance;
+      const initLoss = localFakePosition ? localFakePosition.lossBalance : lossBalance;
+      const initPos = localFakePosition ? localFakePosition.position : position;
+      setFakeProfitInput(Number(initProfit || 0).toFixed(2));
+      setFakeLossInput(Number(initLoss || 0).toFixed(2));
+      setFakePosition(initPos >= 1 && initPos <= 20 ? initPos : 0);
       setSelectedCountry(currentCountry || loginCountry || 'Bangladesh');
       setFlagSearch('');
       setDropdownOpen(false);
       setConfirmOpen(false);
     }
-  }, [open, currentCountry, loginCountry]);
+  }, [open, localFakePosition, profitBalance, lossBalance, position, currentCountry, loginCountry]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -115,6 +150,12 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
 
   useBackHandler(dropdownOpen, () => setDropdownOpen(false), 50);
   useBackHandler(confirmOpen, () => setConfirmOpen(false), 45);
+  useBackHandler(open && activeView !== 'hub', () => {
+    setNotice(null);
+    setConfirmOpen(false);
+    setDropdownOpen(false);
+    setActiveView('hub');
+  }, 40);
 
   const currentCode = useMemo(() => findLeaderboardCountryCode(currentCountry), [currentCountry]);
   const selectedCode = useMemo(() => findLeaderboardCountryCode(selectedCountry), [selectedCountry]);
@@ -128,6 +169,46 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
   }, [flagSearch]);
 
   const isSelectionDirty = selectedCode !== currentCode;
+
+  const currencySymbol = getCurrencyConfig((currency || 'USD') as CurrencyCode)?.symbol || '$';
+  const parsedFakeProfit = useMemo(() => {
+    const n = Number.parseFloat(fakeProfitInput);
+    return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : 0;
+  }, [fakeProfitInput]);
+  const parsedFakeLoss = useMemo(() => {
+    const n = Number.parseFloat(fakeLossInput);
+    return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : 0;
+  }, [fakeLossInput]);
+  const previewFakeNet = useMemo(
+    () => Number((parsedFakeProfit - parsedFakeLoss).toFixed(2)),
+    [parsedFakeProfit, parsedFakeLoss]
+  );
+
+  const handleSaveFakePositionSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveLocalFakePosition({
+      profitBalance: parsedFakeProfit,
+      lossBalance: parsedFakeLoss,
+      position: fakePosition >= 1 && fakePosition <= 20 ? fakePosition : 0,
+    });
+    setNotice({
+      ok: true,
+      text: `Fake position saved on this device only (${formatMoney(previewFakeNet, currency)}${
+        fakePosition > 0 ? `, Rank #${fakePosition}` : ', Auto Rank'
+      }).`,
+    });
+  };
+
+  const handleClearFakePositionClick = () => {
+    onClearLocalFakePosition();
+    setFakeProfitInput(Number(profitBalance || 0).toFixed(2));
+    setFakeLossInput(Number(lossBalance || 0).toFixed(2));
+    setFakePosition(position >= 1 && position <= 20 ? position : 0);
+    setNotice({
+      ok: true,
+      text: 'Local fake position cleared. Showing your real account leaderboard again.',
+    });
+  };
 
   const handleConfirmReset = async () => {
     setResetting(true);
@@ -223,7 +304,16 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => {
+                    if (activeView !== 'hub') {
+                      setNotice(null);
+                      setConfirmOpen(false);
+                      setDropdownOpen(false);
+                      setActiveView('hub');
+                    } else {
+                      onClose();
+                    }
+                  }}
                   aria-label="Back"
                   className="w-[38px] h-[38px] rounded-[7px] bg-[#252B3E] hover:bg-[#323A52] border border-[#363F5B] text-[#DCE1EE] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
@@ -231,13 +321,25 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                 </button>
 
                 <div className="w-[40px] h-[40px] rounded-[8px] bg-[#16283E] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                  <Trophy className="w-5 h-5 text-[#5FB8FF]" />
+                  {activeView === 'flag' ? (
+                    <Flag className="w-5 h-5 text-[#5FB8FF]" />
+                  ) : activeView === 'reset' ? (
+                    <RotateCcw className="w-5 h-5 text-[#FF8C82]" />
+                  ) : (
+                    <Trophy className="w-5 h-5 text-[#5FB8FF]" />
+                  )}
                 </div>
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-[16px] sm:text-[18px] font-extrabold text-white truncate">
-                      Leaderboard Service
+                      {activeView === 'fakePosition'
+                        ? 'Manage Fake Position'
+                        : activeView === 'flag'
+                        ? 'Change Leaderboard Flag'
+                        : activeView === 'reset'
+                        ? 'Leaderboard Reset'
+                        : 'Leaderboard Service'}
                     </h2>
                     <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-extrabold uppercase inline-flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
@@ -286,51 +388,305 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                 </div>
               )}
 
-              {/* Current Stats Grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
-                    Current Profit
-                  </div>
-                  <div className="text-[20px] font-extrabold font-mono-num text-[#2CE07F] mt-1 truncate">
-                    {formatMoney(profitBalance, currency)}
-                  </div>
-                </div>
-
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
-                    Current Loss
-                  </div>
-                  <div className="text-[20px] font-extrabold font-mono-num text-[#FF9B92] mt-1 truncate">
-                    {formatMoney(lossBalance, currency)}
-                  </div>
-                </div>
-
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
-                    Net P&amp;L
-                  </div>
-                  <div
-                    className={`text-[20px] font-extrabold font-mono-num mt-1 truncate ${
-                      netProfit >= 0 ? 'text-white' : 'text-[#FF9B92]'
-                    }`}
+              {activeView === 'hub' && (
+                <div className="grid grid-cols-1 gap-3.5">
+                  {/* Button 1: Manage Fake Position */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotice(null);
+                      setActiveView('fakePosition');
+                    }}
+                    className="group w-full min-h-[86px] px-5 py-4 rounded-[12px] bg-[#212636] hover:bg-[#262C3E] border border-[#2E354B] hover:border-[#0095FF]/70 flex items-center justify-between gap-4 cursor-pointer transition-all text-left"
                   >
-                    {formatMoney(netProfit, currency)}
-                  </div>
-                </div>
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="w-[48px] h-[48px] rounded-[10px] bg-[#16283E] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                        <Trophy className="w-5 h-5 text-[#5FB8FF]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[15px] font-extrabold text-white truncate">
+                            Manage Fake Position
+                          </span>
+                          <span className="px-2 py-[1px] rounded-[4px] bg-[#0095FF]/16 border border-[#0095FF]/45 text-[#72C4FF] text-[9.5px] font-extrabold uppercase">
+                            This Device Only
+                          </span>
+                          {localFakePosition && (
+                            <span className="px-2 py-[1px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[9.5px] font-extrabold uppercase">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12px] text-[#8E96B0] mt-1 truncate">
+                          {localFakePosition
+                            ? `Active: ${formatMoney(
+                                localFakePosition.profitBalance - localFakePosition.lossBalance,
+                                currency
+                              )} • ${
+                                localFakePosition.position > 0
+                                  ? `Rank #${localFakePosition.position}`
+                                  : 'Auto Rank'
+                              }`
+                            : 'Edit leaderboard profit, loss & position on this device only'}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-5 h-5 text-[#6B7490] group-hover:text-[#5FB8FF] shrink-0 transition-colors" />
+                  </button>
 
-                <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4">
-                  <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
-                    Current Rank
-                  </div>
-                  <div className="text-[20px] font-extrabold font-mono-num text-[#FFC470] mt-1 flex items-center gap-1.5">
-                    <Trophy className="w-4 h-4 shrink-0" />
-                    <span>{position > 0 ? `#${position}` : 'Auto'}</span>
-                  </div>
+                  {/* Button 2: Change Leaderboard Flag */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotice(null);
+                      setActiveView('flag');
+                    }}
+                    className="group w-full min-h-[86px] px-5 py-4 rounded-[12px] bg-[#212636] hover:bg-[#262C3E] border border-[#2E354B] hover:border-[#0FAF59]/70 flex items-center justify-between gap-4 cursor-pointer transition-all text-left"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="w-[48px] h-[48px] rounded-[10px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                        <Flag className="w-5 h-5 text-[#2CE07F]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[15px] font-extrabold text-white truncate">
+                            Change Leaderboard Flag
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 px-2 py-[1px] rounded-[4px] bg-[#161A26] border border-[#363F5B] text-[10px] font-bold text-[#DCE1EE]">
+                            <img
+                              src={getLeaderboardFlagIcon(currentCountry)}
+                              alt={currentCountry}
+                              className="w-3.5 h-3.5 rounded-full object-cover"
+                            />
+                            <span>{currentCountry || loginCountry || 'Bangladesh'}</span>
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-[#8E96B0] mt-1 truncate">
+                          {isCustomCountry
+                            ? 'Custom country flag active • Click to change or revert'
+                            : 'Select any country flag for your leaderboard profile'}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-5 h-5 text-[#6B7490] group-hover:text-[#2CE07F] shrink-0 transition-colors" />
+                  </button>
+
+                  {/* Button 3: Leaderboard Reset */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotice(null);
+                      setConfirmOpen(false);
+                      setActiveView('reset');
+                    }}
+                    className="group w-full min-h-[86px] px-5 py-4 rounded-[12px] bg-[#212636] hover:bg-[#262C3E] border border-[#2E354B] hover:border-[#EC5543]/70 flex items-center justify-between gap-4 cursor-pointer transition-all text-left"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="w-[48px] h-[48px] rounded-[10px] bg-[#331B1C] border border-[#EC5543]/55 flex items-center justify-center shrink-0">
+                        <RotateCcw className="w-5 h-5 text-[#FF8C82]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[15px] font-extrabold text-white truncate">
+                            Leaderboard Reset
+                          </span>
+                          <span className="px-2 py-[1px] rounded-[4px] bg-[#EC5543]/16 border border-[#EC5543]/40 text-[#FF9B92] text-[9.5px] font-extrabold uppercase">
+                            $0.00
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-[#8E96B0] mt-1 truncate">
+                          Reset your personal leaderboard P&amp;L to $0.00 &bull; Last reset: {formattedLastReset}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-5 h-5 text-[#6B7490] group-hover:text-[#FF8C82] shrink-0 transition-colors" />
+                  </button>
                 </div>
-              </div>
+              )}
+
+              {/* Manage fake position (Strictly Local / This Device Only) */}
+              {activeView === 'fakePosition' && (
+              <section className="bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6">
+                <form onSubmit={handleSaveFakePositionSubmit} className="flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-[#2C3348]">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[16px] font-extrabold text-white">
+                          Manage fake position
+                        </h3>
+                        <span className="px-2 py-[2px] rounded-[4px] bg-[#0095FF]/16 border border-[#0095FF]/45 text-[#72C4FF] text-[10px] font-extrabold uppercase tracking-[0.04em]">
+                          This Device Only
+                        </span>
+                        {localFakePosition && (
+                          <span className="px-2 py-[2px] rounded-[4px] bg-[#0FAF59]/16 border border-[#0FAF59]/45 text-[#6FF5AA] text-[10px] font-extrabold uppercase tracking-[0.04em]">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[12px] text-[#8E96B0]">
+                        Edit leaderboard profit, loss &amp; position strictly on this device. Never synced to other users or your Live balance.
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 bg-[#171B28] border border-[#2D354C] rounded-[9px] px-3.5 py-2 flex items-center gap-3">
+                      <div>
+                        <div className="text-[9.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
+                          Leaderboard Display
+                        </div>
+                        <div
+                          className={`text-[15px] font-extrabold font-mono-num leading-tight mt-0.5 ${
+                            previewFakeNet < 0 ? 'text-[#FF9B92]' : 'text-[#2CE07F]'
+                          }`}
+                        >
+                          {formatMoney(previewFakeNet, currency)}
+                          {previewFakeNet < 0 ? ' (Loss)' : ''}
+                        </div>
+                      </div>
+                      <div className="h-7 w-px bg-[#2D354C]" />
+                      <div className="text-right">
+                        <div className="text-[9.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0]">
+                          Rank
+                        </div>
+                        <div className="text-[14px] font-extrabold font-mono-num text-[#FFC470] flex items-center gap-1 mt-0.5">
+                          <Trophy className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fakePosition > 0 ? `#${fakePosition}` : 'Auto'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    {/* 1. Profit Balance */}
+                    <div>
+                      <label
+                        htmlFor="lb-fake-profit"
+                        className="block text-[11.5px] font-bold text-[#9BA3BC] mb-1.5"
+                      >
+                        1. Leaderboard profit balance
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[#0FAF59] pointer-events-none">
+                          {currencySymbol}
+                        </span>
+                        <input
+                          id="lb-fake-profit"
+                          type="text"
+                          inputMode="decimal"
+                          value={fakeProfitInput}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setFakeProfitInput(e.target.value.replace(/[^0-9.]/g, ''))}
+                          placeholder="0.00"
+                          className="w-full h-[42px] pl-7 pr-9 rounded-[7px] bg-[#161A26] border border-[#323A52] focus:border-[#0FAF59] text-[13.5px] font-mono-num font-bold text-white placeholder-[#565E78] focus:outline-none select-text transition-colors"
+                        />
+                        {parsedFakeProfit > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFakeProfitInput('0.00')}
+                            title="Set profit to 0"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-[2px] rounded bg-[#262C3E] hover:bg-[#343C54] text-[10px] font-bold text-[#9BA3BC] hover:text-white cursor-pointer"
+                          >
+                            0
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 2. Loss Balance */}
+                    <div>
+                      <label
+                        htmlFor="lb-fake-loss"
+                        className="block text-[11.5px] font-bold text-[#9BA3BC] mb-1.5"
+                      >
+                        2. Leaderboard loss balance
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[#EC5543] pointer-events-none">
+                          {currencySymbol}
+                        </span>
+                        <input
+                          id="lb-fake-loss"
+                          type="text"
+                          inputMode="decimal"
+                          value={fakeLossInput}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setFakeLossInput(e.target.value.replace(/[^0-9.]/g, ''))}
+                          placeholder="0.00"
+                          className="w-full h-[42px] pl-7 pr-9 rounded-[7px] bg-[#161A26] border border-[#323A52] focus:border-[#EC5543] text-[13.5px] font-mono-num font-bold text-white placeholder-[#565E78] focus:outline-none select-text transition-colors"
+                        />
+                        {parsedFakeLoss > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFakeLossInput('0.00')}
+                            title="Set loss to 0"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-[2px] rounded bg-[#262C3E] hover:bg-[#343C54] text-[10px] font-bold text-[#9BA3BC] hover:text-white cursor-pointer"
+                          >
+                            0
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3. Position */}
+                    <div>
+                      <label
+                        htmlFor="lb-fake-position"
+                        className="block text-[11.5px] font-bold text-[#9BA3BC] mb-1.5"
+                      >
+                        3. Leaderboard position
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] font-bold text-[#7D859F] pointer-events-none">
+                          #
+                        </span>
+                        <select
+                          id="lb-fake-position"
+                          value={fakePosition}
+                          onChange={(e) => setFakePosition(Number(e.target.value))}
+                          className="w-full h-[42px] pl-7 pr-3 rounded-[7px] bg-[#161A26] border border-[#323A52] focus:border-[#0095FF] text-[13px] font-bold text-white focus:outline-none cursor-pointer transition-colors"
+                        >
+                          <option value={0} className="bg-[#1B1F2C] text-white">
+                            Auto (By Net Profit)
+                          </option>
+                          {Array.from({ length: 20 }, (_, idx) => idx + 1).map((pos) => (
+                            <option key={pos} value={pos} className="bg-[#1B1F2C] text-white">
+                              Position #{pos}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#2C3348]">
+                    <p className="text-[11.5px] text-[#7D859F]">
+                      Net Leaderboard = Profit − Loss. Stored locally in this browser only.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {localFakePosition && (
+                        <button
+                          type="button"
+                          onClick={handleClearFakePositionClick}
+                          className="h-[40px] px-4 rounded-[8px] bg-[#282E42] hover:bg-[#333B54] border border-[#3B445E] text-[#DCE1EE] text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reset Local</span>
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="h-[40px] px-5 rounded-[8px] bg-[#0FAF59] hover:bg-[#14C466] text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-[0_6px_18px_rgba(15,175,89,0.28)] transition-all"
+                      >
+                        <Check className="w-4 h-4 stroke-[2.8]" />
+                        <span>Save Position</span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </section>
+              )}
 
               {/* Section 1: Leaderboard Reset */}
+              {activeView === 'reset' && (
               <section className="bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6 flex flex-col gap-5">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1.5 max-w-[600px]">
@@ -396,8 +752,10 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                   </div>
                 )}
               </section>
+              )}
 
               {/* Section 2: Leaderboard Flag Change */}
+              {activeView === 'flag' && (
               <section className="relative bg-[#212636] border border-[#2E354B] rounded-[12px] p-5 sm:p-6 flex flex-col gap-4 overflow-visible">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1.5 max-w-[600px]">
@@ -610,6 +968,7 @@ export const LeaderboardResetOverlay: React.FC<LeaderboardResetOverlayProps> = (
                   </div>
                 )}
               </section>
+              )}
             </div>
           </div>
         </motion.div>

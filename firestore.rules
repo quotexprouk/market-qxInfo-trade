@@ -2960,5 +2960,129 @@ service cloud.firestore {
         allow delete: if isSuperAdmin() && isValidId(chatId) && isValidId(messageId);
       }
     }
+
+    function isValidBrokerMaintenanceConfig(data, configId) {
+      return data.keys().hasAll([
+        'configId',
+        'maintenanceEnabled',
+        'headline',
+        'message',
+        'subBadge',
+        'maintenanceReason',
+        'estimatedReturnAtMs',
+        'autoDisableOnReturn',
+        'showSupportLink',
+        'supportUrl',
+        'supportLabel',
+        'allowRetryButton',
+        'tradingPaused',
+        'readOnlyMode',
+        'blockNewRegistrations',
+        'bannerNoticeEnabled',
+        'bannerNoticeText',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'configId',
+        'maintenanceEnabled',
+        'headline',
+        'message',
+        'subBadge',
+        'maintenanceReason',
+        'estimatedReturnAtMs',
+        'autoDisableOnReturn',
+        'showSupportLink',
+        'supportUrl',
+        'supportLabel',
+        'allowRetryButton',
+        'tradingPaused',
+        'readOnlyMode',
+        'blockNewRegistrations',
+        'bannerNoticeEnabled',
+        'bannerNoticeText',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      isValidId(data.configId) &&
+      data.configId == configId &&
+      data.configId == 'global' &&
+      data.maintenanceEnabled is bool &&
+      data.headline is string &&
+      data.headline.size() >= 1 &&
+      data.headline.size() <= 80 &&
+      data.message is string &&
+      data.message.size() >= 1 &&
+      data.message.size() <= 300 &&
+      data.subBadge is string &&
+      data.subBadge.size() <= 48 &&
+      data.maintenanceReason is string &&
+      data.maintenanceReason.size() <= 60 &&
+      (data.estimatedReturnAtMs is int || data.estimatedReturnAtMs is float) &&
+      data.estimatedReturnAtMs >= 0 &&
+      data.autoDisableOnReturn is bool &&
+      data.showSupportLink is bool &&
+      data.supportUrl is string &&
+      data.supportUrl.size() <= 240 &&
+      (data.supportUrl == '' || data.supportUrl.matches('^https://.*$')) &&
+      data.supportLabel is string &&
+      data.supportLabel.size() <= 40 &&
+      data.allowRetryButton is bool &&
+      data.tradingPaused is bool &&
+      data.readOnlyMode is bool &&
+      data.blockNewRegistrations is bool &&
+      data.bannerNoticeEnabled is bool &&
+      data.bannerNoticeText is string &&
+      data.bannerNoticeText.size() <= 240 &&
+      isValidEmailId(data.updatedByEmail) &&
+      request.auth.token.email is string &&
+      data.updatedByEmail == request.auth.token.email.lower() &&
+      (data.updatedAtMs is int || data.updatedAtMs is float) &&
+      data.updatedAtMs >= 0 &&
+      data.updatedAt is timestamp;
+    }
+
+    match /brokerMaintenanceConfigs/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidBrokerMaintenanceConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidBrokerMaintenanceConfig(incoming(), configId)
+        && incoming().configId == existing().configId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'maintenanceEnabled',
+          'headline',
+          'message',
+          'subBadge',
+          'maintenanceReason',
+          'estimatedReturnAtMs',
+          'autoDisableOnReturn',
+          'showSupportLink',
+          'supportUrl',
+          'supportLabel',
+          'allowRetryButton',
+          'tradingPaused',
+          'readOnlyMode',
+          'blockNewRegistrations',
+          'bannerNoticeEnabled',
+          'bannerNoticeText',
+          'updatedByEmail',
+          'updatedAtMs',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
   }
 }

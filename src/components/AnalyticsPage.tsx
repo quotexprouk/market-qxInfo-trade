@@ -635,7 +635,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
 
   return (
     <div className="flex-1 min-h-0 bg-[#1C1F2D] overflow-y-auto dark-scroll select-none">
-      <main className="m-[6px] md:m-[10px] p-[10px] md:p-[10px] bg-[#212634] rounded-[6px] md:rounded-[4px] min-h-[calc(100%-12px)] md:min-h-[calc(100%-20px)]">
+      <main className="m-[10px] p-[10px] bg-[#212634] rounded-[6px] md:rounded-[4px] min-h-[calc(100%-20px)] font-['Roboto',Arial,Helvetica,sans-serif]">
         <SubNavHeader
           activeTab="analytics"
           accountCurrency={accountCurrency}
@@ -646,112 +646,108 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           showRightBalances={false}
         />
 
-        {/* Profile Summary Strip — vertical stack on mobile (IMG_0529), compact horizontal row on desktop */}
-        <div className="mt-[clamp(14px,2.2svh,20px)] mb-[clamp(14px,2.2svh,20px)] md:mt-[18px] md:mb-[18px] min-h-[38px] flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-[clamp(12px,2svh,18px)] md:gap-4">
-          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center gap-y-[clamp(10px,1.7svh,16px)] md:gap-x-[22px] md:gap-y-3 min-h-[38px]">
-            {/* Avatar + Email + ID (+ Mobile Eye Button aligned right) */}
-            <div className="flex items-center justify-between gap-3 w-full md:w-auto">
-              <div className="flex items-center gap-[12px] min-w-0">
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt="User"
-                    className="w-[38px] h-[38px] rounded-full object-cover border border-[#323A4F] shrink-0"
+        {/* Profile Summary Strip — exact mobile DevTools div.analytics__profile-body (335.27×192) */}
+        <div className="mt-[20px] mb-[18px] md:mt-[18px] md:mb-[18px] flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-[18px] md:gap-4">
+          <div className="flex flex-row items-start md:items-center gap-[12px] md:gap-x-[22px] md:gap-y-3 md:flex-wrap w-full md:w-auto min-w-0">
+            {/* Avatar */}
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt="User"
+                className="w-[40px] h-[40px] md:w-[38px] md:h-[38px] rounded-full object-cover border border-[#323A4F] shrink-0"
+              />
+            ) : (
+              <div className="w-[40px] h-[40px] md:w-[38px] md:h-[38px] rounded-full bg-[#1C273A] flex items-center justify-center overflow-hidden shrink-0">
+                <svg viewBox="0 0 38 38" className="w-[40px] h-[40px] md:w-[38px] md:h-[38px]" aria-hidden="true">
+                  <circle cx="19" cy="14" r="6.5" fill="#0095FF" />
+                  <path
+                    d="M7 35c0-6.8 5.4-11.2 12-11.2S31 28.2 31 35v3H7v-3Z"
+                    fill="#0095FF"
                   />
-                ) : (
-                  <div className="w-[38px] h-[38px] rounded-full bg-[#1C273A] flex items-center justify-center overflow-hidden shrink-0">
-                    <svg viewBox="0 0 38 38" className="w-[38px] h-[38px]" aria-hidden="true">
-                      <circle cx="19" cy="14" r="6.5" fill="#0095FF" />
-                      <path
-                        d="M7 35c0-6.8 5.4-11.2 12-11.2S31 28.2 31 35v3H7v-3Z"
-                        fill="#0095FF"
-                      />
-                    </svg>
-                  </div>
-                )}
-                <div className="flex flex-col justify-center min-w-0">
-                  <div className="text-[12.5px] md:text-[11px] text-[#8E96B0] underline decoration-[#8E96B0]/60 underline-offset-2 md:no-underline leading-[1.2] truncate">
-                    {accountEmail}
-                  </div>
-                  <div className="flex items-center gap-[6px] mt-[3px]">
-                    <span className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums leading-[1.15]">
-                      ID: {accountId}
-                    </span>
-                    <svg
-                      viewBox="0 0 16 16"
-                      className="w-[14px] h-[14px] md:w-[12px] md:h-[12px] text-[#0FAF59] shrink-0"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d="M14.7 1.3a.6.6 0 0 0-.64-.14L1.4 6.1a.6.6 0 0 0 .02 1.13l4.98 1.77 1.77 4.98a.6.6 0 0 0 1.13.02l4.94-12.66a.6.6 0 0 0-.14-.64Z" />
-                    </svg>
-                  </div>
+                </svg>
+              </div>
+            )}
+
+            {/* Middle 4 stacked blocks on mobile (exact 192px rhythm), horizontal row on desktop */}
+            <div className="flex flex-col gap-[13px] md:flex-row md:flex-wrap md:items-center md:gap-x-[22px] md:gap-y-3 flex-1 min-w-0">
+              {/* Block 1: Email + ID */}
+              <div className="flex flex-col justify-center min-w-0">
+                <div className="text-[12px] md:text-[11px] font-normal text-[rgba(255,255,255,0.5)] md:text-[#8E96B0] leading-[16px] md:leading-[1.2] truncate">
+                  {accountEmail}
+                </div>
+                <div className="flex items-center gap-[6px] mt-[2px] md:mt-[3px]">
+                  <span className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums leading-[20px] md:leading-[1.15]">
+                    ID: {accountId}
+                  </span>
+                  <svg
+                    viewBox="0 0 16 16"
+                    className="w-[14px] h-[14px] md:w-[12px] md:h-[12px] text-[#0FAF59] shrink-0"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M14.7 1.3a.6.6 0 0 0-.64-.14L1.4 6.1a.6.6 0 0 0 .02 1.13l4.98 1.77 1.77 4.98a.6.6 0 0 0 1.13.02l4.94-12.66a.6.6 0 0 0-.14-.64Z" />
+                  </svg>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onToggleBalanceHidden}
-                title={balanceHidden ? 'Show balances' : 'Hide balances'}
-                className="flex md:hidden w-[44px] h-[38px] rounded-[6px] bg-[#2B3144] hover:bg-[#353D54] items-center justify-center text-white transition-colors cursor-pointer shrink-0"
-              >
-                {balanceHidden ? (
-                  <EyeOff className="w-[17px] h-[17px]" />
-                ) : (
-                  <Eye className="w-[17px] h-[17px]" />
-                )}
-              </button>
-            </div>
+              <div className="h-[28px] w-px bg-[#30374A] hidden md:block" />
 
-            <div className="h-[28px] w-px bg-[#30374A] hidden md:block" />
-
-            <div className="flex flex-col justify-center pl-[50px] md:pl-0">
-              <div className="text-[12.5px] md:text-[11px] text-[#7D859F] leading-[1.2]">Location</div>
-              <div className="text-[16px] md:text-[13.5px] font-bold text-white mt-[4px] md:mt-[3px] leading-[1.15]">
-                {locationCountry || 'Bangladesh'}
+              {/* Block 2: Location */}
+              <div className="flex flex-col justify-center min-w-0">
+                <div className="text-[12px] md:text-[11px] font-normal text-[rgba(255,255,255,0.5)] md:text-[#7D859F] leading-[16px] md:leading-[1.2]">
+                  Location
+                </div>
+                <div className="text-[16px] md:text-[13.5px] font-bold text-white mt-[2px] md:mt-[3px] leading-[20px] md:leading-[1.15]">
+                  {locationCountry || 'Bangladesh'}
+                </div>
               </div>
-            </div>
 
-            <div className="h-[28px] w-px bg-[#30374A] hidden md:block" />
+              <div className="h-[28px] w-px bg-[#30374A] hidden md:block" />
 
-            <div className="flex flex-col gap-[clamp(8px,1.2svh,12px)] md:gap-0 md:flex-row md:items-center md:gap-x-[22px] pl-[50px] md:pl-0">
-              <div className="flex flex-col justify-center">
-                <div className="text-[12.5px] md:text-[11px] text-[#7D859F] leading-[1.2]">In the account</div>
-                <div className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums mt-[4px] md:mt-[3px] leading-[1.15]">
+              {/* Block 3: In the account */}
+              <div className="flex flex-col justify-center min-w-0">
+                <div className="text-[12px] md:text-[11px] font-normal text-[rgba(255,255,255,0.5)] md:text-[#7D859F] leading-[16px] md:leading-[1.2]">
+                  In the account
+                </div>
+                <div className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums mt-[2px] md:mt-[3px] leading-[20px] md:leading-[1.15]">
                   {fmtBal(liveBalance)}
                 </div>
               </div>
 
               <div className="h-[28px] w-px bg-[#30374A] hidden md:block" />
 
-              <div className="flex flex-col justify-center">
-                <div className="text-[12.5px] md:text-[11px] text-[#7D859F] leading-[1.2]">In the demo</div>
-                <div className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums mt-[4px] md:mt-[3px] leading-[1.15]">
+              {/* Block 4: In the demo */}
+              <div className="flex flex-col justify-center min-w-0">
+                <div className="text-[12px] md:text-[11px] font-normal text-[rgba(255,255,255,0.5)] md:text-[#7D859F] leading-[16px] md:leading-[1.2]">
+                  In the demo
+                </div>
+                <div className="text-[16px] md:text-[13.5px] font-bold text-white tabular-nums mt-[2px] md:mt-[3px] leading-[20px] md:leading-[1.15]">
                   {fmtBal(demoBalance)}
                 </div>
               </div>
             </div>
 
+            {/* Right Eye Button (mobile & desktop) */}
             <button
               type="button"
               onClick={onToggleBalanceHidden}
               title={balanceHidden ? 'Show balances' : 'Hide balances'}
-              className="hidden md:flex w-[38px] h-[34px] rounded-[5px] bg-[#2B3144] hover:bg-[#353D54] items-center justify-center text-white transition-colors cursor-pointer"
+              className="flex w-[44px] h-[38px] md:w-[38px] md:h-[34px] rounded-[6px] md:rounded-[5px] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.1)] md:bg-[#2B3144] md:hover:bg-[#353D54] items-center justify-center text-white transition-colors cursor-pointer shrink-0"
             >
               {balanceHidden ? (
-                <EyeOff className="w-[15px] h-[15px]" />
+                <EyeOff className="w-[17px] h-[17px] md:w-[15px] md:h-[15px]" />
               ) : (
-                <Eye className="w-[15px] h-[15px]" />
+                <Eye className="w-[17px] h-[17px] md:w-[15px] md:h-[15px]" />
               )}
             </button>
           </div>
 
-          {/* Period Selector */}
+          {/* Period Selector — exact mobile DevTools div.analytics_filter-button (335.27×38, #FFFFFF0D, padding 10px 12px, 14px Roboto) */}
           <div className="relative w-full md:w-[190px]">
             <select
               value={period}
               onChange={(e) => setPeriod(e.target.value as AnalyticsPeriod)}
-              className="appearance-none w-full h-[clamp(42px,6.4svh,46px)] md:h-[38px] pl-[14px] pr-[34px] rounded-[6px] md:rounded-[5px] bg-[#212634] border border-[#343B50] text-[14.5px] md:text-[13px] font-bold md:font-semibold text-white focus:outline-none focus:border-[#0095FF] cursor-pointer"
+              className="appearance-none w-full h-[38px] pl-[12px] pr-[34px] py-[10px] md:pl-[14px] md:py-0 rounded-[4px] md:rounded-[5px] bg-[rgba(255,255,255,0.05)] md:bg-[#212634] border-0 md:border md:border-[#343B50] text-[14px] md:text-[13px] font-medium md:font-semibold leading-[18px] text-white focus:outline-none md:focus:border-[#0095FF] cursor-pointer"
             >
               <option value="Today">Today</option>
               <option value="Week">Week</option>
@@ -766,21 +762,21 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           {/* LEFT COLUMN */}
           <div className="flex flex-col gap-[20px] min-w-0">
             {/* Card 1: General data */}
-            <section className="bg-[#272C3B] rounded-[6px] md:rounded-[4px] border border-[#2F3548] overflow-hidden">
-              <div className="px-[18px] md:px-[20px] py-[clamp(14px,2.2svh,18px)] md:py-[16px] border-b border-[#343B4F]">
-                <h2 className="text-[17px] md:text-[15.5px] font-bold text-white leading-tight">
+            <section className="bg-[#272C3B] rounded-[6px] md:rounded-[4px] border-0 md:border md:border-[#2F3548] overflow-hidden">
+              <div className="px-[20px] pt-[20px] pb-[4px] md:py-[16px] md:border-b md:border-[#343B4F]">
+                <h2 className="text-[16px] md:text-[15.5px] font-bold text-white leading-tight">
                   General data
                 </h2>
               </div>
 
-              {/* div.analytics__profile-statistics__container */}
-              <div className="px-[18px] py-[clamp(16px,2.4svh,22px)] md:p-[20px]">
+              {/* div.analytics__profile-statistics__container — exact 20px padding */}
+              <div className="p-[20px]">
                 {/* Row 1 */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-y-[22px] md:gap-x-[16px] md:mt-[8px] mb-[26px] md:mb-[34px] pb-[26px] md:pb-[34px] border-b border-[#343B4F] items-start">
-                  {/* Trades count green ring — horizontal on mobile matching IMG_0529 */}
-                  <div className="flex flex-row-reverse md:flex-col items-center md:items-start justify-end md:justify-start gap-6 md:gap-0 py-[clamp(8px,1.5svh,14px)] md:py-0">
-                    <div className="relative w-[58px] h-[58px] md:w-[56px] md:h-[56px] flex items-center justify-center shrink-0">
-                      <svg viewBox="0 0 56 56" className="w-[58px] h-[58px] md:w-[56px] md:h-[56px] -rotate-90">
+                  {/* Trades count green ring — horizontal on mobile matching reference */}
+                  <div className="flex flex-row-reverse md:flex-col items-center md:items-start justify-end md:justify-start gap-6 md:gap-0 py-[10px] md:py-0">
+                    <div className="relative w-[56px] h-[56px] flex items-center justify-center shrink-0">
+                      <svg viewBox="0 0 56 56" className="w-[56px] h-[56px] -rotate-90">
                         <circle
                           cx="28"
                           cy="28"
@@ -800,11 +796,11 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
                           strokeLinecap="round"
                         />
                       </svg>
-                      <span className="absolute text-[17.5px] md:text-[16.5px] font-bold text-white tabular-nums">
+                      <span className="absolute text-[17px] md:text-[16.5px] font-bold text-white tabular-nums">
                         {stats.count}
                       </span>
                     </div>
-                    <div className="text-[13.5px] md:text-[12.5px] text-[#8E96B0] md:mt-[12px] leading-snug w-[42%] md:w-auto">
+                    <div className="text-[12px] md:text-[12.5px] text-[rgba(255,255,255,0.5)] md:text-[#8E96B0] md:mt-[12px] leading-snug w-[42%] md:w-auto">
                       Trades count
                     </div>
                   </div>

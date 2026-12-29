@@ -20,6 +20,7 @@ import {
   CloudOff,
   Copy,
   CreditCard,
+  Database,
   Eye,
   EyeOff,
   FileCheck2,
@@ -53,6 +54,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -85,12 +87,14 @@ import {
 } from '../utils/adminPlatformSettings';
 import {
   AdvanceFeeStatus,
+  CloudBrokerMaintenanceConfig,
   CloudDepositRequest,
   CloudIdentityVerification,
   CloudIdentityVerificationLog,
   CloudPaymentPolicy,
   CloudVerifiedDocumentVault,
   CloudWithdrawalRequest,
+  DEFAULT_BROKER_MAINTENANCE_CONFIG,
   DEFAULT_PAYMENT_POLICY,
   DepositRequestStatus,
   GlobalNotificationAction,
@@ -104,7 +108,20 @@ import {
   WithdrawalRequestStatus,
 } from '../firebase';
 import { MemberSupportOverlay } from './MemberSupportWorkspace';
+import { BrokerMaintenanceOverlay } from './BrokerMaintenanceWorkspace';
 import { PaymentPolicyOverlay, PaymentPolicyTab } from './PaymentPolicyWorkspace';
+import {
+  getBrokerMaintenanceConfig,
+  publishBrokerMaintenanceConfig,
+  refreshBrokerMaintenanceConfig,
+  subscribeBrokerMaintenanceState,
+} from '../utils/brokerMaintenanceStore';
+import {
+  FirestoreQuotaLockState,
+  getFirestoreQuotaLockState,
+  probeFirestoreQuotaHealth,
+  subscribeFirestoreQuotaLock,
+} from '../utils/firestoreQuotaMonitor';
 import { DepositServiceOverlay } from './DepositServiceWorkspace';
 import { WithdrawalFeeOverlay } from './WithdrawalFeeWorkspace';
 import { WithdrawalServiceOverlay } from './WithdrawalServiceWorkspace';
@@ -1694,10 +1711,10 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [adminPermPageOpen, setAdminPermPageOpen] = useState(false);
   const [notifPageOpen, setNotifPageOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<
-    null | 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess'
+    null | 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess' | 'brokerMaintenance'
   >(null);
   const toggleSection = (
-    key: 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess'
+    key: 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess' | 'brokerMaintenance'
   ) => {
     setExpandedSection((prev) => (prev === key ? null : key));
   };
@@ -1774,6 +1791,124 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [paymentPolicyTab, setPaymentPolicyTab] = useState<PaymentPolicyTab>('binance');
   const [memberSupportOpen, setMemberSupportOpen] = useState(false);
   const [memberSupportStats, setMemberSupportStats] = useState({ total: 0, open: 0, unread: 0 });
+  const [brokerMaintenanceOpen, setBrokerMaintenanceOpen] = useState(false);
+  const [brokerMaintenanceConfig, setBrokerMaintenanceConfig] =
+    useState<CloudBrokerMaintenanceConfig>(() => getBrokerMaintenanceConfig());
+  const [brokerQuotaState, setBrokerQuotaState] = useState<FirestoreQuotaLockState>(() =>
+    getFirestoreQuotaLockState()
+  );
+  const [brokerQuickBusy, setBrokerQuickBusy] = useState(false);
+  const [brokerRefreshing, setBrokerRefreshing] = useState(false);
+  const [brokerQuotaChecking, setBrokerQuotaChecking] = useState(false);
+  const [brokerQuickMsg, setBrokerQuickMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const isBrokerMaintenanceActiveView =
+    expandedSection === 'brokerMaintenance' || brokerMaintenanceOpen;
+
+  useEffect(() => {
+    const unsubQuota = subscribeFirestoreQuotaLock((next) => {
+      setBrokerQuotaState(next);
+    });
+    return () => {
+      unsubQuota();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Strictly load & live-sync Broker Maintenance from Firestore ONLY when opened/expanded.
+    if (!isBrokerMaintenanceActiveView) return;
+    const unsubBroker = subscribeBrokerMaintenanceState((next) => {
+      setBrokerMaintenanceConfig({ ...DEFAULT_BROKER_MAINTENANCE_CONFIG, ...next });
+    });
+    return () => {
+      unsubBroker();
+    };
+  }, [isBrokerMaintenanceActiveView]);
+
+  const handleRefreshBrokerConfig = async () => {
+    setBrokerRefreshing(true);
+    setBrokerQuickMsg(null);
+    try {
+      const latest = await refreshBrokerMaintenanceConfig();
+      setBrokerMaintenanceConfig({ ...DEFAULT_BROKER_MAINTENANCE_CONFIG, ...latest });
+      setBrokerQuickMsg({
+        ok: true,
+        text: 'Synced latest Broker Maintenance status from Firebase.',
+      });
+    } catch {
+      setBrokerQuickMsg({
+        ok: false,
+        text: 'Could not refresh from Firebase right now. Showing last cached state.',
+      });
+    } finally {
+      setBrokerRefreshing(false);
+    }
+  };
+
+  const handleQuickToggleMaintenance = async () => {
+    if (!isCloudAdminConnected) {
+      setBrokerQuickMsg({
+        ok: false,
+        text: 'Sign in with a verified Admin Google account to toggle live.',
+      });
+      return;
+    }
+    const nextEnabled = !brokerMaintenanceConfig.maintenanceEnabled;
+    setBrokerQuickBusy(true);
+    setBrokerQuickMsg(null);
+    try {
+      await publishBrokerMaintenanceConfig({
+        maintenanceEnabled: nextEnabled,
+        headline: brokerMaintenanceConfig.headline,
+        message: brokerMaintenanceConfig.message,
+        subBadge: brokerMaintenanceConfig.subBadge,
+        maintenanceReason: brokerMaintenanceConfig.maintenanceReason,
+        estimatedReturnAtMs: nextEnabled ? brokerMaintenanceConfig.estimatedReturnAtMs : 0,
+        autoDisableOnReturn: brokerMaintenanceConfig.autoDisableOnReturn,
+        showSupportLink: brokerMaintenanceConfig.showSupportLink,
+        supportUrl: brokerMaintenanceConfig.supportUrl,
+        supportLabel: brokerMaintenanceConfig.supportLabel,
+        allowRetryButton: brokerMaintenanceConfig.allowRetryButton,
+        tradingPaused: brokerMaintenanceConfig.tradingPaused,
+        readOnlyMode: brokerMaintenanceConfig.readOnlyMode,
+        blockNewRegistrations: brokerMaintenanceConfig.blockNewRegistrations,
+        bannerNoticeEnabled: brokerMaintenanceConfig.bannerNoticeEnabled,
+        bannerNoticeText: brokerMaintenanceConfig.bannerNoticeText,
+      });
+      setBrokerQuickMsg({
+        ok: true,
+        text: nextEnabled
+          ? 'Website is now OFF (Under Maintenance live for all visitors). Admin Dashboard remains open.'
+          : 'Website is now ON (Live for all traders).',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBrokerQuickMsg({
+        ok: false,
+        text:
+          msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('resource')
+            ? 'Firebase quota reached. Admin Dashboard remains open; live update resumes when quota resets.'
+            : 'Could not update maintenance mode right now. Ensure Firestore rules are deployed.',
+      });
+    } finally {
+      setBrokerQuickBusy(false);
+    }
+  };
+
+  const handleQuickCheckQuota = async () => {
+    setBrokerQuotaChecking(true);
+    setBrokerQuickMsg(null);
+    try {
+      const healthy = await probeFirestoreQuotaHealth();
+      setBrokerQuickMsg({
+        ok: healthy,
+        text: healthy
+          ? 'Firebase Firestore quota is healthy.'
+          : 'Firebase daily quota exhausted — trading site is automatically Under Maintenance.',
+      });
+    } finally {
+      setBrokerQuotaChecking(false);
+    }
+  };
   const [binanceServerStatus, setBinanceServerStatus] = useState({
     loaded: false,
     configured: false,
@@ -1955,6 +2090,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   useBackHandler(indicatorSettingOpen, () => setIndicatorSettingOpen(false), 20);
   useBackHandler(paymentPolicyOpen, () => setPaymentPolicyOpen(false), 20);
   useBackHandler(memberSupportOpen, () => setMemberSupportOpen(false), 20);
+  useBackHandler(brokerMaintenanceOpen, () => setBrokerMaintenanceOpen(false), 20);
   useBackHandler(chartsAccessModalView !== null, () => setChartsAccessModalView(null), 30);
   useBackHandler(usersSubTab !== null, () => setUsersSubTab(null), 30);
   useBackHandler(panelSearchOpen, () => setPanelSearchOpen(false), 35);
@@ -4183,6 +4319,229 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#58A6FF] transition-all shrink-0" />
                       </button>
                     </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+
+          {/* VERY BOTTOM SECTION: BROKER MAINTENANCE */}
+          <section
+            className={`${
+              standaloneAdminMode
+                ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+            } border overflow-hidden transition-colors ${
+              expandedSection === 'brokerMaintenance'
+                ? brokerMaintenanceConfig.maintenanceEnabled
+                  ? 'border-[#EC5543]/65'
+                  : 'border-[#0FAF59]/60'
+                : brokerMaintenanceConfig.maintenanceEnabled
+                ? 'border-[#EC5543]/45 hover:border-[#EC5543]/70'
+                : 'border-[#2E354B] hover:border-[#0FAF59]/45'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => toggleSection('brokerMaintenance')}
+              aria-expanded={expandedSection === 'brokerMaintenance'}
+              className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div
+                  className={`w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] border flex items-center justify-center shrink-0 ${
+                    brokerMaintenanceConfig.maintenanceEnabled
+                      ? 'bg-[#331B1C] border-[#EC5543]/60'
+                      : 'bg-[#132920] border-[#0FAF59]/55'
+                  }`}
+                >
+                  <Wrench
+                    className={`w-5 h-5 ${
+                      brokerMaintenanceConfig.maintenanceEnabled
+                        ? 'text-[#FF8C82]'
+                        : 'text-[#2CE07F]'
+                    }`}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                    Broker Maintenance
+                  </h2>
+                  <span
+                    className={`px-2 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                      brokerMaintenanceConfig.maintenanceEnabled
+                        ? 'bg-[#EC5543]/20 border-[#EC5543]/55 text-[#FF9B92]'
+                        : 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                    }`}
+                  >
+                    {brokerMaintenanceConfig.maintenanceEnabled ? 'Maintenance ON' : 'Live ON'}
+                  </span>
+                  {brokerQuotaState.active && (
+                    <span className="px-2 py-[2px] rounded-[4px] bg-[#F59E0B]/20 border border-[#F59E0B]/55 text-[#FFC470] text-[10px] font-extrabold uppercase shrink-0">
+                      Quota Limit
+                    </span>
+                  )}
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
+                  expandedSection === 'brokerMaintenance'
+                    ? brokerMaintenanceConfig.maintenanceEnabled
+                      ? 'rotate-180 text-[#FF8C82]'
+                      : 'rotate-180 text-[#2CE07F]'
+                    : ''
+                }`}
+              />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {expandedSection === 'brokerMaintenance' && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-3.5">
+                    {brokerQuickMsg && (
+                      <div
+                        className={`px-3.5 py-2.5 rounded-[7px] border text-[12px] font-bold flex items-center justify-between gap-2 ${
+                          brokerQuickMsg.ok
+                            ? 'bg-[#0FAF59]/15 border-[#0FAF59]/45 text-[#6FF5AA]'
+                            : 'bg-[#EC5543]/15 border-[#EC5543]/45 text-[#FF9B92]'
+                        }`}
+                      >
+                        <span>{brokerQuickMsg.text}</span>
+                        <button
+                          type="button"
+                          onClick={() => setBrokerQuickMsg(null)}
+                          className="opacity-80 hover:opacity-100 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                      {/* 1-Click Website ON / OFF Card */}
+                      <div className="lg:col-span-2 bg-[#181C29] border border-[#2C3348] rounded-[9px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[13px] font-extrabold text-white flex items-center gap-2">
+                            <Power
+                              className={`w-4 h-4 shrink-0 ${
+                                brokerMaintenanceConfig.maintenanceEnabled
+                                  ? 'text-[#FF8C82]'
+                                  : 'text-[#2CE07F]'
+                              }`}
+                            />
+                            <span>
+                              {brokerMaintenanceConfig.maintenanceEnabled
+                                ? 'Website is Currently OFF (Under Maintenance)'
+                                : 'Website is Currently ON (Live)'}
+                            </span>
+                          </div>
+                          <p className="text-[11.5px] text-[#8E96B0] leading-relaxed">
+                            Turning OFF immediately shows the live animated Under Maintenance screen to all traders. Admin Dashboard always stays open.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={brokerRefreshing}
+                            onClick={() => void handleRefreshBrokerConfig()}
+                            className="h-[40px] px-3.5 rounded-[8px] bg-[#22283A] hover:bg-[#2C344A] border border-[#323A52] text-[#DCE1EE] text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${brokerRefreshing ? 'animate-spin' : ''}`}
+                            />
+                            <span>{brokerRefreshing ? 'Loading...' : 'Refresh'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={brokerQuickBusy}
+                            onClick={() => void handleQuickToggleMaintenance()}
+                            className={`h-[40px] px-4 rounded-[8px] text-[12.5px] font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 transition-all ${
+                              brokerMaintenanceConfig.maintenanceEnabled
+                                ? 'bg-[#0FAF59] hover:bg-[#14C466] text-white'
+                                : 'bg-[#EC5543] hover:bg-[#F36756] text-white'
+                            }`}
+                          >
+                            {brokerQuickBusy ? (
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Power className="w-4 h-4" />
+                            )}
+                            <span>
+                              {brokerQuickBusy
+                                ? 'Updating...'
+                                : brokerMaintenanceConfig.maintenanceEnabled
+                                ? 'Turn Website ON'
+                                : 'Turn Website OFF'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Firebase Quota Auto-Maintenance Card */}
+                      <div className="bg-[#181C29] border border-[#2C3348] rounded-[9px] p-4 flex flex-col justify-between gap-2.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#9BA5C0] flex items-center gap-1.5">
+                              <Database className="w-3.5 h-3.5 text-[#5FB8FF]" />
+                              <span>Firebase Quota</span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-[1px] rounded-[4px] border text-[9.5px] font-extrabold uppercase ${
+                                brokerQuotaState.active
+                                  ? 'bg-[#EC5543]/20 border-[#EC5543]/50 text-[#FF9B92]'
+                                  : 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#6FF5AA]'
+                              }`}
+                            >
+                              {brokerQuotaState.active ? 'Exhausted' : 'Healthy'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#8E96B0] leading-snug">
+                            Auto maintenance applies strictly to the trading website; Admin Dashboard stays open.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={brokerQuotaChecking}
+                          onClick={() => void handleQuickCheckQuota()}
+                          className="h-[32px] w-full rounded-[6px] bg-[#22283A] hover:bg-[#2C344A] border border-[#323A52] text-[#DCE1EE] text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${brokerQuotaChecking ? 'animate-spin' : ''}`}
+                          />
+                          <span>{brokerQuotaChecking ? 'Checking...' : 'Check Quota'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Advanced Settings Launcher Button */}
+                    <button
+                      type="button"
+                      onClick={() => setBrokerMaintenanceOpen(true)}
+                      className="group min-h-[70px] px-4 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-[40px] h-[40px] rounded-[8px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
+                          <SlidersHorizontal className="w-[18px] h-[18px] text-[#4DB8FF]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                            ADVANCED BROKER SETTINGS &amp; LIVE PREVIEW
+                          </div>
+                          <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                            Custom message, ETA countdown, Pause Trades, Read-Only Mode, Block Signups &amp; Announcement Banner
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#4DB8FF] transition-all shrink-0" />
+                    </button>
                   </div>
                 </motion.div>
               )}
@@ -8342,6 +8701,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       <MemberSupportOverlay
         open={memberSupportOpen}
         onClose={() => setMemberSupportOpen(false)}
+      />
+
+      {/* Broker Maintenance Fullscreen Admin Control Center */}
+      <BrokerMaintenanceOverlay
+        open={brokerMaintenanceOpen}
+        config={brokerMaintenanceConfig}
+        quotaState={brokerQuotaState}
+        isCloudAdminConnected={isCloudAdminConnected}
+        onClose={() => setBrokerMaintenanceOpen(false)}
       />
     </div>
   );

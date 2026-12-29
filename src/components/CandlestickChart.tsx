@@ -1976,8 +1976,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
         ctx.save();
         ctx.strokeStyle = isLightTheme
-          ? 'rgba(28, 31, 45, 0.10)'
-          : 'rgba(255, 255, 255, 0.13)';
+          ? 'rgba(28, 31, 45, 0.28)'
+          : 'rgba(255, 255, 255, 0.32)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(Math.round(expiryX) + 0.5, 0);
@@ -2376,24 +2376,28 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         const begLabelText = trText('beginningOfTrade');
         const endLabelText = trText('endOfTrade');
         const tradeLabelY = isDesktopChart ? 98 : 25;
+        const begTextX = liveX - 9;
+        const endTextX = expiryX + 10;
+        const arrowY = tradeLabelY - 13;
+
         ctx.globalAlpha = 0.62;
         ctx.fillStyle = isLightTheme ? '#5A647E' : '#7A839E';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-        ctx.fillText(begLabelText, liveX - 9, tradeLabelY);
+        ctx.fillText(begLabelText, begTextX, tradeLabelY);
 
         ctx.beginPath();
-        ctx.moveTo(liveX - 6, tradeLabelY - 3.5);
-        ctx.lineTo(liveX - 1, tradeLabelY);
-        ctx.lineTo(liveX - 6, tradeLabelY + 3.5);
+        ctx.moveTo(begTextX - 5.5, arrowY - 3.5);
+        ctx.lineTo(begTextX, arrowY);
+        ctx.lineTo(begTextX - 5.5, arrowY + 3.5);
         ctx.closePath();
         ctx.fillStyle = isLightTheme ? '#677391' : '#7E87A3';
         ctx.fill();
 
         ctx.beginPath();
-        ctx.moveTo(expiryX + 6, tradeLabelY - 3.5);
-        ctx.lineTo(expiryX + 1, tradeLabelY);
-        ctx.lineTo(expiryX + 6, tradeLabelY + 3.5);
+        ctx.moveTo(endTextX + 5.5, arrowY - 3.5);
+        ctx.lineTo(endTextX, arrowY);
+        ctx.lineTo(endTextX + 5.5, arrowY + 3.5);
         ctx.closePath();
         ctx.fillStyle = isLightTheme ? '#677391' : '#7E87A3';
         ctx.fill();
@@ -2401,14 +2405,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.fillStyle = isLightTheme ? '#5A647E' : '#858FA9';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(endLabelText, expiryX + 10, tradeLabelY);
+        ctx.fillText(endLabelText, endTextX, tradeLabelY);
 
-        if (hasOpenPairTrade) {
-          const remainingTradeSec = Math.max(0, Math.ceil((effectiveExpiryMs - liveNowMs) / 1000));
-          ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-          ctx.fillStyle = isLightTheme ? '#3E4760' : '#9BA4BF';
-          ctx.fillText(formatMmSs(remainingTradeSec), expiryX + 10, tradeLabelY + 15);
-        }
+        const remainingTradeSec = Math.max(0, Math.ceil((effectiveExpiryMs - liveNowMs) / 1000));
+        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+        ctx.fillStyle = isLightTheme ? '#3E4760' : '#9BA4BF';
+        ctx.fillText(formatMmSs(remainingTradeSec), endTextX, tradeLabelY + 14);
         ctx.restore();
       }
 
@@ -4096,9 +4098,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
         {/* MOBILE TOP-LEFT FLOATING STACK (< 768px) — exact match to reference */}
         {!isEmbedded && (
-        <div className="flex md:hidden absolute top-[8px] left-[8px] right-[8px] items-start gap-[8px] z-30 pointer-events-none">
-          <div className="relative flex flex-col items-center gap-[8px] pointer-events-auto shrink-0">
-            {/* Collapsed 3-Dot Menu Toggle Button */}
+        <div className="flex md:hidden absolute top-[10px] left-[10px] right-[10px] items-start gap-[6px] z-30 pointer-events-none">
+          <div className={`relative flex flex-col items-start pointer-events-auto shrink-0 ${openMenu === 'mobile' ? 'w-auto' : 'w-[44px]'}`}>
+            {/* Collapsed 3-Dot Menu Toggle Button — exact DevTools: 36×36, #353A4D, radius 8px, mb 10px */}
             {openMenu !== 'mobile' && (
               <button
                 type="button"
@@ -4107,46 +4109,46 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                   setOpenMenu('mobile');
                 }}
                 aria-label="Chart tools"
-                className="mob-press-strong relative w-[34px] h-[31px] min-[375px]:w-[38px] min-[375px]:h-[32px] rounded-[7px] flex items-center justify-center cursor-pointer shadow bg-[#35394B] hover:bg-[#3F4458]"
+                className="mob-press-strong relative w-[36px] h-[36px] mb-[10px] rounded-[8px] border-0 flex items-center justify-center cursor-pointer bg-[#353A4D] hover:bg-[#3F455B] transition-colors"
               >
                 <svg
-                  viewBox="0 0 24 8"
-                  className="w-[16px] h-[5.5px] fill-white"
+                  viewBox="0 0 26 7"
+                  className="w-[14px] h-[3.8px] fill-white block"
                   aria-hidden="true"
                 >
-                  <circle cx="4" cy="4" r="2.2" />
-                  <circle cx="12" cy="4" r="2.2" />
-                  <circle cx="20" cy="4" r="2.2" />
+                  <circle cx="3.5" cy="3.5" r="3" />
+                  <circle cx="13" cy="3.5" r="3" />
+                  <circle cx="22.5" cy="3.5" r="3" />
                 </svg>
               </button>
             )}
 
-            {/* Expanded Unified Solid 3-Dot Chart Tools Card (Zero Transparency) */}
+            {/* Expanded Unified Solid 3-Dot Chart Tools Card — exact DevTools: 300×240, #35394B, p-[10px], gap-[10px] */}
             {openMenu === 'mobile' && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
-                className="mob-fade-pop pointer-events-auto flex items-stretch gap-[10px] p-[10px] rounded-[8px] bg-[#35394B] border border-[#404558] shadow-[0_14px_34px_rgba(0,0,0,0.58)]"
+                className="mob-fade-pop pointer-events-auto flex items-stretch gap-[10px] w-[300px] h-[240px] max-w-[calc(100vw-20px)] p-[10px] rounded-[8px] border-0 bg-[#35394B] shadow-[0_14px_34px_rgba(0,0,0,0.48)] font-['Roboto',Arial,Helvetica,sans-serif]"
               >
-                {/* Left Vertical 5-Button Icon Rail */}
-                <div className="flex flex-col items-center justify-between gap-[8px] shrink-0">
+                {/* Left Vertical 5-Button Icon Rail (5×36 + 4×10 = 220px) */}
+                <div className="flex flex-col items-center gap-[10px] w-[36px] shrink-0">
                   {/* 1. Blue 3-Dot Close Button with overlapping X badge */}
                   <button
                     type="button"
                     onClick={() => setOpenMenu(null)}
                     aria-label="Close chart tools"
-                    className="mob-press-strong relative w-[36px] h-[36px] rounded-[7px] bg-[#026FD3] hover:bg-[#1682E6] flex items-center justify-center cursor-pointer transition-colors"
+                    className="mob-press-strong relative w-[36px] h-[36px] rounded-[8px] border-0 bg-[#026FD3] hover:bg-[#1682E6] flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   >
-                    <span className="absolute -top-[5px] -right-[5px] w-[16px] h-[16px] rounded-full bg-[#2B3040] border border-[#4B5166] text-white flex items-center justify-center shadow">
-                      <X className="w-[9.5px] h-[9.5px] stroke-[2.6]" />
+                    <span className="absolute -top-[4px] -right-[4px] w-[14px] h-[14px] rounded-full bg-[#35394B] border border-[#6E7487] text-white flex items-center justify-center">
+                      <X className="w-[8px] h-[8px] stroke-[2.8]" />
                     </span>
                     <svg
-                      viewBox="0 0 24 8"
-                      className="w-[17px] h-[5.5px] fill-white"
+                      viewBox="0 0 26 7"
+                      className="w-[14px] h-[3.8px] fill-white block"
                       aria-hidden="true"
                     >
-                      <circle cx="4" cy="4" r="2.3" />
-                      <circle cx="12" cy="4" r="2.3" />
-                      <circle cx="20" cy="4" r="2.3" />
+                      <circle cx="3.5" cy="3.5" r="3" />
+                      <circle cx="13" cy="3.5" r="3" />
+                      <circle cx="22.5" cy="3.5" r="3" />
                     </svg>
                   </button>
 
@@ -4158,9 +4160,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                       onToggleDrawingsPanel();
                     }}
                     aria-label="Drawings"
-                    className={`mob-press w-[36px] h-[36px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mob-press w-[36px] h-[36px] rounded-[8px] border-0 flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                       drawingsPanelOpen
-                        ? 'bg-white text-[#1C1F2D]'
+                        ? 'bg-white text-[#353A4D]'
                         : 'bg-[#2B3040] hover:bg-[#3A3F52] text-white'
                     }`}
                   >
@@ -4174,14 +4176,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                     </svg>
                   </button>
 
-                  {/* 3. Timeframe (e.g. 1m) */}
+                  {/* 3. Timeframe (e.g. 1m) — exact DevTools: 36×36, #FFFFFF bg, #353A4D text, 12px Roboto */}
                   <button
                     type="button"
                     onClick={() => setMobileSubMenu('tf')}
                     aria-label="Timeframe"
-                    className={`mob-press w-[36px] h-[36px] rounded-[7px] flex items-center justify-center text-[12.5px] font-bold leading-none cursor-pointer transition-colors ${
+                    className={`mob-press w-[36px] h-[36px] rounded-[8px] border-0 flex items-center justify-center text-[12px] font-normal leading-none cursor-pointer transition-colors shrink-0 ${
                       mobileSubMenu === 'tf'
-                        ? 'bg-white text-[#1C1F2D]'
+                        ? 'bg-white text-[#353A4D]'
                         : 'bg-[#2B3040] hover:bg-[#3A3F52] text-white'
                     }`}
                   >
@@ -4193,9 +4195,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                     type="button"
                     onClick={() => setMobileSubMenu('style')}
                     aria-label="Chart type"
-                    className={`mob-press w-[36px] h-[36px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mob-press w-[36px] h-[36px] rounded-[8px] border-0 flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                       mobileSubMenu === 'style'
-                        ? 'bg-white text-[#1C1F2D]'
+                        ? 'bg-white text-[#353A4D]'
                         : 'bg-[#2B3040] hover:bg-[#3A3F52] text-white'
                     }`}
                   >
@@ -4220,9 +4222,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                       onToggleIndicatorsPanel();
                     }}
                     aria-label="Indicators"
-                    className={`mob-press w-[36px] h-[36px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`mob-press w-[36px] h-[36px] rounded-[8px] border-0 flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                       indicatorsPanelOpen
-                        ? 'bg-white text-[#1C1F2D]'
+                        ? 'bg-white text-[#353A4D]'
                         : 'bg-[#2B3040] hover:bg-[#3A3F52] text-white'
                     }`}
                   >
@@ -4245,10 +4247,10 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                   </button>
                 </div>
 
-                {/* Right Solid Inner Options Panel (Timeframe Grid OR Chart Type List) */}
-                <div className="bg-[#4A4D5D] rounded-[8px] p-[8px] w-[206px] min-[340px]:w-[228px] max-w-[calc(100vw-88px)] flex flex-col justify-center">
+                {/* Right Inner Options Panel — exact DevTools div._HF3E: 234×220, rgba(255,255,255,0.1), p-[10px], rounded-[4px] */}
+                <div className="flex-1 min-w-0 h-[220px] bg-[rgba(255,255,255,0.1)] rounded-[4px] p-[10px] flex flex-col justify-center">
                   {mobileSubMenu === 'tf' ? (
-                    <div className="grid grid-cols-3 gap-[6px]">
+                    <div className="grid grid-cols-3 grid-rows-5 w-full h-full">
                       {ALL_TIMEFRAMES.map((tf) => {
                         const active = timeframe === tf;
                         return (
@@ -4259,10 +4261,10 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                               onChangeTimeframe(tf);
                               setOpenMenu(null);
                             }}
-                            className={`h-[38px] rounded-[6px] text-[13.5px] font-medium flex items-center justify-center cursor-pointer transition-colors ${
+                            className={`w-full h-full rounded-[4px] border-0 text-[12px] font-normal leading-none flex items-center justify-center cursor-pointer transition-colors ${
                               active
                                 ? 'bg-[#535665] text-[#A2A7B5]'
-                                : 'text-white hover:bg-[#575B6C]'
+                                : 'text-white hover:bg-[rgba(255,255,255,0.08)]'
                             }`}
                           >
                             {tf}
@@ -4332,31 +4334,31 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
               </div>
             )}
 
-            {/* Default Briefcase (always visible when tools menu is closed) + collapsible Trader of the Year card */}
+            {/* Default Briefcase (36×36, #353A4D, radius 8px, mb 10px) + Trader of the Year 2026 card (44px wide, 44×18 chevron tab) */}
             {openMenu !== 'mobile' && (
               <>
                 <button
                   type="button"
                   onClick={onOpenMobileOrders}
                   aria-label={mobileOrdersOpen ? 'Close trades and orders' : 'Trades and orders'}
-                  className={`mob-press-strong relative w-[34px] h-[31px] min-[375px]:w-[38px] min-[375px]:h-[32px] rounded-[7px] flex items-center justify-center cursor-pointer shadow ${
+                  className={`mob-press-strong relative w-[36px] h-[36px] mb-[10px] rounded-[8px] border-0 flex items-center justify-center cursor-pointer transition-colors ${
                     mobileOrdersOpen
-                      ? 'bg-[#0277E8] hover:bg-[#1990FF]'
-                      : 'bg-[#363C50]/95 hover:bg-[#414961]'
+                      ? 'bg-[#026FD3] hover:bg-[#1982E3]'
+                      : 'bg-[#353A4D] hover:bg-[#3F455B]'
                   }`}
                 >
                   {mobileOrdersOpen ? (
-                    <span className="absolute -top-[5px] -right-[5px] w-[16px] h-[16px] rounded-full bg-[#3A4154] border-[1.5px] border-[#1C1F2D] text-white flex items-center justify-center shadow">
+                    <span className="absolute -top-[4px] -right-[5px] w-[16px] h-[16px] rounded-full bg-[#3A4154] border-[1.5px] border-[#1C1F2D] text-white flex items-center justify-center shadow">
                       <X className="w-[9px] h-[9px] stroke-[2.8]" />
                     </span>
                   ) : (
-                    <span className="absolute -top-[4.5px] -right-[4.5px] min-w-[15px] h-[15px] px-[3.5px] rounded-full bg-[#0277E8] text-white text-[9px] font-bold flex items-center justify-center leading-none tabular-nums shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+                    <span className="absolute -top-[4px] -right-[5px] min-w-[16px] h-[16px] px-[4px] rounded-full bg-[#026FD3] text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums font-['Roboto',Arial,Helvetica,sans-serif]">
                       {mobileTradesCount}
                     </span>
                   )}
                   <svg
                     viewBox="0 0 24 22"
-                    className="w-[15px] h-[13.5px] min-[375px]:w-[17px] min-[375px]:h-[15px] fill-white"
+                    className="w-[17px] h-[15.5px] fill-white block"
                     aria-hidden="true"
                   >
                     <path d="M8.5 1.5C7.67 1.5 7 2.17 7 3v2H3.5C2.12 5 1 6.12 1 7.5v3.1h8.8v-.85c0-.41.34-.75.75-.75h2.9c.41 0 .75.34.75.75v.85H23V7.5C23 6.12 21.88 5 20.5 5H17V3c0-.83-.67-1.5-1.5-1.5h-7ZM9 3.5h6V5H9V3.5Z" />
@@ -4365,25 +4367,39 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                 </button>
 
                 {!mobileStackCollapsed ? (
-                  <div className="mob-fade-pop w-[34px] min-[375px]:w-[38px] p-[2.5px] rounded-[7px] bg-[#363C50]/95 flex flex-col items-center shadow">
+                  <div className="mob-fade-pop w-[44px] rounded-[8px] bg-[#2B3040] flex flex-col items-center overflow-hidden">
                     <button
                       type="button"
                       onClick={onOpenTrader2026}
-                      className="mob-press w-[29px] h-[40px] min-[375px]:w-[32px] min-[375px]:h-[43px] rounded-[5.5px] overflow-hidden cursor-pointer block"
+                      aria-label="Trader of the Year 2026"
+                      className="mob-press w-[42px] h-[54px] rounded-[8px] border border-[#4A4E5F] overflow-hidden cursor-pointer block bg-[#041944] shrink-0"
                     >
                       <img
                         src="/assets/icons/trader_2026.png"
                         alt="Trader of the Year 2026"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover scale-[1.06] block"
                       />
                     </button>
                     <button
                       type="button"
                       onClick={() => setMobileStackCollapsed(true)}
-                      aria-label="Hide Trader of the Year banner"
-                      className="mob-press w-full h-[15px] flex items-center justify-center text-white cursor-pointer"
+                      aria-label="Close banner"
+                      className="mob-press w-[44px] h-[18px] bg-[#2B3040] flex items-center justify-center text-white cursor-pointer shrink-0 border-0"
                     >
-                      <ChevronUp className="w-[12.5px] h-[12.5px] stroke-[2.8]" />
+                      <svg
+                        viewBox="0 0 12 7"
+                        className="w-[11px] h-[6.5px] block"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M1.5 5.5L6 1.5l4.5 4"
+                          stroke="#FFFFFF"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     </button>
                   </div>
                 ) : (
@@ -4391,9 +4407,22 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                     type="button"
                     onClick={() => setMobileStackCollapsed(false)}
                     aria-label="Show Trader of the Year banner"
-                    className="mob-press-strong w-[34px] min-[375px]:w-[38px] h-[20px] rounded-[7px] bg-[#363C50]/95 flex items-center justify-center text-white cursor-pointer shadow"
+                    className="mob-press-strong w-[44px] h-[18px] rounded-[8px] border-0 bg-[#2B3040] hover:bg-[#353A4D] flex items-center justify-center text-white cursor-pointer transition-colors"
                   >
-                    <ChevronUp className="w-[12.5px] h-[12.5px] stroke-[2.6] rotate-180" />
+                    <svg
+                      viewBox="0 0 12 7"
+                      className="w-[11px] h-[6.5px] block rotate-180"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M1.5 5.5L6 1.5l4.5 4"
+                        stroke="#FFFFFF"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </button>
                 )}
               </>
@@ -4401,38 +4430,39 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           </div>
 
           {openMenu !== 'mobile' && (
-          <div className="flex flex-col items-start gap-1 min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 min-h-[34px] max-w-full">
-              <div className="flex items-start gap-[4px] min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="w-[5px] h-[5px] mt-[3.5px] rounded-full bg-[#0FAF59] shadow-[0_0_4px_rgba(15,175,89,0.55)] shrink-0"
-                />
-                <div className="flex flex-col leading-[1.15] min-w-0 tabular-nums whitespace-nowrap">
-                  <span className="text-[9.5px] font-medium text-white tracking-[0.01em] leading-[11.5px]">
-                    {formatTzHms(utcNowMs, settings.timezoneOffsetMin)}
+          <div className="flex flex-col items-start min-w-0 flex-1 font-['Roboto',Arial,Helvetica,sans-serif]">
+            <div className="flex items-center gap-[10px] min-h-[36px] max-w-full">
+              <div className="flex flex-col min-w-0">
+                {/* Exact DevTools div.W1wae: 54.57×12, pl-[16px], 10px Roboto #FFFFFF, 12×12 #0FAF59/20 halo + 6×6 #0FAF59 core */}
+                <div className="relative pl-[16px] h-[12px] flex items-center text-[10px] font-normal leading-[12px] text-white tabular-nums whitespace-nowrap">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-0 w-[12px] h-[12px] rounded-full bg-[#0FAF59]/20 flex items-center justify-center shrink-0"
+                  >
+                    <span className="w-[6px] h-[6px] rounded-full bg-[#0FAF59] block" />
                   </span>
-                  <span className="text-[8.5px] font-normal text-[#8E96B0] opacity-75 leading-[10.5px] mt-[1px]">
-                    {getTzLabel(settings.timezoneOffsetMin)}
-                  </span>
+                  {formatTzHms(utcNowMs, settings.timezoneOffsetMin)}
                 </div>
+                <span className="pl-[16px] text-[10px] font-normal leading-[12px] text-[rgba(255,255,255,0.4)] whitespace-nowrap mt-[2px]">
+                  {getTzLabel(settings.timezoneOffsetMin)}
+                </span>
               </div>
 
+              {/* Exact DevTools button.QVP1A + svg.icon-pair-information: 16×16 #026FD3 inside subtle translucent blue halo */}
               <button
                 type="button"
                 onClick={onOpenPairInfo}
                 aria-label="Pair information"
-                className="mob-press-strong pointer-events-auto w-[21px] h-[21px] rounded-full bg-[#0277E8]/15 hover:bg-[#0277E8]/28 flex items-center justify-center cursor-pointer shrink-0"
+                className="mob-press-strong pointer-events-auto w-[28px] h-[28px] rounded-full bg-[#026FD3]/10 hover:bg-[#026FD3]/20 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
-                <span className="w-[14px] h-[14px] rounded-full bg-[#0277E8] flex items-center justify-center shadow-[0_1px_4px_rgba(2,119,232,0.45)]">
-                  <svg viewBox="0 0 12 12" className="w-[8px] h-[8px] fill-white" aria-hidden="true">
-                    <circle cx="6" cy="2.9" r="1.15" />
-                    <rect x="5.05" y="4.9" width="1.9" height="4.9" rx="0.85" />
+                <span className="w-[16px] h-[16px] rounded-full bg-[#026FD3] flex items-center justify-center">
+                  <svg viewBox="0 0 16 16" className="w-[16px] h-[16px] fill-white block" aria-hidden="true">
+                    <circle cx="8" cy="4.4" r="1.25" />
+                    <rect x="6.95" y="6.8" width="2.1" height="5.3" rx="1" />
                   </svg>
                 </span>
               </button>
             </div>
-
           </div>
           )}
         </div>
@@ -4440,7 +4470,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
         {/* MOBILE TOP-RIGHT TOAST STACK (< 768px) — exact match to IMG_0562 */}
         {!isEmbedded && (openedToasts.length > 0 || errorToast) && (
-          <div className="flex md:hidden absolute top-[10px] left-[52px] right-[6px] max-h-[calc(100%-18px)] overflow-hidden flex-col items-stretch gap-[6px] z-40 pointer-events-none">
+          <div className="flex md:hidden absolute top-[10px] left-[60px] right-[6px] max-h-[calc(100%-18px)] overflow-hidden flex-col items-stretch gap-[6px] z-40 pointer-events-none">
             <TradeOpenedNotificationStack
               notifications={openedToasts}
               onDismiss={dismissOpenedToast}

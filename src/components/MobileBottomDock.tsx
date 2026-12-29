@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronDown, Minus, Plus, ArrowUp, ArrowDown } from 'lucide-react';
+import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { AssetPair } from '../types/trading';
 import { SidebarSection } from './LeftSidebar';
 import { useSettings, formatTzHm } from '../context/SettingsContext';
@@ -273,15 +273,15 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             id="mobile-asset-btn"
             type="button"
             onClick={onOpenPairPicker}
-            className="mob-press -ml-[8px] h-[26px] max-w-[177px] min-w-0 px-[8px] py-[5px] rounded-[4px] bg-[#2B3040] font-['Roboto',Arial,Helvetica,sans-serif] flex items-center gap-[6px] cursor-pointer shrink"
+            className="mob-press h-[26px] max-w-[200px] min-w-0 px-[8px] py-[5px] rounded-[4px] bg-[#2B3040] font-['Roboto',Arial,Helvetica,sans-serif] flex items-center gap-[6px] cursor-pointer shrink"
           >
             <img
               src={activePair.largeIcon ?? activePair.icon}
               alt={activePair.symbol}
               className="w-[20px] h-[16px] object-contain shrink-0"
             />
-            <span className="qx-dock-pair-name max-w-[81px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
-              {activePair.symbol}
+            <span className="qx-dock-pair-name max-w-[104px] text-[12px] font-bold leading-[16px] text-white truncate whitespace-nowrap min-w-0">
+              {activePair.symbol.replace(/\(\s*OTC\s*\)/i, '(O...')}
             </span>
             <span className="text-[12.8px] font-bold leading-[16px] text-[#FF8A00] tabular-nums whitespace-nowrap shrink-0">
               {activePair.payout}%
@@ -331,7 +331,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               className={`qx-fieldset-time mob-dock-input-box m-0 p-0 min-w-0 w-full h-[48px] border border-solid rounded-[4px] px-[12px] pointer-events-none transition-colors ${
                 timePickerOpen || timeEditing
                   ? 'border-[#2B99FF]'
-                  : 'border-[rgba(255,255,255,0.5)] group-hover:border-[rgba(255,255,255,0.7)]'
+                  : 'border-[rgba(255,255,255,0.3)] group-hover:border-[rgba(255,255,255,0.5)]'
               }`}
             >
               <legend className="qx-fieldset-legend px-[4px] -ml-[4px] h-[10px] text-[10px] font-normal text-[rgba(255,255,255,0.5)] leading-[10px] whitespace-nowrap max-w-[calc(100%-8px)] truncate pointer-events-none">
@@ -374,24 +374,18 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             </div>
 
             {timePickerOpen && (
-              <div className="mob-fade-pop absolute left-0 bottom-[calc(100%+10px)] w-[198px] max-w-[calc(100vw-20px)] max-h-[min(320px,60dvh)] overflow-y-auto no-scrollbar bg-[#232836] border border-[#2F364A] rounded-[8px] shadow-[0_12px_32px_rgba(0,0,0,0.58)] p-[10px] z-50 font-['Roboto',Arial,Helvetica,sans-serif]">
-                {/* Downward triangle caret pointing to Timer/Time box */}
-                <span
-                  aria-hidden="true"
-                  className="absolute -bottom-[5px] left-[38px] w-[10px] h-[10px] bg-[#232836] border-r border-b border-[#2F364A] rotate-45 pointer-events-none"
-                />
-
-                {/* Top Segmented Tabs: TIMER | TIME */}
-                <div className="flex h-[28px] rounded-[5px] overflow-hidden bg-[#32384B] mb-[10px]">
+              <div className="mob-fade-pop absolute left-0 bottom-[calc(100%+12px)] w-[200px] max-w-[calc(100vw-20px)] max-h-[min(320px,65dvh)] overflow-y-auto no-scrollbar bg-[#272A37] border-0 rounded-[4px] shadow-[0_12px_28px_rgba(0,0,0,0.45)] p-[15px] z-50 font-['Roboto',Arial,Helvetica,sans-serif]">
+                {/* Top Segmented Tabs: TIMER | TIME (85×24 each, 170×24 total, mb-[15px]) */}
+                <div className="flex w-full h-[24px] rounded-[4px] overflow-hidden bg-[#353A4D] mb-[15px]">
                   <button
                     type="button"
                     onClick={() => {
                       if (timeAsClock) onToggleTimeMode();
                     }}
-                    className={`flex-1 h-full text-[11px] font-bold tracking-[0.04em] uppercase transition-colors cursor-pointer ${
+                    className={`flex-1 h-[24px] py-[6px] px-0 border-0 text-[10px] leading-[12px] font-bold tracking-[0.02em] uppercase text-white flex items-center justify-center transition-colors cursor-pointer ${
                       !timeAsClock
-                        ? 'bg-[#0277E8] text-white'
-                        : 'bg-[#32384B] hover:bg-[#3B4258] text-[#D8DFEE]'
+                        ? 'bg-[#026FD3]'
+                        : 'bg-[#353A4D] hover:bg-[#3F455B]'
                     }`}
                   >
                     TIMER
@@ -401,17 +395,17 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     onClick={() => {
                       if (!timeAsClock) onToggleTimeMode();
                     }}
-                    className={`flex-1 h-full text-[11px] font-bold tracking-[0.04em] uppercase transition-colors cursor-pointer ${
+                    className={`flex-1 h-[24px] py-[6px] px-0 border-0 text-[10px] leading-[12px] font-bold tracking-[0.02em] uppercase text-white flex items-center justify-center transition-colors cursor-pointer ${
                       timeAsClock
-                        ? 'bg-[#0277E8] text-white'
-                        : 'bg-[#32384B] hover:bg-[#3B4258] text-[#D8DFEE]'
+                        ? 'bg-[#026FD3]'
+                        : 'bg-[#353A4D] hover:bg-[#3F455B]'
                     }`}
                   >
                     TIME
                   </button>
                 </div>
 
-                {/* 3x4 Preset Grid matching uploaded TIMER & TIME screenshots */}
+                {/* 3x4 Preset Grid (170×161.82px, 6px gap, cells 52.66×35.95px) */}
                 <div className="grid grid-cols-3 gap-[6px]">
                   {!timeAsClock
                     ? MOBILE_TIMER_PRESETS.map((sec) => {
@@ -425,10 +419,10 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                               setTimeEditing(false);
                               setTimePickerOpen(false);
                             }}
-                            className={`h-[34px] rounded-[5px] text-[11px] font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
+                            className={`h-[36px] py-[10px] px-0 border-0 rounded-[4px] text-[12px] leading-[16px] font-normal text-white tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-[#0277E8] text-white font-bold'
-                                : 'bg-[#434959] hover:bg-[#4F5669] text-[#F0F3FA]'
+                                ? 'bg-[#026FD3]'
+                                : 'bg-[rgba(255,255,255,0.15)] hover:bg-[rgba(255,255,255,0.22)]'
                             }`}
                           >
                             {formatTimerButton(sec)}
@@ -451,10 +445,10 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                               setTimeEditing(false);
                               setTimePickerOpen(false);
                             }}
-                            className={`h-[34px] rounded-[5px] text-[11.5px] font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
+                            className={`h-[36px] py-[10px] px-0 border-0 rounded-[4px] text-[12px] leading-[16px] font-normal text-white tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-[#0277E8] text-white font-bold'
-                                : 'bg-[#434959] hover:bg-[#4F5669] text-[#F0F3FA]'
+                                ? 'bg-[#026FD3]'
+                                : 'bg-[rgba(255,255,255,0.15)] hover:bg-[rgba(255,255,255,0.22)]'
                             }`}
                           >
                             {clockLabel}
@@ -463,7 +457,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       })}
                 </div>
 
-                {/* Full-width Set manually button */}
+                {/* Full-width Set manually button (170×35.95px, mt-[6px], py-[10px]) */}
                 <button
                   type="button"
                   onClick={() => {
@@ -475,7 +469,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       timeInputRef.current?.select();
                     });
                   }}
-                  className="w-full h-[34px] mt-[8px] rounded-[5px] bg-[#434959] hover:bg-[#4F5669] text-[12px] font-semibold text-white flex items-center justify-center transition-all cursor-pointer"
+                  className="w-full h-[36px] mt-[6px] py-[10px] px-0 border-0 rounded-[4px] bg-[rgba(255,255,255,0.15)] hover:bg-[rgba(255,255,255,0.22)] text-[12px] leading-[16px] font-normal text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   Set manually
                 </button>
@@ -611,40 +605,66 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           )}
         </div>
 
-        {/* Row 4: Side-by-side Buy & Sell — exact DevTools alignment: 12px gap, 38px height, 4px radius */}
+        {/* Row 4: Side-by-side Buy & Sell — exact DevTools spec: 172.64×38px, 10px gap, 0 12px padding, 4px radius, 14px Roboto, 20×20px svg (18.95px circle + solid #FFFFFF arrow) */}
         <div
           id="trade-button"
           data-tutorial-target="buy-sell-controls"
-          className="mt-[10px] grid grid-cols-2 gap-2 min-[360px]:gap-[12px] min-w-0"
+          className="mt-[10px] grid grid-cols-2 gap-[10px] min-w-0 font-['Roboto',Arial,Helvetica,sans-serif]"
         >
           <button
+            id="trade-button-up"
             type="button"
             disabled={dailyLimitBlocked}
             onPointerDown={(e) => handleTradePointerDown(e, 'buy')}
             onClick={(e) => handleTradeClick(e, 'buy')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer ${
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] border-0 bg-[#0FAF59] hover:bg-[#12BD61] active:bg-[#0D9D50] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[12px] flex items-center justify-between gap-[6px] text-white font-bold text-[14px] leading-[18px] cursor-pointer ${
               dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
-            <span className="truncate">{t('buy')}</span>
-            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-white/25 flex items-center justify-center shrink-0">
-              <ArrowUp className="w-3 h-3 stroke-[2.7] text-white" />
-            </span>
+            <span className="truncate leading-[18px] text-[14px] text-white">{t('buy')}</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="w-[20px] h-[20px] my-[9px] shrink-0 block"
+            >
+              <circle cx="10" cy="10" r="9.474" fill="rgba(255,255,255,0.3)" />
+              <path
+                d="M10 14.2V5.9M6.65 9.25L10 5.9l3.35 3.35"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
 
           <button
+            id="trade-button-down"
             type="button"
             disabled={dailyLimitBlocked}
             onPointerDown={(e) => handleTradePointerDown(e, 'sell')}
             onClick={(e) => handleTradeClick(e, 'sell')}
-            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-2.5 min-[340px]:px-3 flex items-center justify-between gap-1 text-white font-bold text-[13px] min-[340px]:text-[14px] leading-none cursor-pointer ${
+            className={`mob-dock-action-btn mob-press-strong h-[38px] min-w-0 rounded-[4px] border-0 bg-[#DB4635] hover:bg-[#E45140] active:bg-[#C63D2D] disabled:cursor-not-allowed touch-manipulation select-none transition-colors px-[12px] flex items-center justify-between gap-[6px] text-white font-bold text-[14px] leading-[18px] cursor-pointer ${
               dailyLimitBlocked ? 'opacity-50' : ''
             }`}
           >
-            <span className="truncate">{t('sell')}</span>
-            <span className="w-[18px] h-[18px] min-[340px]:w-[20px] min-[340px]:h-[20px] rounded-full bg-white/25 flex items-center justify-center shrink-0">
-              <ArrowDown className="w-3 h-3 stroke-[2.7] text-white" />
-            </span>
+            <span className="truncate leading-[18px] text-[14px] text-white">{t('sell')}</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="w-[20px] h-[20px] my-[9px] shrink-0 block"
+            >
+              <circle cx="10" cy="10" r="9.474" fill="rgba(255,255,255,0.3)" />
+              <path
+                d="M10 5.8v8.3M6.65 10.75L10 14.1l3.35-3.35"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </div>

@@ -572,6 +572,7 @@ export interface AuthPageProps {
     mode?: 'register' | 'login'
   ) => void;
   onPlayNotificationSound: () => void;
+  blockNewRegistrations?: boolean;
 }
 
 type AuthTab = 'login' | 'register';
@@ -600,6 +601,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   onRegisterUser,
   onLoginComplete,
   onPlayNotificationSound,
+  blockNewRegistrations = false,
 }) => {
   const [tab, setTab] = useState<AuthTab>('login');
   const [lang, setLang] = useState<'EN' | 'BN'>('EN');
@@ -1065,6 +1067,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+
+    if (blockNewRegistrations) {
+      setRegError('New registrations are temporarily paused by broker administration. Please try again later.');
+      return;
+    }
 
     const chosenCountry = regCountry.trim() || 'Bangladesh';
     const emailClean = regEmail.trim().toLowerCase();

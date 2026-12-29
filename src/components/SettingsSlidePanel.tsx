@@ -287,7 +287,29 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
 
-          {/* 1. DEPOSIT SERVICE (below Set Balance — own account only, 3-day history) */}
+          {/* 1. LEADERBOARD SERVICE (right below Set Balance) */}
+          {canAccessSetBalance && (
+            <button
+              type="button"
+              onClick={() => onOpenLeaderboardReset?.()}
+              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <GlossyNeonIcon variant="leaderboardReset" size={40} />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
+                    LEADERBOARD SERVICE
+                  </div>
+                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
+                    Fake position &bull; Flag &bull; Reset
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#5FB8FF] transition-all shrink-0" />
+            </button>
+          )}
+
+          {/* 2. DEPOSIT SERVICE (below Leaderboard Service — own account only, 3-day history) */}
           {canAccessSetBalance && (
             <button
               type="button"
@@ -316,7 +338,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
             </button>
           )}
 
-          {/* 2. WITHDRAWAL SERVICE (below Deposit Service — own account only, 3-day history) */}
+          {/* 3. WITHDRAWAL SERVICE (below Deposit Service — own account only, 3-day history) */}
           {canAccessSetBalance && (
             <button
               type="button"
@@ -342,28 +364,6 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
-            </button>
-          )}
-
-          {/* 3. LEADERBOARD SERVICE (right below Withdrawal Service) */}
-          {canAccessSetBalance && (
-            <button
-              type="button"
-              onClick={() => onOpenLeaderboardReset?.()}
-              className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="leaderboardReset" size={40} />
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                    LEADERBOARD SERVICE
-                  </div>
-                  <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
-                    Reset P&amp;L &bull; Change country flag
-                  </div>
-                </div>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#5FB8FF] transition-all shrink-0" />
             </button>
           )}
 

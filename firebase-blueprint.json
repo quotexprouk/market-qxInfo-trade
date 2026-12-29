@@ -75,6 +75,131 @@
         "updatedAt"
       ]
     },
+    "BrokerMaintenanceConfig": {
+      "title": "BrokerMaintenanceConfig",
+      "description": "Global live broker maintenance switch, under-maintenance display customization, and advanced broker operational controls without PII.",
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "Fixed singleton document ID (global).",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "maintenanceEnabled": {
+          "type": "boolean",
+          "description": "Master switch placing the trading website under maintenance for all visitors while keeping the Admin Dashboard open."
+        },
+        "headline": {
+          "type": "string",
+          "description": "Primary heading shown on the Under Maintenance screen.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "description": "Subtitle message shown on the Under Maintenance screen.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "subBadge": {
+          "type": "string",
+          "description": "Optional status badge displayed above the headline.",
+          "maxLength": 48
+        },
+        "maintenanceReason": {
+          "type": "string",
+          "description": "Short reason label (e.g. Platform Update, Security Patch).",
+          "maxLength": 60
+        },
+        "estimatedReturnAtMs": {
+          "type": "number",
+          "description": "Epoch ms when maintenance is scheduled to end (0 for indefinite)."
+        },
+        "autoDisableOnReturn": {
+          "type": "boolean",
+          "description": "Automatically lift maintenance UI when estimatedReturnAtMs passes."
+        },
+        "showSupportLink": {
+          "type": "boolean",
+          "description": "Show an external support link button on the maintenance screen."
+        },
+        "supportUrl": {
+          "type": "string",
+          "description": "Validated HTTPS support URL (empty when unused).",
+          "maxLength": 240,
+          "pattern": "^(|https://.*)$"
+        },
+        "supportLabel": {
+          "type": "string",
+          "description": "Label for the support link button.",
+          "maxLength": 40
+        },
+        "allowRetryButton": {
+          "type": "boolean",
+          "description": "Show a live status refresh button on the maintenance screen."
+        },
+        "tradingPaused": {
+          "type": "boolean",
+          "description": "Pause placing new trades while keeping charts and accounts accessible."
+        },
+        "readOnlyMode": {
+          "type": "boolean",
+          "description": "Disable deposits, withdrawals, and trades while keeping history viewable."
+        },
+        "blockNewRegistrations": {
+          "type": "boolean",
+          "description": "Prevent creating new accounts on the signup screen."
+        },
+        "bannerNoticeEnabled": {
+          "type": "boolean",
+          "description": "Show a live announcement banner on top of the trading website."
+        },
+        "bannerNoticeText": {
+          "type": "string",
+          "description": "Text displayed in the live announcement banner.",
+          "maxLength": 240
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "description": "Lowercase email of the verified admin who last updated this config.",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Client epoch ms of the last save."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last save."
+        }
+      },
+      "required": [
+        "configId",
+        "maintenanceEnabled",
+        "headline",
+        "message",
+        "subBadge",
+        "maintenanceReason",
+        "estimatedReturnAtMs",
+        "autoDisableOnReturn",
+        "showSupportLink",
+        "supportUrl",
+        "supportLabel",
+        "allowRetryButton",
+        "tradingPaused",
+        "readOnlyMode",
+        "blockNewRegistrations",
+        "bannerNoticeEnabled",
+        "bannerNoticeText",
+        "updatedByEmail",
+        "updatedAtMs",
+        "updatedAt"
+      ]
+    },
     "WalletAccount": {
       "title": "WalletAccount",
       "description": "Cross-device live and demo trading balance record synced by owner and controlled by verified admins without PII.",
@@ -2152,6 +2277,12 @@
         "$ref": "#/entities/AdvancedChartsConfig"
       },
       "description": "Global admin-controlled Advanced Charts settings readable by verified users and writable strictly by verified admins."
+    },
+    "/brokerMaintenanceConfigs/{configId}": {
+      "schema": {
+        "$ref": "#/entities/BrokerMaintenanceConfig"
+      },
+      "description": "Public non-PII global broker maintenance switch and advanced broker settings readable by all visitors and writable strictly by verified admins."
     }
   }
 }

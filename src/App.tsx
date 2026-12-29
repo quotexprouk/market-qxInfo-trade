@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { X } from 'lucide-react';
 import { ASSET_PAIRS, INITIAL_OPEN_TAB_IDS } from './data/pairs';
 import {
   getDeterministicCandlesAtTime,
@@ -99,7 +100,15 @@ import { AdvancedChartsPage } from './components/AdvancedChartsPage';
 import { MiniAdvanceChartOverlay } from './components/MiniAdvanceChartOverlay';
 import { FinancialAccessOverlay } from './components/FinancialAccessWorkspace';
 import { AdminSelfServiceOverlay } from './components/AdminSelfServiceOverlay';
-import { LeaderboardResetOverlay } from './components/LeaderboardResetOverlay';
+import {
+  LeaderboardResetOverlay,
+  type LocalFakeLeaderboardPosition,
+} from './components/LeaderboardResetOverlay';
+import {
+  getBrokerMaintenanceConfig,
+  subscribeBrokerMaintenanceState,
+} from './utils/brokerMaintenanceStore';
+import type { CloudBrokerMaintenanceConfig } from './firebase';
 import {
   AuthPage,
   clearDemoAuthSession,
@@ -1351,6 +1360,17 @@ function AppWorkspace() {
     getMatchedAdminKey()
   );
   const isAdminAppMode = adminRouteKey !== null;
+  const [brokerMaintenanceCfg, setBrokerMaintenanceCfg] = useState<CloudBrokerMaintenanceConfig>(
+    () => getBrokerMaintenanceConfig()
+  );
+  const [bannerDismissedText, setBannerDismissedText] = useState<string>('');
+  useEffect(() => {
+    // Do NOT trigger automatic Broker Maintenance Firestore reads on Admin Panel routes.
+    if (isAdminAppMode) return;
+    return subscribeBrokerMaintenanceState((next) => {
+      setBrokerMaintenanceCfg(next);
+    });
+  }, [isAdminAppMode]);
   const [authResolved, setAuthResolved] = useState<boolean>(false);
   const [adminCheckResolved, setAdminCheckResolved] = useState<boolean>(false);
   const [adminSubView, setAdminSubView] = useState<'dashboard' | 'vipMembers' | 'advancedCharts'>(
@@ -3123,6 +3143,40 @@ function AppWorkspace() {
     return '';
   }, [manualLeaderboardCountryMap, authUid, activeAccountId]);
   const effectiveLeaderboardCountry = manualLeaderboardCountry || loginCountry;
+  const [localFakeLbPosMap, setLocalFakeLbPosMap] = useState<
+    Record<string, LocalFakeLeaderboardPosition>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('qx_local_fake_lb_pos_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, LocalFakeLeaderboardPosition>;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return {};
+  });
+  const localFakeLbAccountKey = authUid || activeAccountId || 'default';
+  const activeLocalFakeLbPos = useMemo<LocalFakeLeaderboardPosition | null>(() => {
+    const byAuth = authUid ? localFakeLbPosMap[authUid] : undefined;
+    const byAccount = activeAccountId ? localFakeLbPosMap[activeAccountId] : undefined;
+    const byDefault = !authUid && !activeAccountId ? localFakeLbPosMap.default : undefined;
+    const hit = byAuth ?? byAccount ?? byDefault;
+    if (
+      hit &&
+      typeof hit.profitBalance === 'number' &&
+      typeof hit.lossBalance === 'number' &&
+      typeof hit.position === 'number' &&
+      Number.isFinite(hit.profitBalance) &&
+      Number.isFinite(hit.lossBalance)
+    ) {
+      return hit;
+    }
+    return null;
+  }, [localFakeLbPosMap, authUid, activeAccountId]);
   const lastAutoSyncedLbKeyRef = useRef<string>('');
 
   const {
@@ -4611,6 +4665,94 @@ function AppWorkspace() {
     return cloudMine ?? activeLocalVipOverride;
   }, [activeFirestoreOverrides, activeLocalVipOverride, authUid]);
 
+  // Device-only leaderboard list passed exclusively to MoreSlidePanel (never written to Firestore or shared)
+  const morePanelVipOverrides = useMemo(() => {
+    if (!activeLocalFakeLbPos) return mergedVipOverrides;
+    const effectiveCountry =
+      manualLeaderboardCountry || mySavedLeaderboardOverride?.country || loginCountry;
+    const fakeEntry: PublicLeaderboardOverride = {
+      id: '__local_fake_pos__',
+      ownerUid: authUid || '__local_fake_pos__',
+      accountUid: cloudWalletAccountUidRef.current || activeAccountId,
+      displayName: accountProfile.nickname.trim() || `#${activeAccountId}`,
+      country: effectiveCountry,
+      profitBalance: activeLocalFakeLbPos.profitBalance,
+      lossBalance: activeLocalFakeLbPos.lossBalance,
+      netProfit: Number(
+        (activeLocalFakeLbPos.profitBalance - activeLocalFakeLbPos.lossBalance).toFixed(2)
+      ),
+      position:
+        activeLocalFakeLbPos.position >= 1 && activeLocalFakeLbPos.position <= 20
+          ? activeLocalFakeLbPos.position
+          : 0,
+      avatarUrl: accountProfile.avatarUrl ?? undefined,
+      isPublic: false,
+      updatedAtMs: Math.max(activeLocalFakeLbPos.updatedAtMs, effectiveOverrideCutoffMs + 1),
+    };
+    const withoutMine = mergedVipOverrides.filter(
+      (ov) =>
+        !(authUid && ov.ownerUid === authUid) &&
+        ov.id !== '__local_vip__' &&
+        ov.id !== '__local_fake_pos__'
+    );
+    return [fakeEntry, ...withoutMine];
+  }, [
+    activeLocalFakeLbPos,
+    mergedVipOverrides,
+    manualLeaderboardCountry,
+    mySavedLeaderboardOverride?.country,
+    loginCountry,
+    authUid,
+    activeAccountId,
+    accountProfile.nickname,
+    accountProfile.avatarUrl,
+    effectiveOverrideCutoffMs,
+  ]);
+
+  const handleSaveLocalFakeLbPos = useCallback(
+    (draft: { profitBalance: number; lossBalance: number; position: number }) => {
+      const entry: LocalFakeLeaderboardPosition = {
+        profitBalance: Number(Math.max(0, draft.profitBalance).toFixed(2)),
+        lossBalance: Number(Math.max(0, draft.lossBalance).toFixed(2)),
+        position: draft.position >= 1 && draft.position <= 20 ? draft.position : 0,
+        updatedAtMs: Date.now(),
+      };
+      setLocalFakeLbPosMap((prev) => {
+        const next: Record<string, LocalFakeLeaderboardPosition> = { ...prev };
+        next[localFakeLbAccountKey] = entry;
+        if (activeAccountId) next[activeAccountId] = entry;
+        if (authUid) next[authUid] = entry;
+        try {
+          localStorage.setItem('qx_local_fake_lb_pos_v1', JSON.stringify(next));
+        } catch {
+          // Ignore storage error
+        }
+        return next;
+      });
+    },
+    [localFakeLbAccountKey, activeAccountId, authUid]
+  );
+
+  const handleClearLocalFakeLbPos = useCallback(() => {
+    setLocalFakeLbPosMap((prev) => {
+      const next: Record<string, LocalFakeLeaderboardPosition> = { ...prev };
+      delete next[localFakeLbAccountKey];
+      if (activeAccountId) delete next[activeAccountId];
+      if (authUid) delete next[authUid];
+      delete next.default;
+      try {
+        if (Object.keys(next).length === 0) {
+          localStorage.removeItem('qx_local_fake_lb_pos_v1');
+        } else {
+          localStorage.setItem('qx_local_fake_lb_pos_v1', JSON.stringify(next));
+        }
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, [localFakeLbAccountKey, activeAccountId, authUid]);
+
   const handleSaveProfile = useCallback(
     (nextProfile: AccountProfileState) => {
       const isApprovedLocked = isServerVerifiedIdentity(myIdentityVerification);
@@ -4820,6 +4962,7 @@ function AppWorkspace() {
   const handleResetPersonalLeaderboard = useCallback(async () => {
     setLocalVipOverride(null);
     setHasManualVipOverride(false);
+    handleClearLocalFakeLbPos();
     lastAutoSyncedLbKeyRef.current = '';
     try {
       localStorage.removeItem('qx_vip_leaderboard_local_v1');
@@ -4841,7 +4984,7 @@ function AppWorkspace() {
         // Ignore delete failure
       }
     }
-  }, []);
+  }, [handleClearLocalFakeLbPos]);
 
   const handleSaveUserLeaderboardOverride = useCallback(
     async (
@@ -5005,9 +5148,34 @@ function AppWorkspace() {
     seq: number;
   } | null>(null);
 
-  // Right trade ticket state (default 1m = 60s per trade, user can switch clock/timer or pick/type any duration)
-  const [tradeDurationSec, setTradeDurationSec] = useState<number>(60);
-  const [timeAsClock, setTimeAsClock] = useState<boolean>(true);
+  // Right trade ticket state (persisted per device so selected amount & time stay after refresh)
+  const [timeAsClock, setTimeAsClock] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('qx_trade_time_as_clock_v1');
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+    } catch {
+      // Ignore storage error
+    }
+    return true;
+  });
+  const [tradeDurationSec, setTradeDurationSec] = useState<number>(() => {
+    try {
+      const savedMode = localStorage.getItem('qx_trade_time_as_clock_v1');
+      const isClock = savedMode !== 'false';
+      const raw = localStorage.getItem('qx_trade_duration_sec_v1');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          const clamped = Math.max(isClock ? 60 : 5, Math.min(14400, Math.round(parsed)));
+          return isClock ? Math.max(60, Math.round(clamped / 60) * 60) : clamped;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return 60;
+  });
   const [investment, setInvestment] = useState<number>(() => {
     try {
       const raw = localStorage.getItem('qx_trade_investment_v1');
@@ -5073,6 +5241,22 @@ function AppWorkspace() {
       // Ignore storage error
     }
   }, [investPercentMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('qx_trade_duration_sec_v1', String(tradeDurationSec));
+    } catch {
+      // Ignore storage error
+    }
+  }, [tradeDurationSec]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('qx_trade_time_as_clock_v1', String(timeAsClock));
+    } catch {
+      // Ignore storage error
+    }
+  }, [timeAsClock]);
   const [trades, setTrades] = useState<TradeOrder[]>(() => {
     try {
       const raw = localStorage.getItem('qx_user_trades_v1');
@@ -7416,6 +7600,17 @@ function AppWorkspace() {
       return;
     }
 
+    if (brokerMaintenanceCfg.readOnlyMode || brokerMaintenanceCfg.tradingPaused) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: brokerMaintenanceCfg.readOnlyMode
+          ? 'Platform is currently in Read-Only Mode. New trades are paused.'
+          : 'Trading is temporarily paused by Broker Administration.',
+      });
+      return;
+    }
+
     if (!adminChartsSettings.tradingEnabled) {
       if (!soundMutedRef.current) playTradeFailSound();
       setTradeErrorToast({
@@ -9266,7 +9461,28 @@ function AppWorkspace() {
     });
   }, []);
 
+  const handleOpenDepositModal = (withLoading = false) => {
+    if (brokerMaintenanceCfg.readOnlyMode) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: 'Platform is currently in Read-Only Mode. Deposits are temporarily paused.',
+      });
+      return;
+    }
+    if (withLoading) triggerLoading(160);
+    setModal({ type: 'deposit' });
+  };
+
   const handleSubNavTab = (tab: WorkspaceSubTab) => {
+    if (tab === 'withdrawal' && brokerMaintenanceCfg.readOnlyMode) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: 'Platform is currently in Read-Only Mode. Withdrawals are temporarily paused.',
+      });
+      return;
+    }
     setHelpDrawerOpen(false);
     setSettingsDrawerOpen(false);
     setChartToolPanel(null);
@@ -10631,6 +10847,7 @@ function AppWorkspace() {
           onRegisterUser={handleDemoRegisterUser}
           onLoginComplete={handleDemoLoginComplete}
           onPlayNotificationSound={playVipAccessNotificationSound}
+          blockNewRegistrations={brokerMaintenanceCfg.blockNewRegistrations}
         />
         {authTransition && (
           <div className="fixed inset-0 z-[115] bg-[#121520]/65 backdrop-blur-[2px] flex items-center justify-center">
@@ -10654,6 +10871,26 @@ function AppWorkspace() {
           : 'fixed inset-0 md:relative md:inset-auto w-full max-w-full md:h-[100dvh]'
       } bg-[#1C1F2D] text-white flex flex-col overflow-hidden`}
     >
+      {/* Live Broker Announcement Banner (controlled from Admin Dashboard -> Broker Maintenance) */}
+      {fullscreenMode !== 'viewport' &&
+        brokerMaintenanceCfg.bannerNoticeEnabled &&
+        brokerMaintenanceCfg.bannerNoticeText.trim() &&
+        bannerDismissedText !== brokerMaintenanceCfg.bannerNoticeText.trim() && (
+          <div className="shrink-0 z-[60] bg-gradient-to-r from-[#0F335C] via-[#13467D] to-[#0F335C] border-b border-[#2C88E0]/45 px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px] sm:text-[12px] font-semibold text-[#EAF3FF]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-2 w-2 rounded-full bg-[#FFE153] shrink-0 animate-pulse" />
+              <span className="truncate">{brokerMaintenanceCfg.bannerNoticeText.trim()}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBannerDismissedText(brokerMaintenanceCfg.bannerNoticeText.trim())}
+              aria-label="Dismiss notice"
+              className="text-[#9EC6F0] hover:text-white cursor-pointer shrink-0 p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       {/* Top Header (kept in native OS fullscreen; collapses in iframe viewport-fullscreen fallback) */}
       {fullscreenMode !== 'viewport' && (
         <TopHeader
@@ -10676,8 +10913,7 @@ function AppWorkspace() {
         onRefillDemo={handleRefillDemo}
         onSetDemoBalance={setDemoBalance}
         onOpenDeposit={() => {
-          triggerLoading(160);
-          setModal({ type: 'deposit' });
+          handleOpenDepositModal(true);
         }}
         onOpenWithdrawal={() => {
           handleSubNavTab('withdrawal');
@@ -10699,8 +10935,7 @@ function AppWorkspace() {
         onDecrementNotification={() => setUnreadNotifications((n) => Math.max(0, n - 1))}
         onNotificationAction={(action) => {
           if (action === 'deposit') {
-            triggerLoading(160);
-            setModal({ type: 'deposit' });
+            handleOpenDepositModal(true);
           } else if (action === 'trader2026') {
             handleSidebarSelect('tournaments');
           } else if (action === 'tournaments') {
@@ -10893,7 +11128,7 @@ function AppWorkspace() {
             userAvatarUrl={accountProfile.avatarUrl}
             currencySymbol={currencyCfg.symbol}
             liveCycleTrades={liveOnlyTrades}
-            vipLeaderboardOverrides={mergedVipOverrides}
+            vipLeaderboardOverrides={morePanelVipOverrides}
             currentAuthUid={authUid}
             personalResetAtMs={personalLeaderboardResetAtMs}
             globalRefreshAtMs={effectiveGlobalRefreshAtMs}
@@ -10912,8 +11147,7 @@ function AppWorkspace() {
             }}
             onOpenDeposit={() => {
               setMoreInitialSubMode('menu');
-              triggerLoading(160);
-              setModal({ type: 'deposit' });
+              handleOpenDepositModal(true);
             }}
             onOpenWithdrawal={() => {
               setMoreInitialSubMode('menu');
@@ -11073,7 +11307,7 @@ function AppWorkspace() {
                   liveBalance={liveBalance}
                   onNavigateTab={handleSubNavTab}
                   onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
-                  onUsePromoForDeposit={() => setModal({ type: 'deposit' })}
+                  onUsePromoForDeposit={() => handleOpenDepositModal(false)}
                 />
               )}
 
@@ -11177,8 +11411,7 @@ function AppWorkspace() {
                   onOpenExchangeCurrency={() => setModal({ type: 'exchangeCurrency' })}
                   onOpenFullFaq={() => setActiveSidebarSection('support')}
                   onOpenDeposit={() => {
-                    triggerLoading(160);
-                    setModal({ type: 'deposit' });
+                    handleOpenDepositModal(true);
                   }}
                   onPlayNotificationSound={() => {
                     if (!soundMutedRef.current) {
@@ -11910,7 +12143,7 @@ function AppWorkspace() {
           setModal(null);
         }}
         onOpenDeposit={() => {
-          setModal({ type: 'deposit' });
+          handleOpenDepositModal(false);
         }}
         onToggleFavorite={(id) =>
           setFavoriteIds((prev) =>
@@ -12132,7 +12365,7 @@ function AppWorkspace() {
           setTutorialStep('idle');
           setAccountMode('live');
           if (liveBalance <= 0) {
-            setModal({ type: 'deposit' });
+            handleOpenDepositModal(false);
           }
         }}
         onSelectDemoAccount={() => {
@@ -12472,6 +12705,9 @@ function AppWorkspace() {
               mySavedLeaderboardOverride!.country.trim().toLowerCase() !==
                 loginCountry.trim().toLowerCase())
           }
+          localFakePosition={activeLocalFakeLbPos}
+          onSaveLocalFakePosition={handleSaveLocalFakeLbPos}
+          onClearLocalFakePosition={handleClearLocalFakeLbPos}
           onClose={() => setLeaderboardResetOpen(false)}
           onResetLeaderboard={handleResetPersonalLeaderboard}
           onSaveLeaderboardCountry={handleSaveLeaderboardCountry}
@@ -12543,8 +12779,7 @@ function AppWorkspace() {
         onClose={() => setMenuDrawerOpen(false)}
         onSelectSection={handleSidebarSelect}
         onOpenDeposit={() => {
-          triggerLoading(160);
-          setModal({ type: 'deposit' });
+          handleOpenDepositModal(true);
         }}
         onOpenWithdrawal={() => {
           handleSubNavTab('withdrawal');

@@ -6187,6 +6187,221 @@ export async function savePaymentPolicy(
 }
 
 /* ============================================================================
+   BROKER MAINTENANCE & LIVE PLATFORM CONTROL (FIRESTORE SYNC)
+   ============================================================================ */
+
+const BROKER_MAINTENANCE_COLLECTION = 'brokerMaintenanceConfigs';
+const GLOBAL_BROKER_MAINTENANCE_ID = 'global';
+
+export interface CloudBrokerMaintenanceConfig {
+  configId: string;
+  maintenanceEnabled: boolean;
+  headline: string;
+  message: string;
+  subBadge: string;
+  maintenanceReason: string;
+  estimatedReturnAtMs: number;
+  autoDisableOnReturn: boolean;
+  showSupportLink: boolean;
+  supportUrl: string;
+  supportLabel: string;
+  allowRetryButton: boolean;
+  tradingPaused: boolean;
+  readOnlyMode: boolean;
+  blockNewRegistrations: boolean;
+  bannerNoticeEnabled: boolean;
+  bannerNoticeText: string;
+  updatedByEmail: string;
+  updatedAtMs: number;
+}
+
+export const DEFAULT_BROKER_MAINTENANCE_CONFIG: CloudBrokerMaintenanceConfig = {
+  configId: GLOBAL_BROKER_MAINTENANCE_ID,
+  maintenanceEnabled: false,
+  headline: 'Under maintenance',
+  message: 'We will be back as soon as possible.\nPlease check again in a little while.',
+  subBadge: '',
+  maintenanceReason: 'Platform Update',
+  estimatedReturnAtMs: 0,
+  autoDisableOnReturn: true,
+  showSupportLink: false,
+  supportUrl: '',
+  supportLabel: 'Contact Support',
+  allowRetryButton: false,
+  tradingPaused: false,
+  readOnlyMode: false,
+  blockNewRegistrations: false,
+  bannerNoticeEnabled: false,
+  bannerNoticeText: '',
+  updatedByEmail: '',
+  updatedAtMs: 0,
+};
+
+export function sanitizeBrokerSupportUrl(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed || trimmed.length > 240) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString().slice(0, 240);
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return '';
+}
+
+function mapDocToBrokerMaintenanceConfig(d: Record<string, unknown>): CloudBrokerMaintenanceConfig {
+  const headline =
+    typeof d.headline === 'string' && d.headline.trim().length > 0
+      ? d.headline.trim().slice(0, 80)
+      : DEFAULT_BROKER_MAINTENANCE_CONFIG.headline;
+  const message =
+    typeof d.message === 'string' && d.message.trim().length > 0
+      ? d.message.trim().slice(0, 300)
+      : DEFAULT_BROKER_MAINTENANCE_CONFIG.message;
+  const rawEta = Number(d.estimatedReturnAtMs ?? 0);
+  const estimatedReturnAtMs = Number.isFinite(rawEta) && rawEta > 0 ? Math.floor(rawEta) : 0;
+
+  return {
+    configId: GLOBAL_BROKER_MAINTENANCE_ID,
+    maintenanceEnabled: Boolean(d.maintenanceEnabled),
+    headline,
+    message,
+    subBadge: typeof d.subBadge === 'string' ? d.subBadge.trim().slice(0, 48) : '',
+    maintenanceReason:
+      typeof d.maintenanceReason === 'string'
+        ? d.maintenanceReason.trim().slice(0, 60)
+        : DEFAULT_BROKER_MAINTENANCE_CONFIG.maintenanceReason,
+    estimatedReturnAtMs,
+    autoDisableOnReturn: d.autoDisableOnReturn !== false,
+    showSupportLink: Boolean(d.showSupportLink),
+    supportUrl: sanitizeBrokerSupportUrl(d.supportUrl),
+    supportLabel:
+      typeof d.supportLabel === 'string' && d.supportLabel.trim()
+        ? d.supportLabel.trim().slice(0, 40)
+        : 'Contact Support',
+    allowRetryButton: Boolean(d.allowRetryButton),
+    tradingPaused: Boolean(d.tradingPaused),
+    readOnlyMode: Boolean(d.readOnlyMode),
+    blockNewRegistrations: Boolean(d.blockNewRegistrations),
+    bannerNoticeEnabled: Boolean(d.bannerNoticeEnabled),
+    bannerNoticeText:
+      typeof d.bannerNoticeText === 'string' ? d.bannerNoticeText.trim().slice(0, 240) : '',
+    updatedByEmail:
+      typeof d.updatedByEmail === 'string' ? d.updatedByEmail.trim().toLowerCase() : '',
+    updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0) || 0),
+  };
+}
+
+export async function fetchBrokerMaintenanceConfigOnce(): Promise<CloudBrokerMaintenanceConfig> {
+  const ref = doc(db, BROKER_MAINTENANCE_COLLECTION, GLOBAL_BROKER_MAINTENANCE_ID);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return DEFAULT_BROKER_MAINTENANCE_CONFIG;
+    return mapDocToBrokerMaintenanceConfig(snap.data() as Record<string, unknown>);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return DEFAULT_BROKER_MAINTENANCE_CONFIG;
+    }
+    try {
+      handleFirestoreError(
+        error,
+        OperationType.GET,
+        `${BROKER_MAINTENANCE_COLLECTION}/${GLOBAL_BROKER_MAINTENANCE_ID}`
+      );
+    } catch {
+      return DEFAULT_BROKER_MAINTENANCE_CONFIG;
+    }
+  }
+}
+
+export function subscribeBrokerMaintenanceConfig(
+  onData: (config: CloudBrokerMaintenanceConfig) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const ref = doc(db, BROKER_MAINTENANCE_COLLECTION, GLOBAL_BROKER_MAINTENANCE_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_BROKER_MAINTENANCE_CONFIG);
+        return;
+      }
+      onData(mapDocToBrokerMaintenanceConfig(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (isPermissionDeniedError(error)) {
+        if (onError) onError(error);
+        return;
+      }
+      try {
+        handleFirestoreError(
+          error,
+          OperationType.GET,
+          `${BROKER_MAINTENANCE_COLLECTION}/${GLOBAL_BROKER_MAINTENANCE_ID}`
+        );
+      } catch (wrapped) {
+        if (onError) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function saveBrokerMaintenanceConfig(
+  input: Omit<CloudBrokerMaintenanceConfig, 'configId' | 'updatedByEmail' | 'updatedAtMs'>
+): Promise<CloudBrokerMaintenanceConfig> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+
+  const actorEmail = normalizeEmailId(user.email || '');
+  if (!isValidAdminEmailFormat(actorEmail)) throw new Error('AUTH_REQUIRED');
+
+  const headline =
+    (input.headline || '').trim().slice(0, 80) || DEFAULT_BROKER_MAINTENANCE_CONFIG.headline;
+  const message =
+    (input.message || '').trim().slice(0, 300) || DEFAULT_BROKER_MAINTENANCE_CONFIG.message;
+  const rawEta = Number(input.estimatedReturnAtMs || 0);
+  const estimatedReturnAtMs = Number.isFinite(rawEta) && rawEta > 0 ? Math.floor(rawEta) : 0;
+  const updatedAtMs = Date.now();
+
+  const cleanConfig: CloudBrokerMaintenanceConfig = {
+    configId: GLOBAL_BROKER_MAINTENANCE_ID,
+    maintenanceEnabled: Boolean(input.maintenanceEnabled),
+    headline,
+    message,
+    subBadge: (input.subBadge || '').trim().slice(0, 48),
+    maintenanceReason: (input.maintenanceReason || '').trim().slice(0, 60),
+    estimatedReturnAtMs,
+    autoDisableOnReturn: Boolean(input.autoDisableOnReturn),
+    showSupportLink: Boolean(input.showSupportLink),
+    supportUrl: sanitizeBrokerSupportUrl(input.supportUrl),
+    supportLabel: (input.supportLabel || 'Contact Support').trim().slice(0, 40) || 'Contact Support',
+    allowRetryButton: Boolean(input.allowRetryButton),
+    tradingPaused: Boolean(input.tradingPaused),
+    readOnlyMode: Boolean(input.readOnlyMode),
+    blockNewRegistrations: Boolean(input.blockNewRegistrations),
+    bannerNoticeEnabled: Boolean(input.bannerNoticeEnabled),
+    bannerNoticeText: (input.bannerNoticeText || '').trim().slice(0, 240),
+    updatedByEmail: actorEmail,
+    updatedAtMs,
+  };
+
+  const payload = {
+    ...cleanConfig,
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = `${BROKER_MAINTENANCE_COLLECTION}/${GLOBAL_BROKER_MAINTENANCE_ID}`;
+  try {
+    await setDoc(doc(db, BROKER_MAINTENANCE_COLLECTION, GLOBAL_BROKER_MAINTENANCE_ID), payload);
+    return cleanConfig;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/* ============================================================================
    CRYPTO PAYMENT SYSTEM (DEPOSIT ADDRESSES & QR CODES — SUPER ADMIN CONTROL)
    ============================================================================ */
 

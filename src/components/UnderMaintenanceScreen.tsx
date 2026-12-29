@@ -1,18 +1,84 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { Clock, ExternalLink, RefreshCw, X } from 'lucide-react';
+
+export interface UnderMaintenanceScreenProps {
+  headline?: string;
+  message?: string;
+  subBadge?: string;
+  estimatedReturnAtMs?: number;
+  remainingMs?: number;
+  showSupportLink?: boolean;
+  supportUrl?: string;
+  supportLabel?: string;
+  allowRetryButton?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
+  isPreview?: boolean;
+  onClosePreview?: () => void;
+}
+
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hours > 0) {
+    return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
+}
 
 /**
- * Full-screen animated Under Maintenance view displayed strictly when
- * Firebase Firestore's daily free-tier quota is exhausted.
- * Matches the uploaded plug-and-wave reference design with live 60fps animation.
+ * Full-screen animated Under Maintenance view displayed when either:
+ * 1) Firebase Firestore's daily free-tier quota is exhausted, or
+ * 2) Admin turns ON Broker Maintenance mode from the Admin Dashboard.
+ * Preserves the iconic animated blue power plugs and live yellow electrical wave.
  */
-export const UnderMaintenanceScreen: React.FC = () => {
+export const UnderMaintenanceScreen: React.FC<UnderMaintenanceScreenProps> = ({
+  headline = 'Under maintenance',
+  message = 'We will be back as soon as possible.\nPlease check again in a little while.',
+  subBadge = '',
+  estimatedReturnAtMs = 0,
+  remainingMs = 0,
+  showSupportLink = false,
+  supportUrl = '',
+  supportLabel = 'Contact Support',
+  allowRetryButton = false,
+  onRetry,
+  retrying = false,
+  isPreview = false,
+  onClosePreview,
+}) => {
+  const safeBadge = subBadge.trim();
+  const safeHeadline = headline.trim() || 'Under maintenance';
+  const messageLines = (message || 'We will be back as soon as possible.\nPlease check again in a little while.')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const showCountdown = estimatedReturnAtMs > 0 && remainingMs > 0;
+  const safeSupportUrl =
+    showSupportLink && supportUrl && supportUrl.startsWith('https://') ? supportUrl : '';
+
   return (
     <div
       role="alert"
       aria-live="assertive"
       className="fixed inset-0 z-[99999] flex h-[100dvh] w-screen flex-col items-center justify-center overflow-hidden bg-[#141E2E] px-4 text-white select-none"
     >
+      {/* Safe Close button strictly when previewed inside Admin Dashboard */}
+      {isPreview && onClosePreview && (
+        <button
+          type="button"
+          onClick={onClosePreview}
+          className="fixed top-4 right-4 z-[100001] h-[40px] px-4 rounded-[8px] bg-[#212B42]/95 hover:bg-[#EC5543] border border-[#3B4C70] hover:border-[#EC5543] text-white text-[12.5px] font-bold inline-flex items-center gap-2 cursor-pointer shadow-xl transition-colors"
+        >
+          <X className="w-4 h-4" />
+          <span>Close Preview</span>
+        </button>
+      )}
+
       {/* Subtle animated ambient glow behind the plugs */}
       <motion.div
         aria-hidden="true"
@@ -28,21 +94,69 @@ export const UnderMaintenanceScreen: React.FC = () => {
         }}
       />
 
-      {/* Centered heading and subtitle */}
+      {/* Centered heading, optional badge, subtitle, countdown & actions */}
       <motion.div
-        className="relative z-10 mb-[clamp(36px,9vh,92px)] flex flex-col items-center text-center"
+        className="relative z-10 mb-[clamp(28px,7vh,76px)] flex flex-col items-center text-center max-w-[780px]"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
       >
+        {safeBadge && (
+          <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#0E74C9]/20 border border-[#2C9AFF]/45 px-3.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.08em] text-[#8CD0FF]">
+            <span className="h-2 w-2 rounded-full bg-[#FFE153] animate-pulse" />
+            <span>{safeBadge}</span>
+          </span>
+        )}
+
         <h1 className="font-bold tracking-[-0.02em] text-white text-[clamp(34px,6.2vw,68px)] leading-[1.08]">
-          Under maintenance
+          {safeHeadline}
         </h1>
+
         <p className="mt-[clamp(14px,2.2vh,22px)] text-[clamp(14.5px,2vw,22px)] font-normal leading-[1.45] text-[#E4EBF5]">
-          We will be back as soon as possible.
-          <br />
-          Please check again in a little while.
+          {messageLines.map((line, idx) => (
+            <React.Fragment key={`${idx}-${line.slice(0, 12)}`}>
+              {idx > 0 && <br />}
+              {line}
+            </React.Fragment>
+          ))}
         </p>
+
+        {showCountdown && (
+          <div className="mt-5 inline-flex items-center gap-2.5 rounded-[10px] bg-[#0F243D]/90 border border-[#1E6FB8]/55 px-4 py-2 text-[#DCE9F9] shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+            <Clock className="w-4 h-4 text-[#FFE153] shrink-0" />
+            <span className="text-[12.5px] font-medium text-[#A9C2DE]">Estimated return in</span>
+            <span className="font-mono-num text-[15px] font-extrabold tracking-[0.04em] text-[#FFE153]">
+              {formatCountdown(remainingMs)}
+            </span>
+          </div>
+        )}
+
+        {(safeSupportUrl || (allowRetryButton && onRetry)) && (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            {allowRetryButton && onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={retrying}
+                className="h-[40px] px-5 rounded-[8px] bg-[#0F74C7] hover:bg-[#1986E0] disabled:opacity-60 text-white text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-[0_8px_22px_rgba(15,116,199,0.32)]"
+              >
+                <RefreshCw className={`w-4 h-4 ${retrying ? 'animate-spin' : ''}`} />
+                <span>{retrying ? 'Checking...' : 'Check Status'}</span>
+              </button>
+            )}
+            {safeSupportUrl && (
+              <a
+                href={safeSupportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-[40px] px-5 rounded-[8px] bg-[#1C2D47] hover:bg-[#253B5B] border border-[#2F4E78] text-[#E4EBF5] text-[13px] font-bold inline-flex items-center gap-2 transition-colors"
+              >
+                <span>{supportLabel || 'Contact Support'}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        )}
       </motion.div>
 
       {/* Full-width animated blue power plugs connected by live yellow wave */}

@@ -350,9 +350,11 @@ export function mergeLeaderboardWithVipOverrides({
 
   const isOverrideMine = (ov: PublicLeaderboardOverride) =>
     Boolean(currentAuthUid && ov.ownerUid === currentAuthUid) ||
-    ov.id === '__local_vip__';
+    ov.id === '__local_vip__' ||
+    ov.id === '__local_fake_pos__';
 
-  const myOverride = activeOverrides.find(isOverrideMine);
+  const myLocalFakeOverride = activeOverrides.find((ov) => ov.id === '__local_fake_pos__');
+  const myOverride = myLocalFakeOverride ?? activeOverrides.find(isOverrideMine);
 
   // Sort overrides so newest update gets priority if two claim the same fixed slot
   const sortedOverrides = [...activeOverrides].sort(
@@ -361,13 +363,19 @@ export function mergeLeaderboardWithVipOverrides({
 
   for (const ov of sortedOverrides) {
     const isMe = isOverrideMine(ov);
+    const isLocalFakePos = ov.id === '__local_fake_pos__';
+    if (isMe && myLocalFakeOverride && !isLocalFakePos) {
+      continue;
+    }
     const hasLiveTrades = isMe && currentUser.tradesCount > 0;
     const isPinnedPosition = ov.position >= 1 && ov.position <= 20;
 
     // For auto-synced live-trade entries (position === 0) belonging to me, reflect exact local live stats
-    const effectiveProfit = isMe && !isPinnedPosition && hasLiveTrades
-      ? currentUser.netProfit
-      : ov.netProfit;
+    // unless a local device-only fake position override is active.
+    const effectiveProfit =
+      isMe && !isPinnedPosition && !isLocalFakePos && hasLiveTrades
+        ? currentUser.netProfit
+        : ov.netProfit;
 
     const tradesCount = hasLiveTrades ? currentUser.tradesCount : 42;
     const profitableTrades = hasLiveTrades
@@ -439,13 +447,16 @@ export function mergeLeaderboardWithVipOverrides({
 
   const foundMe = rankedList.find((r) => r.isCurrentUser);
   const myIsManualPin = Boolean(myOverride && myOverride.position >= 1 && myOverride.position <= 20);
-  const userDisplayProfit = myIsManualPin
-    ? myOverride!.netProfit
-    : currentUser.tradesCount > 0
-    ? currentUser.netProfit
-    : myOverride
-    ? myOverride.netProfit
-    : 0;
+  const userDisplayProfit =
+    myOverride?.id === '__local_fake_pos__'
+      ? myOverride.netProfit
+      : myIsManualPin
+      ? myOverride!.netProfit
+      : currentUser.tradesCount > 0
+      ? currentUser.netProfit
+      : myOverride
+      ? myOverride.netProfit
+      : 0;
   const naturalCutoff = demoTraders[demoTraders.length - 1]?.profit ?? 4000;
   const unpinnedLast = [...rankedList].reverse().find((r) => !r.isVipPinned)?.profit;
   const listCutoffProfit = unpinnedLast ?? naturalCutoff;
