@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Leaderboard Sync Bridge",
+  "version": "1.0.0",
+  "description": "Collects visible leaderboard rows from your configured own website and forwards them through a local Node.js relay without storing API secrets in the browser.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:4177/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Leaderboard Sync Bridge"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "local-leaderboard-sync-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Localhost-only Node.js relay that holds LEADERBOARD_SYNC_SECRET securely and forwards validated leaderboard snapshots to the configured destination API.",
+  "scripts": {
+    "start": "node relay-server.js",
+    "check": "node --check config.js && node --check relay-server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leaderboard Sync Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div>
+          <h1>Leaderboard Sync</h1>
+          <p class="subtitle">Local Relay · No Browser Secrets</p>
+        </div>
+        <span id="statusDot" class="dot dot-offline" aria-label="Connection status"></span>
+      </header>
+
+      <section class="card">
+        <div class="stat-row">
+          <span>Relay</span>
+          <strong id="relayStatus">Checking...</strong>
+        </div>
+        <div class="stat-row">
+          <span>Destination</span>
+          <strong id="destStatus">Checking...</strong>
+        </div>
+        <div class="stat-row">
+          <span>Source Access</span>
+          <strong id="sourceAccess">Checking...</strong>
+        </div>
+        <div class="stat-row">
+          <span>Traders</span>
+          <strong id="traderCount">0</strong>
+        </div>
+        <div class="stat-row">
+          <span>Last Sync</span>
+          <strong id="lastSync">Never</strong>
+        </div>
+      </section>
+
+      <section class="controls">
+        <button id="startBtn" class="btn btn-primary" type="button">Start Sync</button>
+        <button id="stopBtn" class="btn btn-secondary" type="button">Stop Sync</button>
+        <button id="syncNowBtn" class="btn btn-accent" type="button">Sync Now</button>
+        <label class="toggle-row" for="autoSyncToggle">
+          <span>Auto Sync (on visible changes)</span>
+          <input id="autoSyncToggle" type="checkbox" checked />
+        </label>
+      </section>
+
+      <p id="messageBox" class="message hidden" role="status"></p>
+
+      <details class="settings-panel">
+        <summary>Settings (Configurable URLs)</summary>
+        <form id="settingsForm" class="settings-form">
+          <label>
+            Source Website URL
+            <input id="sourceUrlInput" type="url" required placeholder="https://your-site.com" />
+          </label>
+          <label>
+            Leaderboard Page Path
+            <input id="leaderboardPathInput" type="text" placeholder="/" />
+          </label>
+          <label>
+            Local Relay URL
+            <input id="relayUrlInput" type="url" required placeholder="http://127.0.0.1:4177" />
+          </label>
+          <button id="saveSettingsBtn" class="btn btn-primary" type="submit">
+            Save &amp; Enable Source
+          </button>
+          <p class="hint">
+            Destination URL and API secret are configured only inside <code>local-sync-relay/.env</code>.
+          </p>
+        </form>
+      </details>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
