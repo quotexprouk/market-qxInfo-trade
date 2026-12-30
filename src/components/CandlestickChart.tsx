@@ -1699,30 +1699,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.rect(0, 0, width, plotHeight);
         ctx.clip();
 
-        // Subtle high-speed diagonal hatching stripes matching reference video
-        // (15° tilt dx/dy = -0.268, 21.72px horizontal pitch, ~4.5px stripe width, moving left at 26 px/s)
-        const hasCustomBg = Boolean(bgImgRef.current.ready && bgImgRef.current.img);
-        const stripePitch = 21.72;
-        const stripeSlope = 0.268; // tan(15 deg): top-right to bottom-left
-        const stripeSpeedPx = 26; // leftward px/sec matching reference video
-        const stripeOffset = ((tSec * stripeSpeedPx) % stripePitch + stripePitch) % stripePitch;
-        const stripeSpanX = stripeSlope * (plotHeight + 24);
-        const startX = -stripeSpanX - stripePitch - stripeOffset;
-
-        ctx.strokeStyle = isLightTheme
-          ? 'rgba(28, 31, 45, 0.014)'
-          : isTwilightTheme || hasCustomBg
-          ? 'rgba(255, 255, 255, 0.008)'
-          : 'rgb(29, 32, 46)'; // exact +1 RGB delta over #1C1F2D (28, 31, 45)
-        ctx.lineWidth = 4.35; // 4.5px horizontal projection at 15°
-        ctx.beginPath();
-        for (let bx = startX; bx <= width + stripePitch; bx += stripePitch) {
-          ctx.moveTo(bx + stripeSpanX, -12);
-          ctx.lineTo(bx, plotHeight + 12);
-        }
-        ctx.stroke();
-
-        // Hollow outlined uppercase "DEMO" lettering matching reference video proportions
+        // Hollow outlined uppercase "DEMO" lettering matching reference proportions (no diagonal lines)
         const refFontSize = 100;
         const wmFamily = '"Plus Jakarta Sans", "Roboto", Arial, Helvetica, sans-serif';
         ctx.font = `800 ${refFontSize}px ${wmFamily}`;
@@ -1736,18 +1713,13 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         const wmCapHeight = wmSize * 0.72;
         const wmX = width * 0.5;
 
-        // Continuous seamless upward scroll matching reference video (~8.85 px/s on 570px height)
-        const wrapH = Math.max(wmCapHeight * 2.2, plotHeight + wmCapHeight * 0.18);
-        const wmSpeedY = plotHeight * 0.01552;
-        const wmOffsetY = ((tSec * wmSpeedY) % wrapH + wrapH) % wrapH;
-        const baseWmY = plotHeight * 0.5 - wmOffsetY;
-
         ctx.font = `800 ${wmSize}px ${wmFamily}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'miter';
         ctx.miterLimit = 2;
-        ctx.lineWidth = isNarrowMobile ? 1.2 : 1.5;
+        const wmStrokeW = isNarrowMobile ? 1.2 : 1.5;
+        ctx.lineWidth = wmStrokeW;
         // Exact +6 RGB neutral outline matching reference video on #1C1F2D
         ctx.strokeStyle = isLightTheme
           ? 'rgba(28, 31, 45, 0.055)'
@@ -1755,12 +1727,32 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           ? 'rgba(255, 255, 255, 0.032)'
           : 'rgba(255, 255, 255, 0.028)';
 
-        for (let k = -1; k <= 1; k++) {
-          const drawY = baseWmY + k * wrapH;
-          if (drawY + wmCapHeight >= 0 && drawY - wmCapHeight <= plotHeight) {
-            ctx.strokeText('DEMO', wmX, drawY);
-          }
+        // Measure exact glyph vertical bounds so text bounces cleanly without clipping top/bottom edges
+        const wmMetrics = ctx.measureText('DEMO');
+        const glyphAscent =
+          typeof wmMetrics.actualBoundingBoxAscent === 'number' && wmMetrics.actualBoundingBoxAscent > 0
+            ? wmMetrics.actualBoundingBoxAscent
+            : wmCapHeight * 0.5;
+        const glyphDescent =
+          typeof wmMetrics.actualBoundingBoxDescent === 'number' && wmMetrics.actualBoundingBoxDescent > 0
+            ? wmMetrics.actualBoundingBoxDescent
+            : wmCapHeight * 0.5;
+        const edgePad = Math.max(6, wmStrokeW * 2);
+        const minWmY = glyphAscent + edgePad;
+        const maxWmY = plotHeight - glyphDescent - edgePad;
+
+        // Continuous slow vertical bounce strictly inside [minWmY, maxWmY]
+        let drawY = plotHeight * 0.5;
+        if (maxWmY > minWmY) {
+          const travelSpan = maxWmY - minWmY;
+          const wmSpeedY = plotHeight * 0.01552;
+          const cycleSpan = travelSpan * 2;
+          const phase = (((tSec * wmSpeedY) % cycleSpan) + cycleSpan) % cycleSpan;
+          const bounceOffset = phase <= travelSpan ? phase : cycleSpan - phase;
+          drawY = minWmY + bounceOffset;
         }
+
+        ctx.strokeText('DEMO', wmX, drawY);
         ctx.restore();
       }
 

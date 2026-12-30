@@ -113,6 +113,16 @@ function isOneWayCandleSlot(pairHash: number, tfHash: number, slotIndex: number)
   return true;
 }
 
+function isFullMarubozuCandleSlot(pairHash: number, tfHash: number, slotIndex: number): boolean {
+  const h = mixSeed(pairHash, tfHash, slotIndex ^ 0x2c1b3c6d);
+  // Only ~35% of strong momentum/marubozu candles (~1–2 per ~35–45 candles) become pure wickless bodies
+  if ((h % 100) >= 35) return false;
+  // Avoid consecutive wickless strong candles
+  const prevH = mixSeed(pairHash, tfHash, (slotIndex - 1) ^ 0x2c1b3c6d);
+  if ((prevH % 100) < 35) return false;
+  return true;
+}
+
 function pickArchetypeWicks(
   rng: () => number,
   baseUnit: number,
@@ -311,8 +321,17 @@ function getDeterministicChunk(
       twoWayFloorSeed
     );
 
-    const high = Number((Math.max(open, close) + wickUp).toFixed(pair.decimals));
-    const low = Number(Math.max(pair.priceStep * 2, Math.min(open, close) - wickDown).toFixed(pair.decimals));
+    const isWicklessMomentum =
+      (archetype === 'marubozu' || (archetype === 'momentum' && effectiveSize >= 1.10)) &&
+      isFullMarubozuCandleSlot(pairHash, tfHash, slot);
+    const bodyTop = Math.max(open, close);
+    const bodyBottom = Math.min(open, close);
+    const high = isWicklessMomentum
+      ? bodyTop
+      : Number((bodyTop + wickUp).toFixed(pair.decimals));
+    const low = isWicklessMomentum
+      ? Math.max(pair.priceStep * 2, bodyBottom)
+      : Number(Math.max(pair.priceStep * 2, bodyBottom - wickDown).toFixed(pair.decimals));
 
     candles[i] = { time: openTime, open, high, low, close };
     prevClose = close;

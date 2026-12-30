@@ -24,11 +24,6 @@ import { useSettings } from '../context/SettingsContext';
 import { MobileBottomNav, MobileNavKey } from './MobileBottomNav';
 import { GlossyNeonIcon } from './GlossyNeonIcon';
 import { useBackHandler } from '../utils/backNavigation';
-import {
-  fetchExternalLeaderboard,
-  readCachedExternalLeaderboard,
-} from '../utils/externalLeaderboard';
-import type { ExternalLeaderboardResponse } from '../utils/externalLeaderboard';
 
 interface SupportSlidePanelProps {
   onClose: () => void;
@@ -470,8 +465,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
   const [inspectedTrader, setInspectedTrader] = useState<LeaderboardTrader | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [demoSignalNotice, setDemoSignalNotice] = useState<string | null>(null);
-  const [externalLeaderboardState, setExternalLeaderboardState] =
-    useState<ExternalLeaderboardResponse | null>(() => readCachedExternalLeaderboard());
   const deferredInstallPromptRef = useRef<{
     prompt: () => Promise<void>;
     userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -552,72 +545,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
     [effectiveCycleSeed, lbTickBucket, cycleInfo.cycleStartMs, cycleInfo.cycleEndMs, overrideCutoffMs]
   );
 
-  // Poll authorized read-only external leaderboard snapshot without wiping last valid data on errors/stale status.
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-
-    const syncExternal = async () => {
-      const next = await fetchExternalLeaderboard(controller.signal);
-      if (!active || !next) return;
-      setExternalLeaderboardState((prev) => {
-        if (!next.snapshot) {
-          return prev?.snapshot ? prev : next;
-        }
-        return next;
-      });
-    };
-
-    void syncExternal();
-    if (subMode !== 'leaderboard') {
-      return () => {
-        active = false;
-        controller.abort();
-      };
-    }
-
-    const timer = window.setInterval(() => {
-      void syncExternal();
-    }, 30_000);
-
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [subMode]);
-
-  const externalTraders = useMemo<LeaderboardTrader[] | undefined>(() => {
-    const snapshot = externalLeaderboardState?.snapshot;
-    if (!snapshot || snapshot.entries.length === 0) return undefined;
-    return snapshot.entries.map((entry) => {
-      const tradesCount = entry.tradesCount ?? 0;
-      const profitableTrades = Math.min(
-        tradesCount,
-        entry.profitableTrades ?? (entry.profit > 0 ? Math.round(tradesCount * 0.6) : 0)
-      );
-      const avgProfit =
-        entry.avgProfit ??
-        (profitableTrades > 0 ? Number((entry.profit / profitableTrades).toFixed(2)) : 0);
-      return {
-        rank: entry.rank,
-        name: entry.name,
-        country: entry.country,
-        flagIcon: getLeaderboardFlagIcon(entry.country),
-        avatarIcon: entry.avatarUrl || '/assets/icons/more/lb_user_default.png',
-        profit: entry.profit,
-        profitDisplay: entry.profit >= 30000 ? '$30,000.00+' : undefined,
-        tradesCount,
-        profitableTrades,
-        avgProfit,
-        minTrade: entry.minTrade ?? 0,
-        maxTrade: entry.maxTrade ?? 0,
-        externalId: entry.externalId,
-        source: 'external' as const,
-      };
-    });
-  }, [externalLeaderboardState]);
-
   const userLiveStats = useMemo(() => {
     const settled = liveCycleTrades.filter((t) => {
       if (
@@ -671,7 +598,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
     const nick = userNickname.trim() || `#${accountId}`;
     return mergeLeaderboardWithVipOverrides({
       demoTraders,
-      externalTraders,
       vipOverrides: vipLeaderboardOverrides,
       currentAuthUid,
       cycleIndex: effectiveCycleSeed,
@@ -691,7 +617,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
     });
   }, [
     demoTraders,
-    externalTraders,
     vipLeaderboardOverrides,
     currentAuthUid,
     effectiveCycleSeed,
@@ -1132,9 +1057,7 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     </div>
 
                     <span
-                      className={`font-[system-ui,-apple-system,'Segoe_UI',Arial,sans-serif] text-[12.2px] md:text-[9.6px] font-normal tracking-normal leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 ${
-                        tr.isCurrentUser ? 'text-[#3DB1FF]' : 'text-[#F0F2F7] md:text-[#EBEEF5]'
-                      }`}
+                      className="font-[system-ui,-apple-system,'Segoe_UI',Arial,sans-serif] text-[12.2px] md:text-[9.6px] font-normal tracking-normal leading-[1.2] truncate md:whitespace-normal md:break-words min-w-0 text-[#F0F2F7] md:text-[#EBEEF5]"
                     >
                       {tr.name}
                     </span>

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "QUOTEX PRO",
-  "short_name": "QUOTEX PRO",
-  "description": "QUOTEX PRO — Web Trading Platform with interactive real-time candlestick charting and multi-asset execution.",
+  "name": "QUOTEX Funded Web Trading",
+  "short_name": "QUOTEX Funded Web Trading",
+  "description": "QUOTEX Funded Web Trading with interactive real-time candlestick charting and multi-asset execution.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

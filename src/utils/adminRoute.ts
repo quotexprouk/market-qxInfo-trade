@@ -123,17 +123,17 @@ export function applyAdminDocumentBranding(
     }
     document.documentElement.dataset.qxAdminMode = matchedKey || 'qxinfo_admin';
   } else {
-    document.title = 'QUOTEX PRO — Web Trading Platform';
+    document.title = 'QUOTEX Funded Web Trading';
     setMetaContent('meta[name="theme-color"]', '#1C1F2D');
-    setMetaContent('meta[name="apple-mobile-web-app-title"]', 'QUOTEX PRO');
+    setMetaContent('meta[name="apple-mobile-web-app-title"]', 'QUOTEX Funded Web Trading');
     setMetaContent(
       'meta[name="description"]',
-      'QUOTEX PRO — Web Trading Platform with interactive real-time candlestick charting and multi-asset execution.'
+      'QUOTEX Funded Web Trading with interactive real-time candlestick charting and multi-asset execution.'
     );
-    setMetaContent('meta[property="og:title"]', 'QUOTEX PRO — Web Trading Platform');
+    setMetaContent('meta[property="og:title"]', 'QUOTEX Funded Web Trading');
     setMetaContent(
       'meta[property="og:description"]',
-      'QUOTEX PRO — Web Trading Platform with interactive real-time candlestick charting and multi-asset execution.'
+      'QUOTEX Funded Web Trading with interactive real-time candlestick charting and multi-asset execution.'
     );
     setMetaContent('meta[property="og:image"]', '/pwa-512x512.png?v=2');
     setMetaContent('meta[name="twitter:image"]', '/pwa-512x512.png?v=2');

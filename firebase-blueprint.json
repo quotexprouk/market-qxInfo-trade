@@ -2149,109 +2149,6 @@
         "updatedAtMs",
         "updatedAt"
       ]
-    },
-    "ExternalLeaderboardTrader": {
-      "title": "ExternalLeaderboardTrader",
-      "description": "Authorized external leaderboard trader entry sanitized and validated by the backend.",
-      "type": "object",
-      "properties": {
-        "externalId": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "rank": {
-          "type": "number",
-          "minimum": 1,
-          "maximum": 100
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "country": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "profit": {
-          "type": "number"
-        },
-        "avatarUrl": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "tradesCount": {
-          "type": "number",
-          "minimum": 0
-        },
-        "profitableTrades": {
-          "type": "number",
-          "minimum": 0
-        },
-        "avgProfit": {
-          "type": "number"
-        },
-        "minTrade": {
-          "type": "number",
-          "minimum": 0
-        },
-        "maxTrade": {
-          "type": "number",
-          "minimum": 0
-        }
-      },
-      "required": ["rank", "name", "country", "profit"]
-    },
-    "ExternalLeaderboardSnapshot": {
-      "title": "ExternalLeaderboardSnapshot",
-      "description": "Latest durable external leaderboard snapshot written exclusively by the authenticated backend Admin SDK.",
-      "type": "object",
-      "properties": {
-        "schemaVersion": {
-          "type": "number",
-          "enum": [1]
-        },
-        "source": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "cycleId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "sourceUpdatedAtMs": {
-          "type": "number",
-          "minimum": 0
-        },
-        "receivedAtMs": {
-          "type": "number",
-          "minimum": 0
-        },
-        "payloadHash": {
-          "type": "string",
-          "minLength": 64,
-          "maxLength": 64
-        },
-        "entries": {
-          "type": "array",
-          "maxItems": 100,
-          "items": {
-            "$ref": "#/entities/ExternalLeaderboardTrader"
-          }
-        }
-      },
-      "required": [
-        "schemaVersion",
-        "source",
-        "cycleId",
-        "sourceUpdatedAtMs",
-        "receivedAtMs",
-        "payloadHash",
-        "entries"
-      ]
     }
   },
   "firestore": {
@@ -2386,12 +2283,6 @@
         "$ref": "#/entities/BrokerMaintenanceConfig"
       },
       "description": "Public non-PII global broker maintenance switch and advanced broker settings readable by all visitors and writable strictly by verified admins."
-    },
-    "/externalLeaderboardSnapshots/{docId}": {
-      "schema": {
-        "$ref": "#/entities/ExternalLeaderboardSnapshot"
-      },
-      "description": "Public read-only latest external leaderboard snapshot written exclusively by the authenticated backend Admin SDK; no client writes or collection listing."
     }
   }
 }
