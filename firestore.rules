@@ -3084,5 +3084,12 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // Public read-only external leaderboard snapshot (written exclusively by authenticated server Admin SDK).
+    match /externalLeaderboardSnapshots/{docId} {
+      allow get: if isValidId(docId) && docId == 'latest';
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
   }
 }

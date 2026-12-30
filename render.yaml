@@ -19,3 +19,9 @@ services:
         sync: false
       - key: FIREBASE_API_KEY
         sync: false
+      - key: LEADERBOARD_SYNC_SECRET
+        sync: false
+      - key: LEADERBOARD_STALE_AFTER_MS
+        value: "180000"
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        sync: false

@@ -1,6 +1,7 @@
 import { AssetPair } from '../types/trading';
 import { getLeaderboardFlagIcon } from './countryFlags';
 import type { PublicLeaderboardOverride } from '../firebase';
+import { getCanonicalTraderKey, getNormalizedNameKey } from '../utils/externalLeaderboard';
 
 export interface LeaderboardTrader {
   rank: number;
@@ -17,6 +18,8 @@ export interface LeaderboardTrader {
   maxTrade: number;
   isCurrentUser?: boolean;
   isVipPinned?: boolean;
+  externalId?: string;
+  source?: 'external' | 'demo' | 'vip' | 'user';
 }
 
 export interface AutoSignalItem {
@@ -272,6 +275,7 @@ export function getDemoLeaderboardForCycle(
 
 export interface MergeLeaderboardParams {
   demoTraders: LeaderboardTrader[];
+  externalTraders?: LeaderboardTrader[];
   vipOverrides: PublicLeaderboardOverride[];
   currentAuthUid: string | null;
   cycleIndex?: number;
@@ -321,21 +325,51 @@ function computeOutOfListRank(
 
 export function mergeLeaderboardWithVipOverrides({
   demoTraders,
+  externalTraders,
   vipOverrides,
   currentAuthUid,
   cycleStartMs,
   currentUser,
 }: MergeLeaderboardParams): {
   rankedList: LeaderboardTrader[];
+  overflowList: LeaderboardTrader[];
+  fullRankedList: LeaderboardTrader[];
   userRank: number | null;
   userDisplayProfit: number;
   userDisplayCountry: string;
   userDisplayName: string;
   userDisplayAvatar: string;
 } {
-  const targetSize = Math.max(LEADERBOARD_SIZE, demoTraders.length);
+  const hasExternalData = Array.isArray(externalTraders) && externalTraders.length > 0;
+  const basePool: LeaderboardTrader[] = hasExternalData ? externalTraders : demoTraders;
+  const targetSize = Math.max(LEADERBOARD_SIZE, Math.min(LEADERBOARD_SIZE, basePool.length) || LEADERBOARD_SIZE);
   const slots: Array<LeaderboardTrader | null> = Array.from({ length: targetSize }, () => null);
-  const autoCandidates: LeaderboardTrader[] = [...demoTraders];
+  const autoCandidates: LeaderboardTrader[] = [];
+  const usedKeys = new Set<string>();
+  const usedNameKeys = new Set<string>();
+
+  const getTraderKey = (tr: LeaderboardTrader) =>
+    getCanonicalTraderKey({
+      externalId: tr.externalId,
+      name: tr.name,
+      country: tr.country,
+    });
+
+  const markClaimed = (tr: LeaderboardTrader, includeName = false) => {
+    usedKeys.add(getTraderKey(tr));
+    if (includeName) {
+      const nk = getNormalizedNameKey(tr.name);
+      if (nk) usedNameKeys.add(nk);
+    }
+  };
+
+  const isAlreadyClaimed = (tr: LeaderboardTrader) => {
+    const key = getTraderKey(tr);
+    if (usedKeys.has(key)) return true;
+    const nk = getNormalizedNameKey(tr.name);
+    if (nk && usedNameKeys.has(nk)) return true;
+    return false;
+  };
 
   // Exclude global refresh signal markers and expire any overrides saved before the active cutoff
   const nonMarkerOverrides = vipOverrides.filter(
@@ -361,6 +395,7 @@ export function mergeLeaderboardWithVipOverrides({
     (a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0)
   );
 
+  // Priority 1: Existing VIP Pinned Overrides (and local device override) are strictly preserved.
   for (const ov of sortedOverrides) {
     const isMe = isOverrideMine(ov);
     const isLocalFakePos = ov.id === '__local_fake_pos__';
@@ -402,18 +437,23 @@ export function mergeLeaderboardWithVipOverrides({
       maxTrade: isMe && currentUser.maxTrade > 0 ? currentUser.maxTrade : 1500,
       isCurrentUser: isMe,
       isVipPinned: isPinnedPosition,
+      source: isMe && !isPinnedPosition ? 'user' : 'vip',
     };
 
     if (isPinnedPosition && slots[ov.position - 1] === null) {
       slots[ov.position - 1] = trader;
+      markClaimed(trader, true);
     } else if (effectiveProfit > 0 || isPinnedPosition) {
-      autoCandidates.push(trader);
+      if (!isAlreadyClaimed(trader)) {
+        autoCandidates.push(trader);
+        markClaimed(trader, true);
+      }
     }
   }
 
-  // Add current user's live trading stats whenever they have settled Live Balance trades in this cycle (and no override)
+  // Priority 2: Current user's live trading stats whenever they have settled Live Balance trades in this cycle (and no override).
   if (!myOverride && currentUser.tradesCount > 0) {
-    autoCandidates.push({
+    const meTrader: LeaderboardTrader = {
       rank: 0,
       name: currentUser.name,
       country: currentUser.country || 'Bangladesh',
@@ -426,15 +466,48 @@ export function mergeLeaderboardWithVipOverrides({
       minTrade: currentUser.minTrade,
       maxTrade: currentUser.maxTrade,
       isCurrentUser: true,
-    });
+      source: 'user',
+    };
+    if (!isAlreadyClaimed(meTrader)) {
+      autoCandidates.push(meTrader);
+      markClaimed(meTrader, true);
+    }
+  }
+
+  // Priority 3: Authorized external traders (or Priority 4: existing demo traders fallback).
+  const appendUniqueCandidates = (sourceList: LeaderboardTrader[], sourceTag: 'external' | 'demo') => {
+    for (const tr of sourceList) {
+      const normalized: LeaderboardTrader = {
+        ...tr,
+        source: tr.source ?? sourceTag,
+      };
+      if (isAlreadyClaimed(normalized)) continue;
+      usedKeys.add(getTraderKey(normalized));
+      autoCandidates.push(normalized);
+    }
+  };
+
+  if (hasExternalData) {
+    appendUniqueCandidates(externalTraders, 'external');
+    // If external payload has fewer than 20 traders, backfill remaining unique slots with demo traders safely.
+    if (slots.filter(Boolean).length + autoCandidates.length < targetSize) {
+      appendUniqueCandidates(demoTraders, 'demo');
+    }
+  } else {
+    appendUniqueCandidates(demoTraders, 'demo');
   }
 
   // Sort remaining candidates by profit descending (with pinned VIP overrides prioritized on ties)
   autoCandidates.sort((a, b) => {
     if (b.profit !== a.profit) return b.profit - a.profit;
-    return (b.isVipPinned ? 1 : 0) - (a.isVipPinned ? 1 : 0);
+    const vipDiff = (b.isVipPinned ? 1 : 0) - (a.isVipPinned ? 1 : 0);
+    if (vipDiff !== 0) return vipDiff;
+    const userDiff = (b.isCurrentUser ? 1 : 0) - (a.isCurrentUser ? 1 : 0);
+    if (userDiff !== 0) return userDiff;
+    return a.name.localeCompare(b.name);
   });
 
+  // Fill Top 20 strictly with sequential ranks 1..20 (never duplicating pinned slots or candidates)
   let candIdx = 0;
   const rankedList: LeaderboardTrader[] = slots.map((fixed, i) => {
     const entry = fixed ?? autoCandidates[candIdx++] ?? demoTraders[i % demoTraders.length];
@@ -445,7 +518,35 @@ export function mergeLeaderboardWithVipOverrides({
     };
   });
 
-  const foundMe = rankedList.find((r) => r.isCurrentUser);
+  // Strictly exclude every Top 20 trader from Rank 21+ overflow list and recalculate sequential ranks 21..N.
+  const top20Keys = new Set<string>(rankedList.map(getTraderKey));
+  const top20NameKeys = new Set<string>(
+    rankedList
+      .filter((r) => r.isVipPinned || r.isCurrentUser)
+      .map((r) => getNormalizedNameKey(r.name))
+      .filter(Boolean)
+  );
+  const overflowSeen = new Set<string>();
+  const overflowList: LeaderboardTrader[] = [];
+  for (let i = candIdx; i < autoCandidates.length; i++) {
+    const candidate = autoCandidates[i];
+    const key = getTraderKey(candidate);
+    const nk = getNormalizedNameKey(candidate.name);
+    if (top20Keys.has(key) || overflowSeen.has(key) || (nk && top20NameKeys.has(nk))) {
+      continue;
+    }
+    overflowSeen.add(key);
+    overflowList.push({
+      ...candidate,
+      rank: targetSize + overflowList.length + 1,
+      profitDisplay: candidate.profit >= 30000 ? '$30,000.00+' : undefined,
+    });
+  }
+
+  const fullRankedList: LeaderboardTrader[] = [...rankedList, ...overflowList];
+
+  const foundMeTop20 = rankedList.find((r) => r.isCurrentUser);
+  const foundMeOverflow = overflowList.find((r) => r.isCurrentUser);
   const myIsManualPin = Boolean(myOverride && myOverride.position >= 1 && myOverride.position <= 20);
   const userDisplayProfit =
     myOverride?.id === '__local_fake_pos__'
@@ -457,19 +558,23 @@ export function mergeLeaderboardWithVipOverrides({
       : myOverride
       ? myOverride.netProfit
       : 0;
-  const naturalCutoff = demoTraders[demoTraders.length - 1]?.profit ?? 4000;
+  const naturalCutoff = basePool[Math.min(basePool.length - 1, targetSize - 1)]?.profit ?? demoTraders[demoTraders.length - 1]?.profit ?? 4000;
   const unpinnedLast = [...rankedList].reverse().find((r) => !r.isVipPinned)?.profit;
   const listCutoffProfit = unpinnedLast ?? naturalCutoff;
 
   let userRank: number | null = null;
-  if (foundMe) {
-    userRank = foundMe.rank;
+  if (foundMeTop20) {
+    userRank = foundMeTop20.rank;
+  } else if (foundMeOverflow) {
+    userRank = foundMeOverflow.rank;
   } else {
     userRank = computeOutOfListRank(userDisplayProfit, listCutoffProfit, targetSize);
   }
 
   return {
     rankedList,
+    overflowList,
+    fullRankedList,
     userRank,
     userDisplayProfit,
     userDisplayCountry: myOverride ? myOverride.country : currentUser.country || 'Bangladesh',
