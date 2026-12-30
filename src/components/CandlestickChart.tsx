@@ -108,6 +108,16 @@ interface CandlestickChartProps {
   onEarlyCloseComplete?: (result: EarlyCloseExecutionResult) => void;
   embeddedPreview?: boolean;
   cleanMiniMode?: boolean;
+  miniOverlayConfig?: {
+    transparentBg?: boolean;
+    showGrid?: boolean;
+    showCrosshair?: boolean;
+    axisFontScalePct?: number;
+    timerOpacityPct?: number;
+    timerScalePct?: number;
+    buyCandleColor?: string;
+    sellCandleColor?: string;
+  };
 }
 
 const MONTH_SHORT = [
@@ -249,6 +259,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   onEarlyCloseComplete,
   embeddedPreview = false,
   cleanMiniMode = false,
+  miniOverlayConfig,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -258,6 +269,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   embeddedPreviewRef.current = isEmbedded;
   const cleanMiniModeRef = useRef(cleanMiniMode);
   cleanMiniModeRef.current = cleanMiniMode;
+  const miniOverlayConfigRef = useRef(miniOverlayConfig);
+  miniOverlayConfigRef.current = miniOverlayConfig;
   const { settings, t } = useSettings();
   const bgImgRef = useRef<{ src: string | null; img: HTMLImageElement | null; ready: boolean }>({
     src: null,
@@ -1092,7 +1105,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         Math.min(1, (cam.targetPitch - minPitch) / Math.max(0.01, maxPitch - minPitch))
       );
       const yExpand = Math.max(0, Math.min(1, (zoomFrac - 0.12) / 0.88));
-      const timeBandPx = oscH > 20 ? 0 : 26;
+      const timeBandPx = oscH > 20 ? 0 : cleanMiniModeRef.current ? 12 : 26;
       const plotH = Math.max(cleanMiniModeRef.current ? 96 : 120, mainH - timeBandPx);
       // Safe clearances covering PairTabsBar (desktop ~60px) / mobile top stack (~46px) & bottom controls/time axis
       const safeTopFloorPx = cleanMiniModeRef.current
@@ -1663,11 +1676,18 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ? '#242B40'
         : '#1C1F2D';
 
-      // 1. Background (exact uniform solid #1C1F2D in dark theme)
-      ctx.fillStyle = chartBgHex;
-      ctx.fillRect(0, 0, width, height);
+      const miniCfg = cleanMiniModeRef.current ? miniOverlayConfigRef.current : undefined;
+      const miniTransparentBg = cleanMiniModeRef.current && miniCfg?.transparentBg !== false;
 
-      if (bgImgRef.current.ready && bgImgRef.current.img) {
+      // 1. Background (transparent in cleanMiniMode so animated rain video flows behind candles)
+      if (miniTransparentBg) {
+        ctx.clearRect(0, 0, width, height);
+      } else {
+        ctx.fillStyle = chartBgHex;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      if (!miniTransparentBg && bgImgRef.current.ready && bgImgRef.current.img) {
         const bgImg = bgImgRef.current.img;
         const imgAspect = bgImg.width / Math.max(1, bgImg.height);
         const boxAspect = width / Math.max(1, height);
@@ -1692,8 +1712,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
       const isNarrowMobile = width < 768;
 
-      // 1b. Animated "DEMO" Watermark (behind grid lines & candlesticks, clipped to plot area)
-      if (accMode === 'demo') {
+      // 1b. Animated "DEMO" Watermark (skip in cleanMiniMode so background stays spotless)
+      if (accMode === 'demo' && !cleanMiniModeRef.current) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, 0, width, plotHeight);
@@ -1791,8 +1811,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       const firstGridTime = Math.floor(leftTimeMs / timeGridMs) * timeGridMs;
       const firstGridPrice = Math.floor(bottomPrice / priceGridStep) * priceGridStep;
 
-      // 2. Grid lines — locked to candle coordinates strictly BEHIND all candles with pixel snapping
-      if (cfg.gridOpacity > 0) {
+      // 2. Grid lines — disabled by default in cleanMiniMode for an ultra-clean canvas over video
+      const showGridLines = cleanMiniModeRef.current ? Boolean(miniCfg?.showGrid) : cfg.gridOpacity > 0;
+      if (showGridLines) {
         const isHiDpi = dpr >= 2;
         ctx.lineWidth = isHiDpi ? 0.5 : 1;
         if (isLightTheme) {
@@ -2124,7 +2145,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           if (cx < -candleWidth - 10 || cx > width + candleWidth + 10) continue;
 
           const isBull = c.close >= c.open;
-          const color = isBull ? cfg.upCandleColor : cfg.downCandleColor;
+          const miniCfgC = cleanMiniModeRef.current ? miniOverlayConfigRef.current : undefined;
+          const color = cleanMiniModeRef.current
+            ? isBull
+              ? (miniCfgC?.buyCandleColor ?? '#29A3FF')
+              : (miniCfgC?.sellCandleColor ?? '#FFFFFF')
+            : isBull
+              ? cfg.upCandleColor
+              : cfg.downCandleColor;
           const yHigh = priceToY(c.high);
           const yLow = priceToY(c.low);
           const yOpen = priceToY(c.open);
@@ -2149,7 +2177,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             const useRefBear = !isBull && color.toUpperCase() === '#DB4635';
             const innerFill = useRefBear ? '#C84235' : color;
 
-            const addDepth = !cfg.performanceMode && !isLightTheme && candleWidth >= 4;
+            const addDepth =
+              !cleanMiniModeRef.current && !cfg.performanceMode && !isLightTheme && candleWidth >= 4;
             if (addDepth) {
               ctx.save();
               ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
@@ -2166,7 +2195,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             ctx.stroke();
 
             if (style === 'hollow' && isBull) {
-              ctx.fillStyle = chartBgHex;
+              ctx.fillStyle = cleanMiniModeRef.current ? 'rgba(6, 16, 42, 0.92)' : chartBgHex;
               ctx.fillRect(leftX, topY, candleWidth, bodyH);
               ctx.strokeStyle = color;
               ctx.lineWidth = 1.5;
@@ -3007,8 +3036,16 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
       resultCloseHitboxesRef.current = hitboxes;
 
-      // 9. Hover Crosshair lines (desktop mouse only — never shown on mobile/touch)
-      const showDesktopCrosshair = isDesktopChart && !ptr.isTouch && ptr.inside && ptr.hoverX >= 0 && ptr.hoverY >= 0 && ptr.hoverY <= plotHeight;
+      // 9. Hover Crosshair lines (suppressed in cleanMiniMode unless explicitly enabled; never shown on mobile/touch)
+      const allowMiniCrosshair = cleanMiniModeRef.current ? Boolean(miniCfg?.showCrosshair) : true;
+      const showDesktopCrosshair =
+        allowMiniCrosshair &&
+        isDesktopChart &&
+        !ptr.isTouch &&
+        ptr.inside &&
+        ptr.hoverX >= 0 &&
+        ptr.hoverY >= 0 &&
+        ptr.hoverY <= plotHeight;
       if (showDesktopCrosshair) {
         ctx.save();
         ctx.strokeStyle = isLightTheme
@@ -3051,8 +3088,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       // Keep the entire plotting area background uniform #1C1F2D (no right-edge gradient)
       const gradRgb = isLightTheme ? '247, 249, 252' : isTwilightTheme ? '36, 43, 64' : '28, 31, 45';
 
-      // Keep the bottom time-axis strip solid chart background (never transparent, no gridlines/candles bleed)
-      if (timeAxisBandH > 0) {
+      // Keep the bottom time-axis strip transparent in cleanMiniMode over video so rain flows edge-to-edge
+      if (miniTransparentBg) {
+        const bottomFade = ctx.createLinearGradient(0, Math.max(0, plotHeight - 4), 0, height);
+        bottomFade.addColorStop(0, 'rgba(10, 14, 22, 0)');
+        bottomFade.addColorStop(1, 'rgba(10, 14, 22, 0.28)');
+        ctx.fillStyle = bottomFade;
+        ctx.fillRect(0, Math.max(0, plotHeight - 4), width, height - Math.max(0, plotHeight - 4));
+      } else if (timeAxisBandH > 0) {
         ctx.fillStyle = chartBgHex;
         ctx.fillRect(0, plotHeight, width, height - plotHeight);
       } else {
@@ -3064,30 +3107,37 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.fillRect(0, height - 30, width, 30);
       }
 
+      const miniAxisScale = cleanMiniModeRef.current
+        ? Math.max(0.4, Math.min(1, (miniCfg?.axisFontScalePct ?? 50) / 100))
+        : 1;
+      const axisFontPx = Math.max(5, Math.round(11 * miniAxisScale * 10) / 10);
+
+      // Right-side Price Round Numbers (50% smaller & tight to right edge in cleanMiniMode)
       ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.font = '300 11px "Roboto", Arial, Helvetica, sans-serif';
+      ctx.globalAlpha = cleanMiniModeRef.current ? 0.85 : 1;
+      ctx.font = `${cleanMiniModeRef.current ? '400' : '300'} ${axisFontPx}px "Roboto", Arial, Helvetica, sans-serif`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
       ctx.fillStyle = isLightTheme ? '#3E4863' : '#E6ECF7';
-      const rightTextX = Math.round(width - 8);
+      const rightTextX = Math.round(width - (cleanMiniModeRef.current ? 2 : 8));
       for (let i = 0; ; i++) {
         const pr = firstGridPrice + i * priceGridStep;
         if (pr > topPrice + priceGridStep) break;
         const gy = priceToY(pr);
-        if (gy < 18 || gy > plotHeight - 4) continue;
-        ctx.fillText(pr.toFixed(p.decimals), rightTextX, Math.round(gy - 5));
+        if (gy < (cleanMiniModeRef.current ? 10 : 18) || gy > plotHeight - 2) continue;
+        ctx.fillText(pr.toFixed(p.decimals), rightTextX, Math.round(gy - (cleanMiniModeRef.current ? 2 : 5)));
       }
       ctx.restore();
 
+      // Bottom Time Labels (50% smaller & pushed tight to bottom edge in cleanMiniMode)
       ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.font = '300 11px "Roboto", Arial, Helvetica, sans-serif';
+      ctx.globalAlpha = cleanMiniModeRef.current ? 0.85 : 1;
+      ctx.font = `${cleanMiniModeRef.current ? '400' : '300'} ${axisFontPx}px "Roboto", Arial, Helvetica, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const leftLabelPad = isNarrowMobile ? 22 : 28;
-      const rightLabelPad = isNarrowMobile ? 22 : 62;
-      const timeTextY = Math.round(height - 13);
+      ctx.textBaseline = cleanMiniModeRef.current ? 'bottom' : 'middle';
+      const leftLabelPad = cleanMiniModeRef.current ? 12 : isNarrowMobile ? 22 : 28;
+      const rightLabelPad = cleanMiniModeRef.current ? 26 : isNarrowMobile ? 22 : 62;
+      const timeTextY = Math.round(height - (cleanMiniModeRef.current ? 2 : 13));
       for (let i = 0; ; i++) {
         const t = firstGridTime + i * timeGridMs;
         if (t > cam.rightTimeMs + timeGridMs) break;
@@ -3105,21 +3155,40 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       }
       ctx.restore();
 
-      // Live Candle Countdown Pill matching uploaded MP4 video (clean oval numerals, exact 1s tick, rides on price line)
+      // Live Candle Countdown Pill (smaller & 20% lower opacity in cleanMiniMode)
       const candleElapsedMs = Math.max(0, liveNowMs - live.time);
       const candleRemSec = Math.max(
         0,
         Math.floor((ivMs - 1 - (candleElapsedMs % ivMs)) / 1000)
       );
       const candleTimerText = formatMmSs(candleRemSec);
-      const timerX = liveX + candleWidth / 2 + Math.max(14, Math.round(candleWidth * 0.42));
-      const timerY = Math.max(14, Math.min(plotHeight - 14, exactCloseY));
-      if (timerX > 10 && timerX < width - 70 && exactCloseY > 6 && exactCloseY < plotHeight - 6) {
+      const miniTimerScale = cleanMiniModeRef.current
+        ? Math.max(0.5, Math.min(1, (miniCfg?.timerScalePct ?? 72) / 100))
+        : 1;
+      const miniTimerAlpha = cleanMiniModeRef.current
+        ? Math.max(0.2, Math.min(1, (miniCfg?.timerOpacityPct ?? 80) / 100))
+        : 1;
+      const timerGap = cleanMiniModeRef.current
+        ? Math.max(6, Math.round(candleWidth * 0.25))
+        : Math.max(14, Math.round(candleWidth * 0.42));
+      const timerX = liveX + candleWidth / 2 + timerGap;
+      const timerY = Math.max(
+        cleanMiniModeRef.current ? 8 : 14,
+        Math.min(plotHeight - (cleanMiniModeRef.current ? 8 : 14), exactCloseY)
+      );
+      if (
+        timerX > (cleanMiniModeRef.current ? 4 : 10) &&
+        timerX < width - (cleanMiniModeRef.current ? 34 : 70) &&
+        exactCloseY > 4 &&
+        exactCloseY < plotHeight - 4
+      ) {
         ctx.save();
-        ctx.font = '600 9.5px "Plus Jakarta Sans", -apple-system, sans-serif';
-        const tw = Math.ceil(ctx.measureText('00:00').width) + 10;
-        const th = 16;
-        drawRoundedBox(ctx, timerX, timerY - th / 2, tw, th, 3);
+        ctx.globalAlpha = miniTimerAlpha;
+        const timerFontPx = Math.max(5.5, Math.round(9.5 * miniTimerScale * 10) / 10);
+        ctx.font = `600 ${timerFontPx}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+        const tw = Math.ceil(ctx.measureText('00:00').width) + Math.round(10 * miniTimerScale);
+        const th = Math.max(9, Math.round(16 * miniTimerScale));
+        drawRoundedBox(ctx, timerX, timerY - th / 2, tw, th, cleanMiniModeRef.current ? 2 : 3);
         ctx.fillStyle = isLightTheme ? '#E3E8F2' : '#30364A';
         ctx.fill();
         ctx.fillStyle = isLightTheme ? '#1C1F2D' : '#DCE2F0';
@@ -3129,13 +3198,16 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.restore();
       }
 
-      if (exactCloseY > 10 && exactCloseY < plotHeight - 10) {
+      if (exactCloseY > (cleanMiniModeRef.current ? 6 : 10) && exactCloseY < plotHeight - (cleanMiniModeRef.current ? 6 : 10)) {
         const priceLabel = curPrice.toFixed(p.decimals);
         ctx.save();
-        ctx.font = '700 11px "Roboto", Arial, Helvetica, sans-serif';
-        const pw = ctx.measureText(priceLabel).width + 14;
-        const px = width - pw - 4;
-        drawRoundedBox(ctx, px, exactCloseY - 10, pw, 20, 4);
+        const badgeScale = cleanMiniModeRef.current ? Math.max(0.55, miniAxisScale + 0.08) : 1;
+        const badgeFontPx = Math.max(6, Math.round(11 * badgeScale * 10) / 10);
+        ctx.font = `700 ${badgeFontPx}px "Roboto", Arial, Helvetica, sans-serif`;
+        const pw = ctx.measureText(priceLabel).width + (cleanMiniModeRef.current ? 6 : 14);
+        const ph = cleanMiniModeRef.current ? Math.max(10, Math.round(20 * badgeScale)) : 20;
+        const px = width - pw - (cleanMiniModeRef.current ? 1 : 4);
+        drawRoundedBox(ctx, px, exactCloseY - ph / 2, pw, ph, cleanMiniModeRef.current ? 2 : 4);
         ctx.fillStyle = '#0095FF';
         ctx.fill();
         ctx.fillStyle = '#FFFFFF';
@@ -4029,7 +4101,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const sentimentGreen = pair.sentimentBuy;
 
   return (
-    <div className="flex-1 flex min-h-0 min-w-0 bg-[#1C1F2D] relative overflow-hidden select-none">
+    <div
+      className={`flex-1 flex min-h-0 min-w-0 ${
+        cleanMiniMode ? 'bg-transparent' : 'bg-[#1C1F2D]'
+      } relative overflow-hidden select-none`}
+    >
       {/* Left Market Sentiment Vertical Bar (Desktop / Windows only, aligned below '+' button) */}
       {!isEmbedded && (
       <div className="hidden md:flex w-[42px] shrink-0 flex-col items-center pt-[56px] pb-1.5 z-20 bg-[#1C1F2D]">
@@ -4063,7 +4139,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       {/* Main Chart Viewport */}
       <div
         ref={containerRef}
-        className="flex-1 relative min-w-0 h-full bg-[#1C1F2D] overflow-hidden touch-none overscroll-none"
+        className={`flex-1 relative min-w-0 h-full ${
+          cleanMiniMode ? 'bg-transparent' : 'bg-[#1C1F2D]'
+        } overflow-hidden touch-none overscroll-none`}
       >
         <canvas
           ref={canvasRef}

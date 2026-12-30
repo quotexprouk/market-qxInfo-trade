@@ -1,0 +1,32 @@
+{
+  "id": "/otc_data",
+  "name": "OTC DATA PROGRAMING",
+  "short_name": "OTC DATA",
+  "description": "Standalone OTC Data control and live chart settings dashboard.",
+  "start_url": "/otc_data",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#161925",
+  "background_color": "#161925",
+  "icons": [
+    {
+      "src": "/otc-pwa-192x192.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/otc-pwa-512x512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/otc-pwa-maskable-512x512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

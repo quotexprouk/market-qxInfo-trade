@@ -23,8 +23,14 @@ import {
   getMatchedAdminKey,
   type AdminAccessKey,
 } from './utils/adminRoute';
+import {
+  applyOtcDataDocumentBranding,
+  getMatchedOtcDataKey,
+  type OtcDataAccessKey,
+} from './utils/otcDataRoute';
 import { installBackNavigationGuard, useBackHandler } from './utils/backNavigation';
 import { AdminDashboardShell } from './components/AdminDashboardShell';
+import { AdvanceDataDashboard } from './components/AdvanceDataDashboard';
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
   AccountMode,
@@ -1359,18 +1365,22 @@ function AppWorkspace() {
   const [adminRouteKey, setAdminRouteKey] = useState<AdminAccessKey | null>(() =>
     getMatchedAdminKey()
   );
+  const [otcDataRouteKey, setOtcDataRouteKey] = useState<OtcDataAccessKey | null>(() =>
+    getMatchedOtcDataKey()
+  );
   const isAdminAppMode = adminRouteKey !== null;
+  const isOtcDataAppMode = !isAdminAppMode && otcDataRouteKey !== null;
   const [brokerMaintenanceCfg, setBrokerMaintenanceCfg] = useState<CloudBrokerMaintenanceConfig>(
     () => getBrokerMaintenanceConfig()
   );
   const [bannerDismissedText, setBannerDismissedText] = useState<string>('');
   useEffect(() => {
-    // Do NOT trigger automatic Broker Maintenance Firestore reads on Admin Panel routes.
-    if (isAdminAppMode) return;
+    // Do NOT trigger automatic Broker Maintenance Firestore reads on Admin Panel / OTC Data routes.
+    if (isAdminAppMode || isOtcDataAppMode) return;
     return subscribeBrokerMaintenanceState((next) => {
       setBrokerMaintenanceCfg(next);
     });
-  }, [isAdminAppMode]);
+  }, [isAdminAppMode, isOtcDataAppMode]);
   const [authResolved, setAuthResolved] = useState<boolean>(false);
   const [adminCheckResolved, setAdminCheckResolved] = useState<boolean>(false);
   const [adminSubView, setAdminSubView] = useState<'dashboard' | 'vipMembers' | 'advancedCharts'>(
@@ -1380,6 +1390,7 @@ function AppWorkspace() {
   useEffect(() => {
     const syncRoute = () => {
       setAdminRouteKey(getMatchedAdminKey());
+      setOtcDataRouteKey(getMatchedOtcDataKey());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -1394,8 +1405,14 @@ function AppWorkspace() {
   }, []);
 
   useEffect(() => {
-    applyAdminDocumentBranding(isAdminAppMode, adminRouteKey);
-  }, [isAdminAppMode, adminRouteKey]);
+    if (isAdminAppMode) {
+      applyAdminDocumentBranding(true, adminRouteKey);
+    } else if (isOtcDataAppMode) {
+      applyOtcDataDocumentBranding(true, otcDataRouteKey);
+    } else {
+      applyAdminDocumentBranding(false, null);
+    }
+  }, [isAdminAppMode, adminRouteKey, isOtcDataAppMode, otcDataRouteKey]);
 
   // Unified single-step hardware/browser Back button support across Website & Admin Panel
   const sidebarHistoryRef = useRef<SidebarSection[]>([]);
@@ -4363,6 +4380,7 @@ function AppWorkspace() {
     }
   }, [authUid]);
 
+  const prevCloudAdvEnabledRef = useRef<boolean | null>(null);
   const applyCloudAdvancedChartsConfig = useCallback(
     (cloudCfg: CloudAdvancedChartsConfig | null) => {
       if (!cloudCfg) return;
@@ -4390,6 +4408,47 @@ function AppWorkspace() {
         window.localStorage.setItem('qx_advanced_charts_config_v1', JSON.stringify(merged));
       } catch {
         // ignore storage quota
+      }
+
+      const prevEnabled = prevCloudAdvEnabledRef.current;
+      prevCloudAdvEnabledRef.current = merged.enabled;
+
+      // Sync chart overlay ON/OFF state directly with dashboard toggle
+      if (!merged.enabled) {
+        setMiniAdvanceChartOpen(false);
+        try {
+          window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+          window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+        } catch {
+          // ignore storage errors
+        }
+      } else {
+        const versionKey = String(merged.updatedAtMs || 0);
+        let dismissedVersion = '';
+        try {
+          dismissedVersion = window.localStorage.getItem('qx_mini_advance_chart_dismissed_at_v1') || '';
+        } catch {
+          // ignore storage errors
+        }
+        const toggledOn = prevEnabled === false;
+        const freshDashboardUpdate = (merged.updatedAtMs ?? 0) > 0 && dismissedVersion !== versionKey;
+        if (toggledOn || freshDashboardUpdate) {
+          setMiniAdvanceChartOpen(true);
+          try {
+            window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
+            window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+        if (!merged.allowUserStyleChange) {
+          setMiniAdvanceChartStyle(merged.defaultChartStyle);
+          try {
+            window.localStorage.setItem('qx_mini_advance_chart_style_v1', merged.defaultChartStyle);
+          } catch {
+            // ignore storage errors
+          }
+        }
       }
     },
     []
@@ -4459,7 +4518,7 @@ function AppWorkspace() {
     };
   }, [isAdminAppMode, demoAuthSession]);
 
-  // Advanced Charts live listener only on trading app (Admin Dashboard refreshes manually)
+  // Advanced Charts live listener on trading app & Advance Data dashboard (Admin Dashboard refreshes manually)
   useEffect(() => {
     if (isAdminAppMode || !authUid || !authEmailVerified) return;
     const unsubAdv = subscribeAdvancedChartsConfig(
@@ -4470,6 +4529,24 @@ function AppWorkspace() {
     );
     return () => unsubAdv();
   }, [isAdminAppMode, authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
+
+  // Instant same-browser cross-tab sync for Advance Chart ON/OFF & candle offset
+  useEffect(() => {
+    if (isAdminAppMode) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'qx_advanced_charts_config_v1' || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as CloudAdvancedChartsConfig;
+        if (parsed && typeof parsed === 'object') {
+          applyCloudAdvancedChartsConfig(parsed);
+        }
+      } catch {
+        // ignore malformed storage entry
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isAdminAppMode, applyCloudAdvancedChartsConfig]);
 
   const latestCloudGlobalRefresh = useMemo(() => {
     let maxAtMs = 0;
@@ -9143,6 +9220,24 @@ function AppWorkspace() {
       } catch {
         // ignore storage quota
       }
+      // Immediately reflect ON/OFF toggle on the active chart overlay in this window too
+      if (!normalized.enabled) {
+        setMiniAdvanceChartOpen(false);
+        try {
+          window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+          window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+        } catch {
+          // ignore storage errors
+        }
+      } else {
+        setMiniAdvanceChartOpen(true);
+        try {
+          window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
+          window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+        } catch {
+          // ignore storage errors
+        }
+      }
 
       if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
         return {
@@ -9302,6 +9397,15 @@ function AppWorkspace() {
         return;
       }
       setAdminSubView('dashboard');
+      return;
+    }
+    if (sec === 'advanceControl') {
+      try {
+        window.history.pushState({}, '', '/otc_data');
+      } catch {
+        // ignore history errors
+      }
+      setOtcDataRouteKey('otc_data');
       return;
     }
     if (sec === 'advancedCharts') {
@@ -9524,6 +9628,7 @@ function AppWorkspace() {
     activeSidebarSection === 'trades' ||
     activeSidebarSection === 'vipIndicators' ||
     activeSidebarSection === 'advancedCharts' ||
+    activeSidebarSection === 'advanceControl' ||
     activeSidebarSection === 'vipMembers' ||
     activeSidebarSection === 'vipAccess';
 
@@ -10721,6 +10826,46 @@ function AppWorkspace() {
     );
   };
 
+  if (isOtcDataAppMode && otcDataRouteKey) {
+    return (
+      <AdvanceDataDashboard
+        isStandaloneApp
+        matchedRouteKey={otcDataRouteKey}
+        authEmail={authEmail}
+        isSuperAdmin={isSuperAdmin}
+        superAdminEmail={CLOUD_ADMIN_EMAIL}
+        config={advancedChartsConfig}
+        allPairs={allPairsWithPayouts}
+        currencySymbol={currencyCfg.symbol}
+        utcNowMs={utcNowMs}
+        loadingConfig={adminAdvChartsLoading}
+        onRefreshConfig={handleRefreshAdvancedChartsConfig}
+        onSaveConfig={handleSaveAdvancedChartsConfig}
+        onBackToSignals={() => {
+          try {
+            window.history.pushState({}, '', '/');
+          } catch {
+            // ignore history errors
+          }
+          setOtcDataRouteKey(null);
+          setActiveSidebarSection('trade');
+        }}
+        onBackToTrade={() => {
+          try {
+            window.history.pushState({}, '', '/');
+          } catch {
+            // ignore history errors
+          }
+          setOtcDataRouteKey(null);
+          if (advancedChartsConfig.enabled) {
+            setMiniAdvanceChartOpen(true);
+          }
+          setActiveSidebarSection('trade');
+        }}
+      />
+    );
+  }
+
   if (isAdminAppMode && adminRouteKey) {
     const adminPendingDepositsCount = adminDepositRequests.filter((d) => d.status === 'pending').length;
     const adminPendingWithdrawalsCount = adminWithdrawalRequests.filter((w) => w.status === 'pending').length;
@@ -10807,6 +10952,7 @@ function AppWorkspace() {
               try {
                 window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
                 window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
               } catch {
                 // Ignore storage error
               }
@@ -11597,12 +11743,38 @@ function AppWorkspace() {
                     try {
                       window.localStorage.setItem('qx_mini_advance_chart_open_v1', '1');
                       window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                      window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
                     } catch {
                       // ignore storage errors
                     }
                     handleSidebarSelect('trade');
                   }}
                   onBackToTrade={() => handleSidebarSelect('trade')}
+                />
+              )}
+
+              {activeSidebarSection === 'advanceControl' && (
+                <AdvanceDataDashboard
+                  authEmail={authEmail}
+                  isSuperAdmin={isSuperAdmin}
+                  superAdminEmail={CLOUD_ADMIN_EMAIL}
+                  config={advancedChartsConfig}
+                  allPairs={allPairsWithPayouts}
+                  currencySymbol={currencyCfg.symbol}
+                  utcNowMs={utcNowMs}
+                  loadingConfig={adminAdvChartsLoading}
+                  onRefreshConfig={handleRefreshAdvancedChartsConfig}
+                  onSaveConfig={handleSaveAdvancedChartsConfig}
+                  onBackToSignals={() => {
+                    setMoreInitialSubMode('signals');
+                    handleSidebarSelect('more');
+                  }}
+                  onBackToTrade={() => {
+                    if (advancedChartsConfig.enabled) {
+                      setMiniAdvanceChartOpen(true);
+                    }
+                    handleSidebarSelect('trade');
+                  }}
                 />
               )}
 
@@ -11936,19 +12108,38 @@ function AppWorkspace() {
                   </span>
                 </div>
               )}
-            {miniAdvanceChartOpen && effectiveAdvancedChartsAllowed && (
+            {miniAdvanceChartOpen &&
+              advancedChartsConfig.enabled &&
+              effectiveAdvancedChartsAllowed && (
                 <MiniAdvanceChartOverlay
                   pair={activePair}
                   allPairs={allPairsWithPayouts}
                   currencySymbol={currencyCfg.symbol}
                   timeframe={timeframe}
-                  chartStyle={miniAdvanceChartStyle ?? advancedChartsConfig.defaultChartStyle}
+                  chartStyle={
+                    advancedChartsConfig.allowUserStyleChange
+                      ? (miniAdvanceChartStyle ?? advancedChartsConfig.defaultChartStyle)
+                      : advancedChartsConfig.defaultChartStyle
+                  }
                   advanceCandles={advancedChartsConfig.advanceCandles}
                   utcNowMs={utcNowMs}
+                  userLabel={authEmail ? authEmail.split('@')[0] : undefined}
+                  onOpenControlSettings={() => {
+                    try {
+                      window.history.pushState({}, '', '/otc_data');
+                    } catch {
+                      // ignore history errors
+                    }
+                    setOtcDataRouteKey('otc_data');
+                  }}
                   onClose={() => {
                     setMiniAdvanceChartOpen(false);
                     try {
                       window.localStorage.setItem('qx_mini_advance_chart_open_v1', '0');
+                      window.localStorage.setItem(
+                        'qx_mini_advance_chart_dismissed_at_v1',
+                        String(advancedChartsConfig.updatedAtMs || 0)
+                      );
                     } catch {
                       // ignore storage errors
                     }
@@ -12282,6 +12473,7 @@ function AppWorkspace() {
               activeSidebarSection === 'vipMembers' ||
               activeSidebarSection === 'vipIndicators' ||
               activeSidebarSection === 'advancedCharts' ||
+              activeSidebarSection === 'advanceControl' ||
               activeSidebarSection === 'vipAccess'
             ) {
               setActiveSidebarSection('trade');

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CloudBrokerMaintenanceConfig } from '../firebase';
 import { isStandaloneAdminUrl } from '../utils/adminRoute';
+import { isStandaloneOtcDataUrl } from '../utils/otcDataRoute';
 import {
   getBrokerMaintenanceConfig,
   isBrokerMaintenanceEffectivelyActive,
@@ -33,6 +34,8 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
   children,
 }) => {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isStandaloneAdminUrl());
+  const [isOtcDataRoute, setIsOtcDataRoute] = useState<boolean>(() => isStandaloneOtcDataUrl());
+  const isBypassedRoute = isAdminRoute || isOtcDataRoute;
   const [lockState, setLockState] = useState<FirestoreQuotaLockState>(() =>
     getFirestoreQuotaLockState()
   );
@@ -43,7 +46,10 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
-    const syncRoute = () => setIsAdminRoute(isStandaloneAdminUrl());
+    const syncRoute = () => {
+      setIsAdminRoute(isStandaloneAdminUrl());
+      setIsOtcDataRoute(isStandaloneOtcDataUrl());
+    };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => {
@@ -63,18 +69,18 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
   }, []);
 
   useEffect(() => {
-    // Do NOT auto-read or listen to Broker Maintenance config on Admin Panel routes.
-    if (isAdminRoute) return;
+    // Do NOT auto-read or listen to Broker Maintenance config on standalone Admin / OTC Data routes.
+    if (isBypassedRoute) return;
     const unsubBroker = subscribeBrokerMaintenanceState((nextCfg) => {
       setBrokerConfig(nextCfg);
     });
     return () => {
       unsubBroker();
     };
-  }, [isAdminRoute]);
+  }, [isBypassedRoute]);
 
   const hasLiveCountdown =
-    !isAdminRoute &&
+    !isBypassedRoute &&
     !lockState.active &&
     brokerConfig.maintenanceEnabled &&
     brokerConfig.estimatedReturnAtMs > 0;
@@ -100,8 +106,8 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
     }
   }, []);
 
-  // Admin Dashboard MUST stay open at all times (even if quota exhausted or maintenance ON)
-  if (isAdminRoute) {
+  // Standalone Admin & OTC Data Dashboards stay open at all times
+  if (isBypassedRoute) {
     return <>{children}</>;
   }
 
