@@ -260,6 +260,10 @@ export interface AccountProfileState {
   timezone: string;
   uploadedDocName: string | null;
   avatarUrl?: string | null;
+  withdrawalFirstName?: string;
+  withdrawalLastName?: string;
+  withdrawalReceiveType?: string;
+  withdrawalAccountDetails?: string;
 }
 
 interface AccountPageProps {

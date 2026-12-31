@@ -29,6 +29,7 @@ import {
   orderBy,
   query,
   QueryDocumentSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
@@ -518,6 +519,10 @@ export interface CloudUserProfile {
   dob?: string;
   address?: string;
   personalInfoLocked?: boolean;
+  withdrawalFirstName?: string;
+  withdrawalLastName?: string;
+  withdrawalReceiveType?: string;
+  withdrawalAccountDetails?: string;
   updatedAtMs?: number;
 }
 
@@ -3035,6 +3040,136 @@ export async function superAdminReviewWithdrawalRequest(input: {
   }
 }
 
+export interface AdminReviewWithdrawalResult {
+  status: WithdrawalRequestStatus;
+  refunded: boolean;
+  didRefundNow: boolean;
+  refundAmount: number;
+  accountUid?: string;
+  newLiveBalance?: number;
+  reviewedByEmail: string;
+  reviewedAtMs: number;
+  adminNote: string;
+}
+
+export async function adminReviewWithdrawalWithRefund(input: {
+  requestId: string;
+  accountUid?: string;
+  ownerUid?: string;
+  status: WithdrawalRequestStatus;
+  adminNote?: string;
+  refundLiveBalance?: boolean;
+}): Promise<AdminReviewWithdrawalResult> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+  if (!isVerifiedSuperAdmin(user)) throw new Error('SUPER_ADMIN_ONLY');
+
+  const cleanRequestId = sanitizeDocId(input.requestId, '');
+  if (!cleanRequestId) throw new Error('INVALID_REQUEST_ID');
+
+  const cleanNote = (input.adminNote ?? '').trim().slice(0, 300);
+  const reviewerEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+  const nowMs = Date.now();
+  const requestRef = doc(db, WITHDRAWAL_REQUESTS_COLLECTION, cleanRequestId);
+  const path = `${WITHDRAWAL_REQUESTS_COLLECTION}/${cleanRequestId}`;
+
+  let resolvedAccountUid = input.accountUid ? sanitizeDocId(input.accountUid, '') : '';
+  if (input.status === 'failed' && input.refundLiveBalance) {
+    try {
+      let found = false;
+      if (resolvedAccountUid) {
+        const snap = await getDoc(doc(db, WALLET_ACCOUNTS_COLLECTION, resolvedAccountUid));
+        found = snap.exists();
+      }
+      if (!found && input.ownerUid) {
+        const q = query(
+          collection(db, WALLET_ACCOUNTS_COLLECTION),
+          where('ownerUid', '==', input.ownerUid),
+          limit(1)
+        );
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          resolvedAccountUid = snap.docs[0].id;
+        }
+      }
+    } catch {
+      // Proceed to transaction check which validates wallet existence
+    }
+  }
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const wdSnap = await tx.get(requestRef);
+      if (!wdSnap.exists()) {
+        throw new Error('WITHDRAWAL_NOT_FOUND');
+      }
+      const wdData = wdSnap.data() as Record<string, unknown>;
+      const docAlreadyRefunded = Boolean(wdData.refunded);
+      const docAmount = Math.max(0, Number(wdData.amount ?? 0));
+      const docAccountUid =
+        typeof wdData.accountUid === 'string' && wdData.accountUid.trim()
+          ? sanitizeDocId(wdData.accountUid, resolvedAccountUid)
+          : resolvedAccountUid;
+
+      const shouldRefund = Boolean(
+        input.status === 'failed' && input.refundLiveBalance && !docAlreadyRefunded && docAmount > 0
+      );
+
+      let newLiveBalance: number | undefined;
+      let refundedAccountUid: string | undefined;
+
+      if (shouldRefund) {
+        if (!docAccountUid) {
+          throw new Error('WALLET_NOT_FOUND');
+        }
+        const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, docAccountUid);
+        const walletSnap = await tx.get(walletRef);
+        if (!walletSnap.exists()) {
+          throw new Error('WALLET_NOT_FOUND');
+        }
+        const walData = walletSnap.data() as Record<string, unknown>;
+        const currentLive = Math.max(0, Number(walData.liveBalance ?? 0));
+        newLiveBalance = Math.min(100_000_000, Number((currentLive + docAmount).toFixed(2)));
+        refundedAccountUid = docAccountUid;
+
+        tx.update(walletRef, {
+          liveBalance: newLiveBalance,
+          lastAdminBalanceSetAtMs: nowMs,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const nextRefunded = shouldRefund ? true : docAlreadyRefunded;
+      tx.update(requestRef, {
+        status: input.status,
+        reviewedByEmail: reviewerEmail,
+        reviewedAtMs: nowMs,
+        adminNote: cleanNote,
+        refunded: nextRefunded,
+        updatedAt: serverTimestamp(),
+      });
+
+      return {
+        status: input.status,
+        refunded: nextRefunded,
+        didRefundNow: shouldRefund,
+        refundAmount: shouldRefund ? Number(docAmount.toFixed(2)) : 0,
+        accountUid: refundedAccountUid || docAccountUid || undefined,
+        newLiveBalance,
+        reviewedByEmail: reviewerEmail,
+        reviewedAtMs: nowMs,
+        adminNote: cleanNote,
+      };
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'WITHDRAWAL_NOT_FOUND' || error.message === 'WALLET_NOT_FOUND')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    throw error;
+  }
+}
+
 export interface SuperAdminEditWithdrawalInput {
   requestId: string;
   method: string;
@@ -3666,17 +3801,35 @@ export async function completeAutoVerifiedDepositInCloud(input: {
 
   try {
     const depositRef = doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanOrderId);
-    const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
-    const [depositSnap, walletSnap] = await Promise.all([
-      getDoc(depositRef),
-      getDoc(walletRef),
-    ]);
-
-    if (!depositSnap.exists() || !walletSnap.exists()) {
+    const depositSnap = await getDoc(depositRef);
+    if (!depositSnap.exists()) {
       return { ok: false };
     }
 
     const depData = depositSnap.data() as Record<string, unknown>;
+    let walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, cleanAccountUid);
+    let walletSnap = await getDoc(walletRef);
+
+    if (!walletSnap.exists() && typeof depData.accountUid === 'string') {
+      const fallbackAccountUid = sanitizeDocId(depData.accountUid, '');
+      if (fallbackAccountUid && fallbackAccountUid !== cleanAccountUid) {
+        walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, fallbackAccountUid);
+        walletSnap = await getDoc(walletRef);
+      }
+    }
+
+    if (!walletSnap.exists()) {
+      const canonicalWallet = await getMyCloudWalletStrict(user.uid);
+      if (canonicalWallet?.accountUid) {
+        walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, canonicalWallet.accountUid);
+        walletSnap = await getDoc(walletRef);
+      }
+    }
+
+    if (!walletSnap.exists()) {
+      return { ok: false };
+    }
+
     const walData = walletSnap.data() as Record<string, unknown>;
 
     if (depData.ownerUid !== user.uid || walData.ownerUid !== user.uid) {
@@ -4047,6 +4200,194 @@ export async function superAdminReviewDepositRequest(input: {
     await updateDoc(doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanOrderId), updatePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export interface AdminReviewDepositResult {
+  status: DepositRequestStatus;
+  balanceCredited: boolean;
+  didCreditNow: boolean;
+  alreadyAutoVerified: boolean;
+  creditAmount: number;
+  accountUid?: string;
+  newLiveBalance?: number;
+  verificationSource: DepositVerificationSource;
+  verifiedAtMs: number;
+  reviewedByEmail: string;
+  reviewedAtMs: number;
+  adminNote: string;
+}
+
+export async function adminReviewDepositWithCredit(input: {
+  orderId: string;
+  accountUid?: string;
+  ownerUid?: string;
+  status: DepositRequestStatus;
+  adminNote?: string;
+  creditLiveBalance?: boolean;
+  refundLiveBalance?: boolean;
+}): Promise<AdminReviewDepositResult> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_REQUIRED');
+  if (!isVerifiedSuperAdmin(user)) throw new Error('SUPER_ADMIN_ONLY');
+
+  const cleanOrderId = sanitizeDocId(input.orderId, '');
+  if (!cleanOrderId) throw new Error('INVALID_ORDER_ID');
+
+  const cleanNote = (input.adminNote ?? '').trim().slice(0, 300);
+  const reviewerEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL).slice(0, 160);
+  const nowMs = Date.now();
+  const depositRef = doc(db, DEPOSIT_REQUESTS_COLLECTION, cleanOrderId);
+  const path = `${DEPOSIT_REQUESTS_COLLECTION}/${cleanOrderId}`;
+
+  let resolvedAccountUid = input.accountUid ? sanitizeDocId(input.accountUid, '') : '';
+  if (input.status === 'succeeded' && input.creditLiveBalance) {
+    try {
+      let found = false;
+      if (resolvedAccountUid) {
+        const snap = await getDoc(doc(db, WALLET_ACCOUNTS_COLLECTION, resolvedAccountUid));
+        found = snap.exists();
+      }
+      if (!found && input.ownerUid) {
+        const q = query(
+          collection(db, WALLET_ACCOUNTS_COLLECTION),
+          where('ownerUid', '==', input.ownerUid),
+          limit(1)
+        );
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          resolvedAccountUid = snap.docs[0].id;
+        }
+      }
+    } catch {
+      // Proceed to transaction check which validates wallet existence
+    }
+  }
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const depSnap = await tx.get(depositRef);
+      if (!depSnap.exists()) {
+        throw new Error('DEPOSIT_NOT_FOUND');
+      }
+      const depData = depSnap.data() as Record<string, unknown>;
+      const docStatus =
+        depData.status === 'succeeded' || depData.status === 'failed' ? depData.status : 'pending';
+      const docCredited = Boolean(depData.balanceCredited);
+      const docSource: DepositVerificationSource =
+        depData.verificationSource === 'binance_auto' ||
+        depData.verificationSource === 'manual_admin'
+          ? depData.verificationSource
+          : 'waiting';
+      const docVerifiedAtMs = Math.max(0, Number(depData.verifiedAtMs ?? 0));
+      const docTotalCredit = Math.max(
+        0,
+        Number(depData.totalCredit ?? depData.amount ?? 0)
+      );
+      const docAccountUid =
+        typeof depData.accountUid === 'string' && depData.accountUid.trim()
+          ? sanitizeDocId(depData.accountUid, resolvedAccountUid)
+          : resolvedAccountUid;
+
+      // Never overwrite or double-credit a deposit that was already auto-verified by Binance Pay
+      if (
+        input.status === 'succeeded' &&
+        docStatus === 'succeeded' &&
+        docCredited &&
+        docSource === 'binance_auto'
+      ) {
+        return {
+          status: 'succeeded',
+          balanceCredited: true,
+          didCreditNow: false,
+          alreadyAutoVerified: true,
+          creditAmount: 0,
+          accountUid: docAccountUid || undefined,
+          verificationSource: 'binance_auto',
+          verifiedAtMs: docVerifiedAtMs,
+          reviewedByEmail:
+            typeof depData.reviewedByEmail === 'string' ? depData.reviewedByEmail : '',
+          reviewedAtMs: Math.max(0, Number(depData.reviewedAtMs ?? 0)),
+          adminNote: typeof depData.adminNote === 'string' ? depData.adminNote : '',
+        };
+      }
+
+      const shouldCredit = Boolean(
+        input.status === 'succeeded' &&
+          input.creditLiveBalance &&
+          !docCredited &&
+          docTotalCredit > 0
+      );
+      const isRejectAndRefund = Boolean(input.status === 'failed' && input.refundLiveBalance);
+
+      let newLiveBalance: number | undefined;
+      let creditedAccountUid: string | undefined;
+
+      if (shouldCredit) {
+        if (!docAccountUid) {
+          throw new Error('WALLET_NOT_FOUND');
+        }
+        const walletRef = doc(db, WALLET_ACCOUNTS_COLLECTION, docAccountUid);
+        const walletSnap = await tx.get(walletRef);
+        if (!walletSnap.exists()) {
+          throw new Error('WALLET_NOT_FOUND');
+        }
+        const walData = walletSnap.data() as Record<string, unknown>;
+        const currentLive = Math.max(0, Number(walData.liveBalance ?? 0));
+        newLiveBalance = Math.min(100_000_000, Number((currentLive + docTotalCredit).toFixed(2)));
+        creditedAccountUid = docAccountUid;
+
+        tx.update(walletRef, {
+          liveBalance: newLiveBalance,
+          lastAdminBalanceSetAtMs: nowMs,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const nextCredited = shouldCredit ? true : isRejectAndRefund ? false : docCredited;
+      const nextSource: DepositVerificationSource =
+        input.status === 'pending' ? 'waiting' : 'manual_admin';
+      const nextVerifiedAtMs =
+        input.status === 'succeeded'
+          ? nowMs
+          : input.status === 'pending'
+          ? 0
+          : docVerifiedAtMs;
+
+      const updatePayload: Record<string, unknown> = {
+        status: input.status,
+        verificationSource: nextSource,
+        reviewedByEmail: reviewerEmail,
+        reviewedAtMs: nowMs,
+        adminNote: cleanNote,
+        balanceCredited: nextCredited,
+        verifiedAtMs: nextVerifiedAtMs,
+        updatedAt: serverTimestamp(),
+      };
+
+      tx.update(depositRef, updatePayload);
+
+      return {
+        status: input.status,
+        balanceCredited: nextCredited,
+        didCreditNow: shouldCredit,
+        alreadyAutoVerified: false,
+        creditAmount: shouldCredit ? Number(docTotalCredit.toFixed(2)) : 0,
+        accountUid: creditedAccountUid || docAccountUid || undefined,
+        newLiveBalance,
+        verificationSource: nextSource,
+        verifiedAtMs: nextVerifiedAtMs,
+        reviewedByEmail: reviewerEmail,
+        reviewedAtMs: nowMs,
+        adminNote: cleanNote,
+      };
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'DEPOSIT_NOT_FOUND' || error.message === 'WALLET_NOT_FOUND')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    throw error;
   }
 }
 
@@ -4947,6 +5288,14 @@ export async function getMyCloudUserProfile(ownerUid: string): Promise<CloudUser
       dob: typeof d.dob === 'string' ? d.dob : undefined,
       address: typeof d.address === 'string' ? d.address : undefined,
       personalInfoLocked: Boolean(d.personalInfoLocked),
+      withdrawalFirstName:
+        typeof d.withdrawalFirstName === 'string' ? d.withdrawalFirstName : undefined,
+      withdrawalLastName:
+        typeof d.withdrawalLastName === 'string' ? d.withdrawalLastName : undefined,
+      withdrawalReceiveType:
+        typeof d.withdrawalReceiveType === 'string' ? d.withdrawalReceiveType : undefined,
+      withdrawalAccountDetails:
+        typeof d.withdrawalAccountDetails === 'string' ? d.withdrawalAccountDetails : undefined,
       updatedAtMs,
     };
   } catch (error) {
@@ -5067,6 +5416,79 @@ export async function saveMyPersonalProfile(input: {
       handleFirestoreError(error, OperationType.WRITE, profilePath);
     } catch {
       return { ok: false, lockedOnServer: Boolean(input.isIdentityVerifiedLocked) };
+    }
+  }
+}
+
+export async function saveMyWithdrawalPreferences(input: {
+  accountUid: string;
+  email: string;
+  nickname: string;
+  country: string;
+  currency: string;
+  withdrawalFirstName: string;
+  withdrawalLastName: string;
+  withdrawalReceiveType: string;
+  withdrawalAccountDetails: string;
+}): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return false;
+
+  const isAdminUser = isVerifiedCloudAdmin(user);
+  const rawCandidate = sanitizeDocId(input.accountUid, '');
+  const cleanAccountUid =
+    rawCandidate && (rawCandidate !== '91973015' || isAdminUser)
+      ? rawCandidate
+      : deriveUniqueAccountUid(user.uid);
+  const trimmedNick = input.nickname.trim();
+  const cleanNickname = (
+    !trimmedNick || (trimmedNick === '#91973015' && cleanAccountUid !== '91973015')
+      ? `#${cleanAccountUid}`
+      : trimmedNick
+  ).slice(0, 48);
+  const cleanCountry = (input.country.trim().length >= 2 ? input.country.trim() : 'Bangladesh').slice(0, 40);
+  const cleanCurrency = sanitizeCurrency(input.currency);
+  const cleanEmail = (input.email.trim() || user.email || 'user@quotex.local').slice(0, 160);
+
+  const cleanWFirst = input.withdrawalFirstName.trim().slice(0, 60);
+  const cleanWLast = input.withdrawalLastName.trim().slice(0, 60);
+  const cleanWType = input.withdrawalReceiveType.trim().slice(0, 60);
+  const cleanWDetails = input.withdrawalAccountDetails.trim().slice(0, 160);
+
+  const profileRef = doc(db, USER_PROFILES_COLLECTION, user.uid);
+  const profilePath = `${USER_PROFILES_COLLECTION}/${user.uid}`;
+  try {
+    const existingSnap = await getDoc(profileRef);
+    if (!existingSnap.exists()) {
+      await setDoc(profileRef, {
+        ownerUid: user.uid,
+        accountUid: cleanAccountUid,
+        email: cleanEmail,
+        nickname: cleanNickname,
+        country: cleanCountry,
+        currency: cleanCurrency,
+        withdrawalFirstName: cleanWFirst,
+        withdrawalLastName: cleanWLast,
+        withdrawalReceiveType: cleanWType,
+        withdrawalAccountDetails: cleanWDetails,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(profileRef, {
+        withdrawalFirstName: cleanWFirst,
+        withdrawalLastName: cleanWLast,
+        withdrawalReceiveType: cleanWType,
+        withdrawalAccountDetails: cleanWDetails,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    if (isPermissionDeniedError(error)) return false;
+    try {
+      handleFirestoreError(error, OperationType.WRITE, profilePath);
+    } catch {
+      return false;
     }
   }
 }

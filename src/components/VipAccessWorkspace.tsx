@@ -1593,6 +1593,7 @@ interface VipAccessPageProps {
   ) => Promise<{ ok: boolean; message: string }>;
   onFinancialActiveChange?: (active: boolean) => void;
   standaloneAdminMode?: boolean;
+  kpiStripSlot?: React.ReactNode;
   onRefreshDeposits?: () => Promise<void>;
   onRefreshPendingDeposits?: () => Promise<void>;
   onRefreshWithdrawals?: () => Promise<void>;
@@ -1690,6 +1691,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   onArchiveExistingApproved,
   onFinancialActiveChange,
   standaloneAdminMode = false,
+  kpiStripSlot,
   onRefreshDeposits,
   onRefreshPendingDeposits,
   onRefreshWithdrawals,
@@ -2965,6 +2967,9 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           standaloneAdminMode ? 'max-w-[1380px]' : 'max-w-[1320px]'
         }`}
       >
+        {/* KPI STRIP — strictly on main Admin Dashboard page, scrolls away naturally */}
+        {standaloneAdminMode && kpiStripSlot && <div className="min-w-0">{kpiStripSlot}</div>}
+
         {/* SEPARATE TOP HEADER SECTION */}
         <section
           className={`rounded-[12px] px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 border ${
@@ -2994,21 +2999,33 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               </div>
             )}
 
-            <div className="min-w-0">
-              <h1
-                className={`font-extrabold text-white leading-snug ${
-                  standaloneAdminMode ? 'text-[16.5px] sm:text-[19px]' : 'text-[18px] sm:text-[21px]'
-                }`}
-              >
-                {standaloneAdminMode
-                  ? 'Platform Control Modules'
-                  : 'Broker Website Admin Control'}
-              </h1>
-              <p className="text-[12px] text-[#8E9BB5] mt-0.5 leading-relaxed">
-                {standaloneAdminMode
-                  ? 'Instant live sync control across users, payments, verification, charts, and VIP access.'
-                  : 'Open any admin workspace directly from the 6 control panels below.'}
-              </p>
+            <div className="flex items-start gap-2.5 min-w-0">
+              {expandedSection !== null && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedSection(null)}
+                  aria-label="Back to all control modules"
+                  className="mt-0.5 w-[36px] h-[36px] rounded-[9px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <h1
+                  className={`font-extrabold text-white leading-snug ${
+                    standaloneAdminMode ? 'text-[16.5px] sm:text-[19px]' : 'text-[18px] sm:text-[21px]'
+                  }`}
+                >
+                  {standaloneAdminMode
+                    ? 'Platform Control Modules'
+                    : 'Broker Website Admin Control'}
+                </h1>
+                <p className="text-[12px] text-[#8E9BB5] mt-0.5 leading-relaxed">
+                  {standaloneAdminMode
+                    ? 'Instant live sync control across users, payments, verification, charts, and VIP access.'
+                    : 'Open any admin workspace directly from the 6 control panels below.'}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -5451,7 +5468,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             >
               <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
                 <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setAdvanceChartsAdminOpen(false)}
+                      aria-label="Back to Admin Dashboard"
+                      className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
                     <div className="w-[38px] h-[38px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/70 flex items-center justify-center shrink-0">
                       <CandlestickChart className="w-4 h-4 text-[#D8B8FF]" />
                     </div>
@@ -5849,7 +5874,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             >
               <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
                 <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setChartsSettingOpen(false)}
+                      aria-label="Back to Admin Dashboard"
+                      className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
                     <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/70 flex items-center justify-center shrink-0">
                       <Settings className="w-4 h-4 text-[#FCD34D]" />
                     </div>
@@ -6628,7 +6661,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             >
               <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
                 <div className="max-w-[1060px] mx-auto flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setIndicatorSettingOpen(false)}
+                      aria-label="Back to Admin Dashboard"
+                      className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
                     <div className="w-[38px] h-[38px] rounded-[8px] bg-[#122B22] border border-[#0FAF59]/70 flex items-center justify-center shrink-0">
                       <Activity className="w-4 h-4 text-[#49EA8F]" />
                     </div>
@@ -7010,7 +7051,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           >
             <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
               <div className="max-w-[1100px] mx-auto flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setAdminPermPageOpen(false)}
+                    aria-label="Back to Admin Dashboard"
+                    className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
                   <div className="w-[38px] h-[38px] rounded-[8px] bg-[#211836] border border-[#8F4DFF] flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-4 h-4 text-[#D8B8FF]" />
                   </div>
@@ -7219,7 +7268,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           >
             <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
               <div className="max-w-[1100px] mx-auto flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setNotifPageOpen(false)}
+                    aria-label="Back to Admin Dashboard"
+                    className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
                   <div className="w-[38px] h-[38px] rounded-[8px] bg-[#2B2214] border border-[#F5A623]/65 flex items-center justify-center shrink-0">
                     <Bell className="w-4 h-4 text-[#FFC470]" />
                   </div>

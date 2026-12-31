@@ -167,6 +167,15 @@ interface GlossyNeonIconProps {
   className?: string;
 }
 
+const WHITE_SQUIRCLE_VARIANTS = new Set<GlossyNeonIconVariant>([
+  'setBalance',
+  'leaderboardReset',
+  'depositService',
+  'withdrawalService',
+  'chatOwner',
+  'vipAccess',
+]);
+
 export const GlossyNeonIcon: React.FC<GlossyNeonIconProps> = ({
   variant,
   size = 42,
@@ -177,6 +186,160 @@ export const GlossyNeonIcon: React.FC<GlossyNeonIconProps> = ({
   const gradAltId = `qx-gn-a-${uid}`;
   const rimId = `qx-gn-r-${uid}`;
   const specId = `qx-gn-s-${uid}`;
+
+  if (WHITE_SQUIRCLE_VARIANTS.has(variant)) {
+    const renderWhiteSquircleGlyph = () => {
+      switch (variant) {
+        case 'setBalance':
+          return (
+            <g>
+              {/* Back card peek matching original wallet icon */}
+              <path
+                d="M27 33L61 21.5C65 20.1 69.2 22.3 70.3 26.3L72 33H27Z"
+                fill={`url(#${gradId})`}
+                opacity="0.82"
+              />
+              {/* Main rounded wallet body */}
+              <rect x="18" y="31" width="60" height="47" rx="11.5" fill={`url(#${gradId})`} />
+              {/* Wallet side clasp + dot */}
+              <rect x="57" y="45" width="26" height="19" rx="7.5" fill="#FFFFFF" />
+              <rect x="60.5" y="48.5" width="21" height="12" rx="5.5" fill={`url(#${gradId})`} />
+              <circle cx="67.5" cy="54.5" r="3.1" fill="#FFFFFF" />
+            </g>
+          );
+        case 'leaderboardReset':
+          return (
+            <g>
+              {/* Bold rounded circular reset arrow */}
+              <path
+                d="M73.5 52C73.5 65.25 62.75 76 49.5 76C36.25 76 25.5 65.25 25.5 52C25.5 38.75 36.25 28 49.5 28C59 28 67.2 33.4 71.1 41.3"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                fill="none"
+              />
+              <path
+                d="M73.5 22.5V43H53"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </g>
+          );
+        case 'depositService':
+          return (
+            <g>
+              {/* Bold rounded down arrow + tray bar */}
+              <path
+                d="M50 20V59M30 41L50 61L70 41"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+              <path
+                d="M24 76.5H76"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </g>
+          );
+        case 'withdrawalService':
+          return (
+            <g>
+              {/* Bold rounded up arrow + tray bar */}
+              <path
+                d="M50 60V21M30 39L50 19L70 39"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+              <path
+                d="M24 76.5H76"
+                stroke={`url(#${gradId})`}
+                strokeWidth="10.2"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </g>
+          );
+        case 'chatOwner':
+          return (
+            <g>
+              {/* Rounded chat bubble with tail + 3 dots */}
+              <path
+                d="M21 30C21 24.48 25.48 20 31 20H69C74.52 20 79 24.48 79 30V58C79 63.52 74.52 68 69 68H43.5L27 81C24.6 82.85 21 81.15 21 78.1V30Z"
+                fill={`url(#${gradId})`}
+              />
+              <circle cx="37" cy="44" r="4.9" fill="#FFFFFF" />
+              <circle cx="50" cy="44" r="4.9" fill="#FFFFFF" />
+              <circle cx="63" cy="44" r="4.9" fill="#FFFFFF" />
+            </g>
+          );
+        case 'vipAccess':
+          return (
+            <g>
+              {/* Bold rounded 3-peak crown + center jewel */}
+              <path
+                d="M20 36L36 49.5L50 24L64 49.5L80 36L74 69C73.4 72.3 70.5 74.8 67.1 74.8H32.9C29.5 74.8 26.6 72.3 26 69L20 36Z"
+                fill={`url(#${gradId})`}
+                stroke={`url(#${gradId})`}
+                strokeWidth="4.5"
+                strokeLinejoin="round"
+              />
+              <circle cx="50" cy="59" r="5.5" fill="#FFFFFF" />
+            </g>
+          );
+        default:
+          return null;
+      }
+    };
+
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        fill="none"
+        aria-hidden="true"
+        style={{ width: size, height: size }}
+        className={`shrink-0 pointer-events-none select-none drop-shadow-[0_2px_8px_rgba(125,0,255,0.22)] ${className}`}
+      >
+        <defs>
+          <linearGradient
+            id={gradId}
+            x1="12"
+            y1="66"
+            x2="88"
+            y2="26"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor="#F500FF" />
+            <stop offset="50%" stopColor="#7A00FF" />
+            <stop offset="100%" stopColor="#00A6FF" />
+          </linearGradient>
+        </defs>
+        {/* Pure white rounded squircle matching uploaded OTC icon & VIP Indicators */}
+        <rect
+          x="0.75"
+          y="0.75"
+          width="98.5"
+          height="98.5"
+          rx="27.25"
+          fill="#FFFFFF"
+          stroke="rgba(122, 0, 255, 0.1)"
+          strokeWidth="1.5"
+        />
+        {renderWhiteSquircleGlyph()}
+      </svg>
+    );
+  }
+
   const p = PALETTES[variant];
   const radius = Math.max(7, Math.round(size * 0.27));
 
@@ -256,74 +419,6 @@ export const GlossyNeonIcon: React.FC<GlossyNeonIconProps> = ({
             />
             <circle cx="19" cy="19" r="4.3" fill={p.core} />
             <circle cx="19" cy="19" r="2.2" fill={p.stopC} opacity="0.85" />
-          </g>
-        );
-      case 'setBalance':
-        return (
-          <g>
-            <rect x="6.5" y="11" width="25" height="17.5" rx="4.5" fill={`url(#${gradId})`} />
-            <path d="M10.5 11.2L24.8 6.8C26.5 6.3 28.2 7.3 28.6 9L29.2 11.2H10.5Z" fill={p.stopC} opacity="0.85" />
-            <rect x="21.5" y="16.5" width="11" height="6.8" rx="3" fill={p.stopC} />
-            <circle cx="25.2" cy="19.9" r="1.6" fill={p.core} />
-          </g>
-        );
-      case 'depositService':
-        return (
-          <g>
-            <g>
-              <path
-                d="M15.8 6.8H22.2V16.8H27.2L19 26.2L10.8 16.8H15.8V6.8Z"
-                fill={`url(#${gradAltId})`}
-              />
-            </g>
-            <rect x="7.5" y="27.2" width="23" height="4.2" rx="2.1" fill={`url(#${gradId})`} opacity="0.92" />
-          </g>
-        );
-      case 'withdrawalService':
-        return (
-          <g>
-            <g>
-              <path
-                d="M19 6.8L27.2 16.2H22.2V25.5H15.8V16.2H10.8L19 6.8Z"
-                fill={`url(#${gradAltId})`}
-              />
-            </g>
-            <rect x="7.5" y="27.2" width="23" height="4.2" rx="2.1" fill={`url(#${gradId})`} opacity="0.92" />
-          </g>
-        );
-      case 'leaderboardReset':
-        return (
-          <g>
-            <path
-              d="M27.6 19.2C27.6 24.05 23.66 28 18.8 28C13.94 28 10 24.05 10 19.2C10 14.35 13.94 10.4 18.8 10.4C21.8 10.4 24.45 11.9 26.05 14.2"
-              stroke={`url(#${gradAltId})`}
-              strokeWidth="4.2"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <path d="M27.8 7.5L28.5 16.2L20.1 14.8L27.8 7.5Z" fill={p.stopC} />
-          </g>
-        );
-      case 'chatOwner':
-        return (
-          <g>
-            <path
-              d="M8.5 10.5C8.5 8.57 10.07 7 12 7H26.5C28.43 7 30 8.57 30 10.5V21.5C30 23.43 28.43 25 26.5 25H16.8L10.4 30.8C9.6 31.5 8.5 30.95 8.5 29.85V10.5Z"
-              fill={`url(#${gradAltId})`}
-            />
-            <circle cx="14.5" cy="16" r="1.9" fill={p.core} />
-            <circle cx="19.3" cy="16" r="1.9" fill={p.core} />
-            <circle cx="24.1" cy="16" r="1.9" fill={p.core} />
-          </g>
-        );
-      case 'vipAccess':
-        return (
-          <g>
-            <path
-              d="M7.5 13.5L13.5 19L19 9.5L24.5 19L30.5 13.5L28 26.8C27.8 27.9 26.85 28.7 25.7 28.7H12.3C11.15 28.7 10.2 27.9 10 26.8L7.5 13.5Z"
-              fill={`url(#${gradAltId})`}
-            />
-            <circle cx="19" cy="22.8" r="2" fill="#FFFFFF" opacity="0.85" />
           </g>
         );
       default:

@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   Check,
   Copy,
@@ -42,8 +43,96 @@ interface AdminDashboardShellProps {
   onGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
   onSwitchAccount: () => Promise<void>;
   onLogout: () => Promise<void>;
+  onBack?: () => void;
+  backLabel?: string;
   children: React.ReactNode;
 }
+
+export interface AdminKpiStripProps {
+  totalUsersCount: number;
+  onlineUsersCount: number;
+  pendingDepositsCount: number;
+  pendingWithdrawalsCount: number;
+  usersLoaded?: boolean;
+  depositsLoaded?: boolean;
+  withdrawalsLoaded?: boolean;
+}
+
+export const AdminKpiStrip: React.FC<AdminKpiStripProps> = ({
+  totalUsersCount,
+  onlineUsersCount,
+  pendingDepositsCount,
+  pendingWithdrawalsCount,
+  usersLoaded = false,
+  depositsLoaded = false,
+  withdrawalsLoaded = false,
+}) => (
+  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 min-w-0">
+    <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
+      <div className="min-w-0">
+        <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
+          Total Users
+        </div>
+        <div className="text-[16px] sm:text-[21px] font-extrabold text-white tabular-nums leading-tight mt-0.5">
+          {usersLoaded ? totalUsersCount : '—'}
+        </div>
+      </div>
+      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0095FF]/14 border border-[#0095FF]/35 flex items-center justify-center shrink-0">
+        <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#64C4FF]" />
+      </div>
+    </div>
+
+    <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
+      <div className="min-w-0">
+        <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
+          Online Now
+        </div>
+        <div className="text-[16px] sm:text-[21px] font-extrabold text-[#49EA8F] tabular-nums leading-tight mt-0.5">
+          {usersLoaded ? onlineUsersCount : '—'}
+        </div>
+      </div>
+      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0FAF59]/14 border border-[#0FAF59]/35 flex items-center justify-center shrink-0">
+        <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#49EA8F]" />
+      </div>
+    </div>
+
+    <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
+      <div className="min-w-0">
+        <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
+          Pending Deposits
+        </div>
+        <div
+          className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
+            depositsLoaded && pendingDepositsCount > 0 ? 'text-[#FCD34D]' : 'text-white'
+          }`}
+        >
+          {depositsLoaded ? pendingDepositsCount : '—'}
+        </div>
+      </div>
+      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#F59E0B]/14 border border-[#F59E0B]/35 flex items-center justify-center shrink-0">
+        <ArrowDownLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D]" />
+      </div>
+    </div>
+
+    <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
+      <div className="min-w-0">
+        <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
+          Pending Withdrawals
+        </div>
+        <div
+          className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
+            withdrawalsLoaded && pendingWithdrawalsCount > 0 ? 'text-[#FF9B92]' : 'text-white'
+          }`}
+        >
+          {withdrawalsLoaded ? pendingWithdrawalsCount : '—'}
+        </div>
+      </div>
+      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#EC5543]/14 border border-[#EC5543]/35 flex items-center justify-center shrink-0">
+        <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF9B92]" />
+      </div>
+    </div>
+  </div>
+);
 
 const GoogleLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
@@ -85,6 +174,8 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
   onGoogleSignIn,
   onSwitchAccount,
   onLogout,
+  onBack,
+  backLabel = 'Back',
   children,
 }) => {
   const [signingIn, setSigningIn] = useState(false);
@@ -489,8 +580,19 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
       {/* Sticky Obsidian Command Bar */}
       <header className="relative z-20 shrink-0 border-b border-white/[0.08] bg-[#0D1220]/85 backdrop-blur-xl px-3 sm:px-6 pt-[calc(0.6rem+env(safe-area-inset-top,0px))] pb-2.5 overflow-x-hidden">
         <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-2 min-w-0">
-          {/* Brand + Role */}
+          {/* Back + Brand + Role */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label={backLabel}
+                className="h-[34px] px-2.5 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-white text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{backLabel}</span>
+              </button>
+            )}
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] sm:rounded-[11px] bg-[#1B2139] border border-white/18 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
               <img
                 src="/assets/aistudio/b9bf24571fd8591e915eabdc61aa80af_e303bfc6.jpg"
@@ -569,77 +671,8 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
         </div>
       </header>
 
-      {/* Scrollable Content Frame with Premium KPI Strip + Full VIP Access Workspace */}
+      {/* Scrollable Content Frame (KPI strip now renders strictly inside main dashboard scroll view) */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden overscroll-none">
-        {/* Live KPI Strip */}
-        <div className="shrink-0 px-3 sm:px-6 pt-2.5 sm:pt-3 pb-1 overflow-x-hidden">
-          <div className="max-w-[1380px] mx-auto grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 min-w-0">
-            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
-              <div className="min-w-0">
-                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
-                  Total Users
-                </div>
-                <div className="text-[16px] sm:text-[21px] font-extrabold text-white tabular-nums leading-tight mt-0.5">
-                  {usersLoaded ? totalUsersCount : '—'}
-                </div>
-              </div>
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0095FF]/14 border border-[#0095FF]/35 flex items-center justify-center shrink-0">
-                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#64C4FF]" />
-              </div>
-            </div>
-
-            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
-              <div className="min-w-0">
-                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
-                  Online Now
-                </div>
-                <div className="text-[16px] sm:text-[21px] font-extrabold text-[#49EA8F] tabular-nums leading-tight mt-0.5">
-                  {usersLoaded ? onlineUsersCount : '—'}
-                </div>
-              </div>
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0FAF59]/14 border border-[#0FAF59]/35 flex items-center justify-center shrink-0">
-                <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#49EA8F]" />
-              </div>
-            </div>
-
-            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
-              <div className="min-w-0">
-                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
-                  Pending Deposits
-                </div>
-                <div
-                  className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
-                    depositsLoaded && pendingDepositsCount > 0 ? 'text-[#FCD34D]' : 'text-white'
-                  }`}
-                >
-                  {depositsLoaded ? pendingDepositsCount : '—'}
-                </div>
-              </div>
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#F59E0B]/14 border border-[#F59E0B]/35 flex items-center justify-center shrink-0">
-                <ArrowDownLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D]" />
-              </div>
-            </div>
-
-            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
-              <div className="min-w-0">
-                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
-                  Pending Withdrawals
-                </div>
-                <div
-                  className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
-                    withdrawalsLoaded && pendingWithdrawalsCount > 0 ? 'text-[#FF9B92]' : 'text-white'
-                  }`}
-                >
-                  {withdrawalsLoaded ? pendingWithdrawalsCount : '—'}
-                </div>
-              </div>
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#EC5543]/14 border border-[#EC5543]/35 flex items-center justify-center shrink-0">
-                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF9B92]" />
-              </div>
-            </div>
-          </div>
-        </div>
-
         {/* Workspace Slot (Full VIP Access Control Center / Nested Admin Sub-views) */}
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden overscroll-none">{children}</div>
       </div>

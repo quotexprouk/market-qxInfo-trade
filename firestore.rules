@@ -247,6 +247,10 @@ service cloud.firestore {
         'dob',
         'address',
         'personalInfoLocked',
+        'withdrawalFirstName',
+        'withdrawalLastName',
+        'withdrawalReceiveType',
+        'withdrawalAccountDetails',
         'updatedAt'
       ]) &&
       isValidId(data.ownerUid) &&
@@ -275,6 +279,10 @@ service cloud.firestore {
       (!('dob' in data) || (data.dob is string && data.dob.size() <= 16)) &&
       (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
       (!('personalInfoLocked' in data) || data.personalInfoLocked is bool) &&
+      (!('withdrawalFirstName' in data) || (data.withdrawalFirstName is string && data.withdrawalFirstName.size() <= 60)) &&
+      (!('withdrawalLastName' in data) || (data.withdrawalLastName is string && data.withdrawalLastName.size() <= 60)) &&
+      (!('withdrawalReceiveType' in data) || (data.withdrawalReceiveType is string && data.withdrawalReceiveType.size() <= 60)) &&
+      (!('withdrawalAccountDetails' in data) || (data.withdrawalAccountDetails is string && data.withdrawalAccountDetails.size() <= 160)) &&
       data.updatedAt is timestamp;
     }
 
@@ -1272,6 +1280,10 @@ service cloud.firestore {
           'dob',
           'address',
           'personalInfoLocked',
+          'withdrawalFirstName',
+          'withdrawalLastName',
+          'withdrawalReceiveType',
+          'withdrawalAccountDetails',
           'updatedAt'
         ]);
 

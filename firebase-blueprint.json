@@ -436,6 +436,26 @@
           "type": "boolean",
           "description": "Monotonic server-locked flag set exclusively by authorized admins upon approving identity verification. Prevents ordinary users from modifying firstName, lastName, dob, or address."
         },
+        "withdrawalFirstName": {
+          "type": "string",
+          "description": "User-saved preferred first name for withdrawals, persisted across devices until manually changed.",
+          "maxLength": 60
+        },
+        "withdrawalLastName": {
+          "type": "string",
+          "description": "User-saved preferred last name for withdrawals, persisted across devices until manually changed.",
+          "maxLength": 60
+        },
+        "withdrawalReceiveType": {
+          "type": "string",
+          "description": "User-saved preferred withdrawal receive type (e.g. Binance Account ID or Email), persisted across devices until manually changed.",
+          "maxLength": 60
+        },
+        "withdrawalAccountDetails": {
+          "type": "string",
+          "description": "User-saved preferred withdrawal receiving account ID or email, persisted across devices until manually changed.",
+          "maxLength": 160
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

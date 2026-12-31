@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   CreditCard,
@@ -367,7 +368,15 @@ export const PaymentPolicyOverlay: React.FC<PaymentPolicyOverlayProps> = ({
           {/* Sticky Top Bar */}
           <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
             <div className="max-w-[1260px] mx-auto flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Back to Admin Dashboard"
+                  className="w-[36px] h-[36px] rounded-[8px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
                 <div className="w-[40px] h-[40px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
                   <CreditCard className="w-5 h-5 text-[#4DB8FF]" />
                 </div>

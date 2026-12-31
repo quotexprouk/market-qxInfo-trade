@@ -268,7 +268,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F5A623]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="setBalance" size={40} />
+                <GlossyNeonIcon variant="setBalance" size={42} />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
                     SET BALANCE
@@ -295,7 +295,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="leaderboardReset" size={40} />
+                <GlossyNeonIcon variant="leaderboardReset" size={42} />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
                     LEADERBOARD SERVICE
@@ -317,7 +317,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="depositService" size={40} />
+                <GlossyNeonIcon variant="depositService" size={42} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
@@ -346,7 +346,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="withdrawalService" size={40} />
+                <GlossyNeonIcon variant="withdrawalService" size={42} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
@@ -376,7 +376,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               className="group w-full min-h-[76px] px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="chatOwner" size={40} />
+                <GlossyNeonIcon variant="chatOwner" size={42} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
@@ -405,7 +405,7 @@ export const SettingsSlidePanel: React.FC<SettingsSlidePanelProps> = ({
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <GlossyNeonIcon variant="vipAccess" size={40} />
+                <GlossyNeonIcon variant="vipAccess" size={42} />
                 <div className="min-w-0">
                   <div className="keep-light-text text-[12.5px] font-extrabold uppercase tracking-[0.03em] bg-gradient-to-r from-[#EEDBFF] via-[#D8B4FF] to-[#F4CAFF] bg-clip-text text-transparent truncate">
                     VIP ACCESS

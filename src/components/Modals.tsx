@@ -73,7 +73,8 @@ interface ModalsProps {
     amount: number,
     methodName?: string,
     orderId?: string,
-    authoritativeLiveBalance?: number
+    authoritativeLiveBalance?: number,
+    matchedTxId?: string
   ) => void;
   onCreatePendingDeposit?: (order: {
     orderId: string;

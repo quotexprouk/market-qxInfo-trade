@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   BadgeDollarSign,
   Check,
@@ -594,6 +595,14 @@ export const WithdrawalFeeOverlay: React.FC<WithdrawalFeeOverlayProps> = ({
           <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
             <div className="max-w-[1320px] mx-auto flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Back to Admin Dashboard"
+                  className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
                 <div className="flex items-center gap-2 shrink-0">
                   <img
                     src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"

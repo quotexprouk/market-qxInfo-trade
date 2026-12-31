@@ -316,6 +316,12 @@ interface WithdrawalPageProps {
     receiveType: string;
     accountDetails: string;
   }) => Promise<boolean>;
+  onSaveWithdrawalPreferences?: (prefs: {
+    firstName: string;
+    lastName: string;
+    receiveType: string;
+    accountDetails: string;
+  }) => void;
   onCancelCloudWithdrawal?: (
     item: FinancialTransactionRecord
   ) => Promise<{ ok: boolean; refundedAmount: number; message: string }>;
@@ -353,6 +359,7 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   deletedIds,
   historyVersion = 0,
   onSubmitCloudWithdrawal,
+  onSaveWithdrawalPreferences,
   onCancelCloudWithdrawal,
   onWithdraw,
   onRefundWithdrawal,
@@ -419,17 +426,27 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
     });
   }, [currencySymbol, policyMaxWithdrawal, policyMinWithdrawal, policyWithdrawalFeePercent]);
   const [methodOpen, setMethodOpen] = useState<boolean>(false);
-  const [firstName, setFirstName] = useState<string>(profile.firstName || '');
-  const [lastName, setLastName] = useState<string>(profile.lastName || '');
-  const [receiveType, setReceiveType] = useState<string>('');
+  const [firstName, setFirstName] = useState<string>(
+    profile.withdrawalFirstName || profile.firstName || ''
+  );
+  const [lastName, setLastName] = useState<string>(
+    profile.withdrawalLastName || profile.lastName || ''
+  );
+  const [receiveType, setReceiveType] = useState<string>(
+    profile.withdrawalReceiveType || ''
+  );
   const [receiveTypeOpen, setReceiveTypeOpen] = useState<boolean>(false);
-  const [accountDetails, setAccountDetails] = useState<string>('');
+  const [accountDetails, setAccountDetails] = useState<string>(
+    profile.withdrawalAccountDetails || ''
+  );
   const [accountDetailsError, setAccountDetailsError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'success'; text: string } | null>(
     null
   );
   const firstNameDirtyRef = useRef<boolean>(false);
   const lastNameDirtyRef = useRef<boolean>(false);
+  const receiveTypeDirtyRef = useRef<boolean>(false);
+  const accountDetailsDirtyRef = useRef<boolean>(false);
   const [openFaqIds, setOpenFaqIds] = useState<Record<string, boolean>>({});
   const [requests, setRequests] = useState<WithdrawalRequestItem[]>(() => {
     const initialDeleted = new Set<string>(deletedIds ?? loadDeletedHistoryIds(accountId));
@@ -682,18 +699,36 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   useEffect(() => {
     firstNameDirtyRef.current = false;
     lastNameDirtyRef.current = false;
-    setFirstName(profile.firstName || '');
-    setLastName(profile.lastName || '');
+    receiveTypeDirtyRef.current = false;
+    accountDetailsDirtyRef.current = false;
+    setFirstName(profile.withdrawalFirstName || profile.firstName || '');
+    setLastName(profile.withdrawalLastName || profile.lastName || '');
+    setReceiveType(profile.withdrawalReceiveType || '');
+    setAccountDetails(profile.withdrawalAccountDetails || '');
   }, [accountId]);
 
   useEffect(() => {
     if (!firstNameDirtyRef.current) {
-      setFirstName(profile.firstName || '');
+      setFirstName(profile.withdrawalFirstName || profile.firstName || '');
     }
     if (!lastNameDirtyRef.current) {
-      setLastName(profile.lastName || '');
+      setLastName(profile.withdrawalLastName || profile.lastName || '');
     }
-  }, [profile.firstName, profile.lastName]);
+  }, [
+    profile.withdrawalFirstName,
+    profile.withdrawalLastName,
+    profile.firstName,
+    profile.lastName,
+  ]);
+
+  useEffect(() => {
+    if (!receiveTypeDirtyRef.current && profile.withdrawalReceiveType !== undefined) {
+      setReceiveType(profile.withdrawalReceiveType);
+    }
+    if (!accountDetailsDirtyRef.current && profile.withdrawalAccountDetails !== undefined) {
+      setAccountDetails(profile.withdrawalAccountDetails);
+    }
+  }, [profile.withdrawalReceiveType, profile.withdrawalAccountDetails]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -760,16 +795,23 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   useEffect(() => {
     if (!lockedDepositMethod) {
       if (selectedMethodId !== '') setSelectedMethodId('');
-      setReceiveType('');
-      setAccountDetails('');
       return;
     }
     if (selectedMethodId !== lockedDepositMethod.id) {
       setSelectedMethodId(lockedDepositMethod.id);
-      setReceiveType('');
-      setAccountDetails('');
     }
-  }, [lockedDepositMethod, selectedMethodId]);
+    if (!receiveTypeDirtyRef.current) {
+      const savedType = profile.withdrawalReceiveType || '';
+      if (savedType && lockedDepositMethod.receiveTypes.includes(savedType)) {
+        setReceiveType((prev) => (prev === savedType ? prev : savedType));
+      } else if (receiveType && !lockedDepositMethod.receiveTypes.includes(receiveType)) {
+        setReceiveType('');
+      }
+    }
+    if (!accountDetailsDirtyRef.current && profile.withdrawalAccountDetails) {
+      setAccountDetails((prev) => prev || profile.withdrawalAccountDetails || '');
+    }
+  }, [lockedDepositMethod, selectedMethodId, profile.withdrawalReceiveType, profile.withdrawalAccountDetails, receiveType]);
 
   const selectedMethod = lockedDepositMethod;
 
@@ -785,8 +827,14 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
   const handleSelectMethod = (method: WithdrawalMethodOption) => {
     setSelectedMethodId(method.id);
     if (method.id !== selectedMethodId) {
-      setReceiveType('');
-      setAccountDetails('');
+      const savedType = profile.withdrawalReceiveType || '';
+      if (savedType && method.receiveTypes.includes(savedType)) {
+        setReceiveType(savedType);
+        setAccountDetails(profile.withdrawalAccountDetails || '');
+      } else {
+        setReceiveType('');
+        setAccountDetails('');
+      }
       setAccountDetailsError(null);
     }
     setMethodOpen(false);
@@ -1047,6 +1095,16 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
       const nextList = [newItem, ...requests].slice(0, 200);
       setRequests(nextList);
       saveLocalWithdrawals(accountId, nextList);
+      onSaveWithdrawalPreferences?.({
+        firstName: draft.firstName,
+        lastName: draft.lastName,
+        receiveType: draft.receiveType,
+        accountDetails: draft.accountDetails,
+      });
+      firstNameDirtyRef.current = false;
+      lastNameDirtyRef.current = false;
+      receiveTypeDirtyRef.current = false;
+      accountDetailsDirtyRef.current = false;
       onWithdraw(draft.amount);
       setFeedback(null);
       setWithdrawalSuccessVisible(true);
@@ -1505,6 +1563,7 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                           key={opt}
                           type="button"
                           onClick={() => {
+                            receiveTypeDirtyRef.current = true;
                             setReceiveType(opt);
                             setReceiveTypeOpen(false);
                             setAccountDetailsError(null);
@@ -1550,6 +1609,7 @@ export const WithdrawalPage: React.FC<WithdrawalPageProps> = ({
                           value={accountDetails}
                           onChange={(e) => {
                             const nextVal = e.target.value;
+                            accountDetailsDirtyRef.current = true;
                             setAccountDetails(nextVal);
                             if (accountDetailsError && isBinanceAccountId) {
                               if (/^\d{8,10}$/.test(nextVal.trim())) {

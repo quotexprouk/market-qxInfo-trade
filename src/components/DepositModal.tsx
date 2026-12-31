@@ -43,7 +43,8 @@ interface DepositModalProps {
     amount: number,
     methodName?: string,
     orderId?: string,
-    authoritativeLiveBalance?: number
+    authoritativeLiveBalance?: number,
+    matchedTxId?: string
   ) => void;
   onCreatePendingDeposit?: (order: {
     orderId: string;
@@ -970,7 +971,28 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
             const pendingCreate = pendingCloudOrderPromiseRef.current[completedOrder.orderId];
             if (pendingCreate) {
-              await pendingCreate.catch(() => false);
+              const createdOk = await pendingCreate.catch(() => false);
+              if (!createdOk) {
+                const isCryptoOrUsd =
+                  selectedMethod.name.toLowerCase().includes('binance') ||
+                  selectedMethod.category === 'crypto' ||
+                  accountCurrency === 'USD';
+                await createDepositRequestInCloud({
+                  orderId: completedOrder.orderId,
+                  accountUid,
+                  userEmail: depositUserMeta?.userEmail,
+                  firstName: depositUserMeta?.firstName,
+                  lastName: depositUserMeta?.lastName,
+                  method: selectedMethod.name,
+                  methodId: selectedMethod.id,
+                  amount: completedOrder.amount,
+                  bonusAmount: completedOrder.bonusAmount,
+                  totalCredit: completedOrder.totalReceive,
+                  promoCode: completedOrder.promoCode,
+                  currency: isCryptoOrUsd ? 'USDT' : accountCurrency,
+                  createdAtMs: completedOrder.createdAtMs,
+                }).catch(() => false);
+              }
             }
 
             const result = await completeAutoVerifiedDepositInCloud({
@@ -994,7 +1016,13 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             const methodLabel = completedOrder.promoCode
               ? `${selectedMethod.name} (${completedOrder.promoCode} +${formatMoney(completedOrder.bonusAmount)})`
               : selectedMethod.name;
-            onDeposit(finalCredit, methodLabel, completedOrder.orderId, result.newLiveBalance);
+            onDeposit(
+              finalCredit,
+              methodLabel,
+              completedOrder.orderId,
+              result.newLiveBalance,
+              matchedTxId
+            );
             return true;
           }}
           onBack={() => setCompletedOrder(null)}

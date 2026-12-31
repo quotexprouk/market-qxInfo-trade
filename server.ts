@@ -340,8 +340,13 @@ interface BinancePayApiResponse {
   msg?: string;
 }
 
-// Tracks matched txIds on the server to prevent double-crediting across requests
-const consumedTxIds = new Map<string, number>();
+// Tracks matched txIds on the server to prevent double-crediting across requests (while allowing same-owner/order retry recovery)
+interface ConsumedTxRecord {
+  ts: number;
+  ownerUid: string;
+  orderId: string;
+}
+const consumedTxIds = new Map<string, ConsumedTxRecord>();
 // Simple per-UID rate limit map to respect Binance API limits
 const lastVerifyByUid = new Map<string, number>();
 // Tracks early-closed trade IDs on the server to prevent duplicate close / double payout
@@ -359,11 +364,12 @@ const ALLOWED_CURRENCIES = new Set(['USDT', 'USDC', 'BUSD']);
 const ORDER_ID_RE = /^[a-zA-Z0-9_-]{4,32}$/;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_BUFFER_MS = 2 * 60 * 1000;
 
 function pruneInMemoryMaps() {
   const now = Date.now();
-  for (const [txId, ts] of consumedTxIds.entries()) {
-    if (now - ts > DAY_MS) consumedTxIds.delete(txId);
+  for (const [txId, rec] of consumedTxIds.entries()) {
+    if (now - rec.ts > DAY_MS) consumedTxIds.delete(txId);
   }
   for (const [uid, ts] of lastVerifyByUid.entries()) {
     if (now - ts > 60 * 1000) lastVerifyByUid.delete(uid);
@@ -466,7 +472,7 @@ async function fetchBinancePayHistory(
   const queryParams = new URLSearchParams({
     startTime: String(safeStartTime),
     limit: '100',
-    recvWindow: '10000',
+    recvWindow: '60000',
     timestamp: String(timestamp),
   });
   const queryString = queryParams.toString();
@@ -493,6 +499,7 @@ async function fetchBinancePayHistory(
     try {
       json = JSON.parse(text) as BinancePayApiResponse;
     } catch {
+      console.warn('[binance-pay] Non-JSON response received, HTTP', res.status);
       return { ok: false, error: 'Invalid response from Binance API.' };
     }
 
@@ -503,11 +510,13 @@ async function fetchBinancePayHistory(
           : typeof json.message === 'string' && json.message
           ? json.message
           : `HTTP ${res.status}`;
+      console.warn('[binance-pay] HTTP error', res.status, 'code:', json.code ?? 'n/a');
       return { ok: false, error: apiMsg.slice(0, 180) };
     }
 
     if (json.code && json.code !== '000000') {
       const apiMsg = json.message || json.msg || `Binance error ${json.code}`;
+      console.warn('[binance-pay] API error code:', String(json.code));
       return { ok: false, error: String(apiMsg).slice(0, 180) };
     }
 
@@ -515,6 +524,7 @@ async function fetchBinancePayHistory(
     return { ok: true, transactions: list };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Network error contacting Binance.';
+    console.warn('[binance-pay] Request failed:', err instanceof Error ? err.name : 'unknown');
     return { ok: false, error: message.slice(0, 180) };
   } finally {
     clearTimeout(timer);
@@ -860,6 +870,14 @@ async function startServer() {
       });
       return;
     }
+    if (!verifiedUser.emailVerified) {
+      res.status(403).json({
+        status: 'error',
+        matched: false,
+        message: 'Please verify your email or sign in with Google to enable automatic balance credit.',
+      });
+      return;
+    }
 
     // Validate request body strictly
     const body = (req.body || {}) as Record<string, unknown>;
@@ -906,7 +924,7 @@ async function startServer() {
     const maxWindowMs = Math.max(FOUR_HOURS_MS, policyWindowMs);
     if (
       !Number.isFinite(createdAtMs) ||
-      createdAtMs > now + 2 * 60 * 1000 ||
+      createdAtMs > now + 5 * 60 * 1000 ||
       now - createdAtMs > maxWindowMs
     ) {
       res.status(400).json({
@@ -954,6 +972,7 @@ async function startServer() {
 
     let authExpectedAmount = expectedAmount;
     let authTotalCredit = expectedAmount;
+    let docCreatedAtMs = 0;
     try {
       const depUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         firebaseProjectId
@@ -982,6 +1001,7 @@ async function startServer() {
       const docCurrency = readFsString(df, 'currency').toUpperCase();
       const docAmount = readFsNumber(df, 'amount', 0, 0, 1_000_000);
       const docTotalCredit = readFsNumber(df, 'totalCredit', docAmount, 0, 2_000_000);
+      docCreatedAtMs = readFsNumber(df, 'createdAtMs', 0, 0, 9_000_000_000_000);
 
       if (docOwner !== verifiedUser.uid) {
         res.status(403).json({
@@ -989,6 +1009,22 @@ async function startServer() {
           configured: true,
           matched: false,
           message: 'Deposit order ownership mismatch.',
+        });
+        return;
+      }
+      if (docStatus === 'succeeded' && docCredited) {
+        const safeCredit = docTotalCredit >= docAmount && docAmount > 0 ? docTotalCredit : expectedAmount;
+        res.json({
+          status: 'paid',
+          configured: true,
+          matched: true,
+          alreadyCredited: true,
+          orderId,
+          txId: readFsString(df, 'matchedTxId') || orderId,
+          paidAmount: docAmount > 0 ? docAmount : expectedAmount,
+          creditAmount: Number(safeCredit.toFixed(2)),
+          currency: docCurrency || currencyRaw,
+          transactionTime: readFsNumber(df, 'verifiedAtMs', now, 0, 9_000_000_000_000) || now,
         });
         return;
       }
@@ -1031,11 +1067,19 @@ async function startServer() {
       return;
     }
 
-    // Query Binance Pay incoming history strictly from order creation time
+    // Use authoritative order creation timestamp with clock-skew buffer so phone/PC drift never drops real payments
+    const safeOrderStartMs = Math.min(
+      createdAtMs,
+      docCreatedAtMs > 0 ? docCreatedAtMs : createdAtMs,
+      now
+    );
+    const windowStartMs = Math.max(0, safeOrderStartMs - CLOCK_SKEW_BUFFER_MS);
+
+    // Query Binance Pay incoming history including clock-skew buffer
     const result = await fetchBinancePayHistory(
       cfg.apiKey,
       cfg.apiSecret,
-      createdAtMs
+      windowStartMs
     );
 
     if (!result.ok) {
@@ -1048,11 +1092,12 @@ async function startServer() {
       return;
     }
 
-    // Atomically claim matched TxID hash in Firestore via server REQUEST_TIME so restarts/publishes/other users can never reuse it
+    // Atomically claim matched TxID hash in Firestore via server REQUEST_TIME so other users/orders can never reuse it.
+    // If already claimed by THIS exact user & order, allow recovery so a transient client credit failure never locks the payment.
     const claimTxAtomic = async (
       txId: string,
       amt: number
-    ): Promise<'claimed' | 'duplicate' | 'error'> => {
+    ): Promise<'claimed' | 'recovered' | 'duplicate' | 'error'> => {
       if (!firebaseProjectId || !firebaseDatabaseId) {
         return 'error';
       }
@@ -1064,6 +1109,32 @@ async function startServer() {
       const commitUrl = firebaseApiKey
         ? `${commitBase}?key=${encodeURIComponent(firebaseApiKey)}`
         : commitBase;
+      const checkExistingClaimForRecovery = async (): Promise<'recovered' | 'duplicate'> => {
+        try {
+          const existingUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+            firebaseProjectId
+          )}/databases/${encodeURIComponent(
+            firebaseDatabaseId
+          )}/documents/consumedDeposits/${encodeURIComponent(txHash)}${
+            firebaseApiKey ? `?key=${encodeURIComponent(firebaseApiKey)}` : ''
+          }`;
+          const existingRes = await fetch(existingUrl, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!existingRes.ok) return 'duplicate';
+          const existingDoc = (await existingRes.json()) as { fields?: Record<string, unknown> };
+          const ef =
+            existingDoc.fields && typeof existingDoc.fields === 'object' ? existingDoc.fields : {};
+          const existingOwner = readFsString(ef, 'ownerUid');
+          const existingOrderId = readFsString(ef, 'orderId');
+          if (existingOwner === verifiedUser.uid && existingOrderId === orderId) {
+            return 'recovered';
+          }
+          return 'duplicate';
+        } catch {
+          return 'duplicate';
+        }
+      };
 
       try {
         const fsRes = await fetch(commitUrl, {
@@ -1098,40 +1169,67 @@ async function startServer() {
           }),
         });
         if (fsRes.ok) return 'claimed';
-        if (fsRes.status === 409) return 'duplicate';
+        if (fsRes.status === 409) {
+          return checkExistingClaimForRecovery();
+        }
         const errBody = await fsRes.text().catch(() => '');
         if (errBody.includes('ALREADY_EXISTS') || errBody.includes('already exists')) {
-          return 'duplicate';
+          return checkExistingClaimForRecovery();
         }
+        console.warn('[binance-pay] Claim commit failed, HTTP', fsRes.status);
         return 'error';
       } catch {
+        console.warn('[binance-pay] Claim commit threw network error');
         return 'error';
       }
     };
 
-    const ALLOWED_INCOMING_ORDER_TYPES = new Set(['', 'PAY', 'C2C', 'MERCHANT_PAYMENT']);
-    // Strictly require payment timestamp at or after order creation (no pre-order matching)
-    const windowStartMs = createdAtMs;
+    const BLOCKED_ORDER_TYPES = new Set([
+      'PAY_REFUND',
+      'CRYPTO_BOX_RF',
+      'C2C_HOLDING_RF',
+      'PAYOUT',
+      'REFUND',
+    ]);
     let matchedTx: BinancePayTransaction | null = null;
     let matchedTxId = '';
     let matchedAmount = 0;
+    let matchedRecovered = false;
 
     for (const tx of result.transactions) {
       const txId = typeof tx.transactionId === 'string' ? tx.transactionId.trim() : '';
-      if (!txId || consumedTxIds.has(txId) || excludeSet.has(txId)) continue;
+      if (!txId || excludeSet.has(txId)) continue;
+
+      const memClaim = consumedTxIds.get(txId);
+      if (memClaim && (memClaim.ownerUid !== verifiedUser.uid || memClaim.orderId !== orderId)) {
+        continue;
+      }
 
       const orderType = typeof tx.orderType === 'string' ? tx.orderType.trim().toUpperCase() : '';
-      if (!ALLOWED_INCOMING_ORDER_TYPES.has(orderType)) continue;
+      if (BLOCKED_ORDER_TYPES.has(orderType)) continue;
 
       const txTime = Number(tx.transactionTime);
       if (!Number.isFinite(txTime) || txTime < windowStartMs) continue;
 
-      // Positive amount strictly represents incoming funds on Binance Pay history
-      const txAmount = Number(tx.amount);
-      if (!Number.isFinite(txAmount) || txAmount <= 0) continue;
-
-      const txCurrency = typeof tx.currency === 'string' ? tx.currency.trim().toUpperCase() : '';
-      if (txCurrency !== currencyRaw) continue;
+      // Positive amount strictly represents incoming funds on Binance Pay history.
+      // Fallback to fundsDetail if top-level amount/currency is omitted on multi-asset entries.
+      const topCurrency = typeof tx.currency === 'string' ? tx.currency.trim().toUpperCase() : '';
+      const topAmount = Number(tx.amount);
+      let effectiveAmount = 0;
+      if (topCurrency === currencyRaw && Number.isFinite(topAmount) && topAmount > 0) {
+        effectiveAmount = topAmount;
+      } else if (Array.isArray(tx.fundsDetail) && tx.fundsDetail.length > 0) {
+        let sum = 0;
+        for (const fd of tx.fundsDetail) {
+          const fdCurr = typeof fd?.currency === 'string' ? fd.currency.trim().toUpperCase() : '';
+          const fdAmt = Number(fd?.amount);
+          if (fdCurr === currencyRaw && Number.isFinite(fdAmt) && fdAmt > 0) {
+            sum += fdAmt;
+          }
+        }
+        effectiveAmount = sum;
+      }
+      if (!Number.isFinite(effectiveAmount) || effectiveAmount <= 0) continue;
 
       // If payer added a note/memo referencing a different 8-10 digit order ID, never cross-match it
       const txNote = [tx.note, tx.memo, tx.remark]
@@ -1145,10 +1243,12 @@ async function startServer() {
       }
 
       // Exact authoritative amount match (tiny float rounding tolerance < 0.005)
-      if (Math.abs(txAmount - authExpectedAmount) < 0.005) {
-        const claimStatus = await claimTxAtomic(txId, txAmount);
+      if (Math.abs(effectiveAmount - authExpectedAmount) < 0.005) {
+        const claimStatus = await claimTxAtomic(txId, effectiveAmount);
         if (claimStatus === 'duplicate') {
-          consumedTxIds.set(txId, now);
+          if (!memClaim) {
+            consumedTxIds.set(txId, { ts: now, ownerUid: 'other', orderId: '' });
+          }
           continue;
         }
         if (claimStatus === 'error') {
@@ -1162,7 +1262,8 @@ async function startServer() {
         }
         matchedTx = tx;
         matchedTxId = txId;
-        matchedAmount = txAmount;
+        matchedAmount = effectiveAmount;
+        matchedRecovered = claimStatus === 'recovered';
         break;
       }
     }
@@ -1176,11 +1277,12 @@ async function startServer() {
       return;
     }
 
-    consumedTxIds.set(matchedTxId, now);
+    consumedTxIds.set(matchedTxId, { ts: now, ownerUid: verifiedUser.uid, orderId });
     res.json({
       status: 'paid',
       configured: true,
       matched: true,
+      recovered: matchedRecovered,
       orderId,
       txId: matchedTxId,
       paidAmount: matchedAmount,

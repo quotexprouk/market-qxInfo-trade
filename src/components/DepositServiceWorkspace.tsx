@@ -4,6 +4,7 @@ import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -333,6 +334,15 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
     setExpandedUserKey(null);
     setExpandedReqId(null);
     setFeedback(null);
+    if (!open || !activeTab) return;
+    if (activeTab === 'pending') {
+      if (onRefreshPending) void onRefreshPending();
+      else if (onRefreshAll) void onRefreshAll();
+    } else if (activeTab === 'edit' || activeTab === 'recent') {
+      if (onLoadHistory) void onLoadHistory(true);
+      else if (onRefreshAll) void onRefreshAll();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, open]);
 
   // Local clock tick for 1-hour pending countdown and 3-day retention (zero Firestore reads)
@@ -1079,6 +1089,14 @@ export const DepositServiceOverlay: React.FC<DepositServiceOverlayProps> = ({
           <header className="shrink-0 bg-[#1B2030] border-b border-[#2D344A] px-4 sm:px-6 py-3.5">
             <div className="max-w-[1320px] mx-auto flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Back to Admin Dashboard"
+                  className="w-[36px] h-[36px] rounded-[8px] bg-[#262C3F] hover:bg-[#333B54] border border-[#3A435C] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
                 <div className="flex items-center gap-2 shrink-0">
                   <img
                     src="/assets/aistudio/quotex-white-logo-transparent_3de1cf84.png"

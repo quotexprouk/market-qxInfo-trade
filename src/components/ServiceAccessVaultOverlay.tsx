@@ -4,6 +4,7 @@ import { useManualPullRefresh } from '../utils/manualPullRefresh';
 import {
   AlertCircle,
   Archive,
+  ArrowLeft,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -283,7 +284,15 @@ export const ServiceAccessVaultOverlay: React.FC<ServiceAccessVaultOverlayProps>
           {/* Dedicated Header */}
           <header className="shrink-0 bg-[#1B1D2E] border-b border-[#342E4F] px-4 sm:px-6 py-3.5">
             <div className="max-w-[1260px] mx-auto flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Back to Admin Dashboard"
+                  className="w-[36px] h-[36px] rounded-[8px] bg-[#272B40] hover:bg-[#343A56] border border-[#3A3F5D] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
                 <div className="w-[40px] h-[40px] rounded-[9px] bg-[#24193D] border border-[#A36BFF]/65 flex items-center justify-center shrink-0">
                   <KeyRound className="w-4 h-4 text-[#D8B8FF]" />
                 </div>

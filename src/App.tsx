@@ -28,7 +28,7 @@ import {
   type AdminAccessKey,
 } from './utils/adminRoute';
 import { installBackNavigationGuard, useBackHandler } from './utils/backNavigation';
-import { AdminDashboardShell } from './components/AdminDashboardShell';
+import { AdminDashboardShell, AdminKpiStrip } from './components/AdminDashboardShell';
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
   AccountMode,
@@ -212,6 +212,7 @@ import {
   sanitizeChartIndicatorsList,
   saveMyAccountOnboardingCompleted,
   saveMyPersonalProfile,
+  saveMyWithdrawalPreferences,
   saveMyTradingTutorialCompleted,
   saveMyCloudChartState,
   saveMyCloudFinancialState,
@@ -266,14 +267,14 @@ import {
   fetchSuperAdminWithdrawalHistory,
   VaultCaseStatus,
   SELF_SERVICE_HISTORY_RETENTION_MS,
+  adminReviewDepositWithCredit,
   adminReviewOwnDepositRequest,
   adminReviewOwnWithdrawalRequest,
+  adminReviewWithdrawalWithRefund,
   superAdminDeleteDepositRequest,
   superAdminDeleteWithdrawalRequest,
   superAdminEditDepositRequest,
   superAdminEditWithdrawalRequest,
-  superAdminReviewDepositRequest,
-  superAdminReviewWithdrawalRequest,
   superAdminSetWithdrawalAdvanceFeeStatus,
   submitUserWithdrawalFeeProof,
   SuperAdminEditDepositInput,
@@ -4169,6 +4170,7 @@ function AppWorkspace() {
   }, [cloudIdentityVerification, autoVerifyLocal, autoVerifyNowMs]);
 
   const didFetchAccountUnverifiedUidRef = useRef<string | null>(null);
+  const didHydrateCloudProfileUidRef = useRef<string | null>(null);
   const finalizingAutoVerifyKeyRef = useRef<string | null>(null);
 
   // Single timer (no polling) to auto-approve right at the 1-minute mark
@@ -4265,18 +4267,38 @@ function AppWorkspace() {
     if (authEmailVerified) {
       void getMyCloudUserProfile(authUid).then((cloudProf) => {
         if (cancelled || !cloudProf) return;
-        setAccountProfile((prev) => ({
-          ...prev,
-          nickname:
+        didHydrateCloudProfileUidRef.current = authUid;
+        setAccountProfile((prev) => {
+          const nextNickname =
             cloudProf.nickname && !(cloudProf.nickname === '#91973015' && cloudProf.accountUid !== '91973015')
               ? cloudProf.nickname
-              : prev.nickname,
-          country: cloudProf.country || prev.country,
-          firstName: cloudProf.firstName !== undefined && cloudProf.firstName !== '' ? cloudProf.firstName : prev.firstName,
-          lastName: cloudProf.lastName !== undefined && cloudProf.lastName !== '' ? cloudProf.lastName : prev.lastName,
-          dob: cloudProf.dob !== undefined && cloudProf.dob !== '' ? cloudProf.dob : prev.dob,
-          address: cloudProf.address !== undefined && cloudProf.address !== '' ? cloudProf.address : prev.address,
-        }));
+              : prev.nickname;
+          return {
+            ...prev,
+            nickname: nextNickname,
+            country: cloudProf.country || prev.country,
+            firstName: cloudProf.firstName !== undefined && cloudProf.firstName !== '' ? cloudProf.firstName : prev.firstName,
+            lastName: cloudProf.lastName !== undefined && cloudProf.lastName !== '' ? cloudProf.lastName : prev.lastName,
+            dob: cloudProf.dob !== undefined && cloudProf.dob !== '' ? cloudProf.dob : prev.dob,
+            address: cloudProf.address !== undefined && cloudProf.address !== '' ? cloudProf.address : prev.address,
+            withdrawalFirstName:
+              cloudProf.withdrawalFirstName !== undefined
+                ? cloudProf.withdrawalFirstName
+                : prev.withdrawalFirstName,
+            withdrawalLastName:
+              cloudProf.withdrawalLastName !== undefined
+                ? cloudProf.withdrawalLastName
+                : prev.withdrawalLastName,
+            withdrawalReceiveType:
+              cloudProf.withdrawalReceiveType !== undefined
+                ? cloudProf.withdrawalReceiveType
+                : prev.withdrawalReceiveType,
+            withdrawalAccountDetails:
+              cloudProf.withdrawalAccountDetails !== undefined
+                ? cloudProf.withdrawalAccountDetails
+                : prev.withdrawalAccountDetails,
+          };
+        });
       });
     }
 
@@ -4284,6 +4306,84 @@ function AppWorkspace() {
       cancelled = true;
     };
   }, [authUid, authEmailVerified, activeSidebarSection]);
+
+  // Hydrate saved nickname & withdrawal preferences from Firestore once per verified login across all devices/countries
+  useEffect(() => {
+    if (!authUid) {
+      didHydrateCloudProfileUidRef.current = null;
+      return;
+    }
+    if (!authEmailVerified) return;
+    if (didHydrateCloudProfileUidRef.current === authUid) return;
+    didHydrateCloudProfileUidRef.current = authUid;
+
+    let cancelled = false;
+    void getMyCloudUserProfile(authUid).then((cloudProf) => {
+      if (cancelled || !cloudProf) return;
+      setAccountProfile((prev) => {
+        const nextNickname =
+          cloudProf.nickname && !(cloudProf.nickname === '#91973015' && cloudProf.accountUid !== '91973015')
+            ? cloudProf.nickname
+            : prev.nickname;
+        const nextCountry = cloudProf.country || prev.country;
+        const nextFirst =
+          cloudProf.firstName !== undefined && cloudProf.firstName !== '' ? cloudProf.firstName : prev.firstName;
+        const nextLast =
+          cloudProf.lastName !== undefined && cloudProf.lastName !== '' ? cloudProf.lastName : prev.lastName;
+        const nextDob =
+          cloudProf.dob !== undefined && cloudProf.dob !== '' ? cloudProf.dob : prev.dob;
+        const nextAddress =
+          cloudProf.address !== undefined && cloudProf.address !== '' ? cloudProf.address : prev.address;
+        const nextWFirst =
+          cloudProf.withdrawalFirstName !== undefined
+            ? cloudProf.withdrawalFirstName
+            : prev.withdrawalFirstName;
+        const nextWLast =
+          cloudProf.withdrawalLastName !== undefined
+            ? cloudProf.withdrawalLastName
+            : prev.withdrawalLastName;
+        const nextWType =
+          cloudProf.withdrawalReceiveType !== undefined
+            ? cloudProf.withdrawalReceiveType
+            : prev.withdrawalReceiveType;
+        const nextWDetails =
+          cloudProf.withdrawalAccountDetails !== undefined
+            ? cloudProf.withdrawalAccountDetails
+            : prev.withdrawalAccountDetails;
+        if (
+          nextNickname === prev.nickname &&
+          nextCountry === prev.country &&
+          nextFirst === prev.firstName &&
+          nextLast === prev.lastName &&
+          nextDob === prev.dob &&
+          nextAddress === prev.address &&
+          nextWFirst === prev.withdrawalFirstName &&
+          nextWLast === prev.withdrawalLastName &&
+          nextWType === prev.withdrawalReceiveType &&
+          nextWDetails === prev.withdrawalAccountDetails
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          nickname: nextNickname,
+          country: nextCountry,
+          firstName: nextFirst,
+          lastName: nextLast,
+          dob: nextDob,
+          address: nextAddress,
+          withdrawalFirstName: nextWFirst,
+          withdrawalLastName: nextWLast,
+          withdrawalReceiveType: nextWType,
+          withdrawalAccountDetails: nextWDetails,
+        };
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUid, authEmailVerified]);
 
   // Whenever server approves identity verification, preserve exact verified personal fields locally
   useEffect(() => {
@@ -5027,20 +5127,31 @@ function AppWorkspace() {
 
       setAccountProfile(safeProfile);
 
-      // Once identity verification is complete, save profile locally only (0 Firestore reads/writes on Account page).
-      if (!isApprovedLocked && authUid && auth.currentUser?.emailVerified) {
-        void saveMyPersonalProfile({
-          accountUid: effectiveAccountUid,
-          email: auth.currentUser.email || activeAccountEmail,
-          nickname: safeProfile.nickname,
-          country: safeProfile.country || 'Bangladesh',
-          currency: accountCurrency,
-          firstName: safeProfile.firstName,
-          lastName: safeProfile.lastName,
-          dob: safeProfile.dob,
-          address: safeProfile.address,
-          isIdentityVerifiedLocked: false,
-        });
+      // Always persist nickname & allowed profile fields to Firestore so they stay synced across devices/countries until manually changed.
+      if (authUid && auth.currentUser?.emailVerified) {
+        if (isApprovedLocked) {
+          void saveMyPersonalProfile({
+            accountUid: effectiveAccountUid,
+            email: auth.currentUser.email || activeAccountEmail,
+            nickname: safeProfile.nickname,
+            country: safeProfile.country || 'Bangladesh',
+            currency: accountCurrency,
+            isIdentityVerifiedLocked: true,
+          });
+        } else {
+          void saveMyPersonalProfile({
+            accountUid: effectiveAccountUid,
+            email: auth.currentUser.email || activeAccountEmail,
+            nickname: safeProfile.nickname,
+            country: safeProfile.country || 'Bangladesh',
+            currency: accountCurrency,
+            firstName: safeProfile.firstName,
+            lastName: safeProfile.lastName,
+            dob: safeProfile.dob,
+            address: safeProfile.address,
+            isIdentityVerifiedLocked: false,
+          });
+        }
       }
 
       if (mySavedLeaderboardOverride) {
@@ -8962,6 +9073,51 @@ function AppWorkspace() {
     }
   }, []);
 
+  const handleSaveWithdrawalPreferences = useCallback(
+    (prefs: {
+      firstName: string;
+      lastName: string;
+      receiveType: string;
+      accountDetails: string;
+    }) => {
+      const cleanFirst = prefs.firstName.trim().slice(0, 60);
+      const cleanLast = prefs.lastName.trim().slice(0, 60);
+      const cleanType = prefs.receiveType.trim().slice(0, 60);
+      const cleanDetails = prefs.accountDetails.trim().slice(0, 160);
+
+      setAccountProfile((prev) => ({
+        ...prev,
+        withdrawalFirstName: cleanFirst,
+        withdrawalLastName: cleanLast,
+        withdrawalReceiveType: cleanType,
+        withdrawalAccountDetails: cleanDetails,
+      }));
+
+      if (authUid && auth.currentUser?.emailVerified) {
+        const effectiveAccountUid = cloudWalletAccountUidRef.current || activeAccountId;
+        void saveMyWithdrawalPreferences({
+          accountUid: effectiveAccountUid,
+          email: auth.currentUser.email || activeAccountEmail,
+          nickname: accountProfile.nickname.trim() || `#${effectiveAccountUid}`,
+          country: accountProfile.country || 'Bangladesh',
+          currency: accountCurrency,
+          withdrawalFirstName: cleanFirst,
+          withdrawalLastName: cleanLast,
+          withdrawalReceiveType: cleanType,
+          withdrawalAccountDetails: cleanDetails,
+        });
+      }
+    },
+    [
+      authUid,
+      activeAccountId,
+      activeAccountEmail,
+      accountProfile.nickname,
+      accountProfile.country,
+      accountCurrency,
+    ]
+  );
+
   const handleSubmitCloudWithdrawal = useCallback(
     async (req: {
       requestId: string;
@@ -8977,7 +9133,7 @@ function AppWorkspace() {
       accountDetails: string;
     }): Promise<boolean> => {
       if (!auth.currentUser?.emailVerified) return false;
-      return createCloudWithdrawalRequest({
+      const saved = await createCloudWithdrawalRequest({
         requestId: req.requestId,
         accountUid: cloudWalletAccountUidRef.current || activeAccountId,
         userEmail: authEmail || activeAccountEmail,
@@ -8993,8 +9149,17 @@ function AppWorkspace() {
         timeStr: req.timeStr,
         createdAtMs: req.createdAtMs,
       });
+      if (saved) {
+        handleSaveWithdrawalPreferences({
+          firstName: req.firstName,
+          lastName: req.lastName,
+          receiveType: req.receiveType,
+          accountDetails: req.accountDetails,
+        });
+      }
+      return saved;
     },
-    [activeAccountId, authEmail, activeAccountEmail, accountCurrency]
+    [activeAccountId, authEmail, activeAccountEmail, accountCurrency, handleSaveWithdrawalPreferences]
   );
 
   const handleSetUserLiveBalance = useCallback(
@@ -9874,6 +10039,19 @@ function AppWorkspace() {
                   advancedChartsConfig={advancedChartsConfig}
                   onSaveAdvancedChartsConfig={handleSaveAdvancedChartsConfig}
                   standaloneAdminMode={standalone}
+                  kpiStripSlot={
+                    standalone ? (
+                      <AdminKpiStrip
+                        totalUsersCount={syncedManagedUsers.length}
+                        onlineUsersCount={syncedManagedUsers.filter((u) => u.isOnline && !u.isClosed).length}
+                        pendingDepositsCount={adminDepositRequests.filter((d) => d.status === 'pending').length}
+                        pendingWithdrawalsCount={adminWithdrawalRequests.filter((w) => w.status === 'pending').length}
+                        usersLoaded={adminUsersLoaded}
+                        depositsLoaded={adminDepositsLoaded}
+                        withdrawalsLoaded={adminWithdrawalsLoaded}
+                      />
+                    ) : undefined
+                  }
                   onOpenAdvancedChartsPreview={() => (standalone ? setAdminSubView('advancedCharts') : handleSidebarSelect('advancedCharts'))}
                   onFinancialActiveChange={setVipFinancialControlActive}
                   onUpdateUser={handleUpdateManagedUser}
@@ -9923,43 +10101,36 @@ function AppWorkspace() {
                       };
                     }
                     try {
-                      const willCredit = Boolean(
-                        nextStatus === 'succeeded' &&
-                          options?.creditLiveBalance &&
-                          !req.balanceCredited
-                      );
                       const isRejectAndRefund = Boolean(
                         nextStatus === 'failed' && options?.refundLiveBalance
                       );
                       const effectiveNote =
                         options?.adminNote?.trim() ||
                         (isRejectAndRefund ? 'Rejected & refunded' : '');
-                      await superAdminReviewDepositRequest({
+                      const result = await adminReviewDepositWithCredit({
                         orderId: req.orderId,
+                        accountUid: req.accountUid,
+                        ownerUid: req.ownerUid,
                         status: nextStatus,
                         adminNote: effectiveNote,
-                        balanceCredited: willCredit
-                          ? true
-                          : isRejectAndRefund
-                          ? false
-                          : Boolean(req.balanceCredited),
-                        verificationSource: nextStatus === 'pending' ? 'waiting' : 'manual_admin',
+                        creditLiveBalance: Boolean(
+                          nextStatus === 'succeeded' && options?.creditLiveBalance
+                        ),
+                        refundLiveBalance: isRejectAndRefund,
                       });
                       const reviewedDeposit: CloudDepositRequest = {
                         ...req,
-                        status: nextStatus,
-                        adminNote: effectiveNote,
-                        balanceCredited: willCredit
-                          ? true
-                          : isRejectAndRefund
-                          ? false
-                          : Boolean(req.balanceCredited),
-                        verificationSource: nextStatus === 'pending' ? 'waiting' : 'manual_admin',
-                        reviewedAtMs: Date.now(),
-                        reviewedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
+                        status: result.status,
+                        adminNote: result.adminNote,
+                        balanceCredited: result.balanceCredited,
+                        verificationSource: result.verificationSource,
+                        verifiedAtMs: result.verifiedAtMs,
+                        reviewedAtMs: result.reviewedAtMs,
+                        reviewedByEmail: result.reviewedByEmail,
+                        updatedAtMs: result.reviewedAtMs,
                       };
                       setAdminPendingDeposits((prev) =>
-                        nextStatus === 'pending'
+                        result.status === 'pending'
                           ? [reviewedDeposit, ...prev.filter((d) => d.orderId !== req.orderId)]
                           : prev.filter((d) => d.orderId !== req.orderId)
                       );
@@ -9967,32 +10138,95 @@ function AppWorkspace() {
                         reviewedDeposit,
                         ...prev.filter((d) => d.orderId !== req.orderId),
                       ]);
-                      if (willCredit) {
-                        const creditAmount = Number((req.totalCredit || req.amount || 0).toFixed(2));
+                      if (
+                        result.didCreditNow &&
+                        result.accountUid &&
+                        typeof result.newLiveBalance === 'number'
+                      ) {
+                        const targetUid = result.accountUid;
+                        const nextLive = result.newLiveBalance;
                         const targetUser = syncedManagedUsersRef.current.find(
                           (u) =>
-                            (req.accountUid && u.uid === req.accountUid) ||
-                            (req.ownerUid && u.cloudOwnerUid === req.ownerUid) ||
-                            (req.userEmail && u.email.toLowerCase() === req.userEmail.toLowerCase())
+                            u.uid === targetUid ||
+                            (req.ownerUid && u.cloudOwnerUid === req.ownerUid)
                         );
-                        if (targetUser && creditAmount > 0) {
-                          const nextLive = Number((targetUser.liveBalance + creditAmount).toFixed(2));
-                          await handleSetUserLiveBalance(targetUser, nextLive);
+                        if (targetUser) {
+                          handleUpdateManagedUser(targetUser.id, (prev) => ({
+                            ...prev,
+                            liveBalance: nextLive,
+                            lastAdminBalanceSetAtMs: result.reviewedAtMs,
+                          }));
                         }
                       }
-                      const label =
-                        nextStatus === 'succeeded'
-                          ? willCredit
-                            ? `Deposit #${req.orderId} approved and credited to Live Balance.`
-                            : `Deposit #${req.orderId} marked Succeeded.`
-                          : nextStatus === 'failed'
-                          ? isRejectAndRefund
-                            ? `Deposit #${req.orderId} marked Failed (Rejected & Refund noted; uncredited deposits do not deduct balance).`
-                            : `Deposit #${req.orderId} marked Failed.`
-                          : `Deposit #${req.orderId} moved back to Pending.`;
+                      const isOwnDeposit =
+                        Boolean(authUid && req.ownerUid === authUid) ||
+                        Boolean(req.accountUid && req.accountUid === activeAccountId);
+                      if (isOwnDeposit) {
+                        if (result.didCreditNow && typeof result.newLiveBalance === 'number') {
+                          lastAppliedAdminBalanceSetAtMsRef.current = result.reviewedAtMs;
+                          setLiveBalance(result.newLiveBalance);
+                          try {
+                            localStorage.setItem('qx_live_balance_v1', String(result.newLiveBalance));
+                            if (authUid) {
+                              localStorage.setItem(
+                                `qx_last_admin_bal_set_at_${authUid}`,
+                                String(result.reviewedAtMs)
+                              );
+                            }
+                          } catch {
+                            // Ignore storage error
+                          }
+                          setAccountMode((cur) => (result.newLiveBalance && result.newLiveBalance > 0 ? 'live' : cur));
+                        }
+                        setMyCloudDeposits((prev) => {
+                          const exists = prev.some((d) => d.orderId === req.orderId);
+                          if (!exists) return [reviewedDeposit, ...prev];
+                          return prev.map((d) => (d.orderId === req.orderId ? reviewedDeposit : d));
+                        });
+                        setDepositHistory((prev) => {
+                          if (!prev.some((d) => d.id === req.orderId)) return prev;
+                          const next = prev.map((d) =>
+                            d.id === req.orderId
+                              ? {
+                                  ...d,
+                                  status: result.status,
+                                  balanceApplied: result.balanceCredited,
+                                }
+                              : d
+                          );
+                          saveDepositHistory(activeAccountId, next);
+                          return next;
+                        });
+                        setPaymentsListTick((n) => n + 1);
+                      }
+                      const label = result.alreadyAutoVerified
+                        ? `Deposit #${req.orderId} was already auto-verified & credited by Binance Pay.`
+                        : result.status === 'succeeded'
+                        ? result.didCreditNow
+                          ? `Deposit #${req.orderId} approved and credited to Live Balance.`
+                          : `Deposit #${req.orderId} marked Succeeded.`
+                        : result.status === 'failed'
+                        ? isRejectAndRefund
+                          ? `Deposit #${req.orderId} marked Failed (Rejected & Refund noted; uncredited deposits do not deduct balance).`
+                          : `Deposit #${req.orderId} marked Failed.`
+                        : `Deposit #${req.orderId} moved back to Pending.`;
                       return { ok: true, message: label };
                     } catch (err) {
                       console.error('Review deposit error:', err);
+                      const rawMsg = err instanceof Error ? err.message : '';
+                      if (rawMsg === 'WALLET_NOT_FOUND') {
+                        return {
+                          ok: false,
+                          message:
+                            'Could not find the user cloud wallet to credit. Balance was not changed.',
+                        };
+                      }
+                      if (rawMsg === 'DEPOSIT_NOT_FOUND') {
+                        return {
+                          ok: false,
+                          message: 'Deposit request was not found in Firestore. Please refresh.',
+                        };
+                      }
                       return {
                         ok: false,
                         message:
@@ -10128,25 +10362,26 @@ function AppWorkspace() {
                       };
                     }
                     try {
-                      const willRefund = Boolean(
-                        nextStatus === 'failed' && options?.refundLiveBalance && !req.refunded
-                      );
-                      await superAdminReviewWithdrawalRequest({
+                      const result = await adminReviewWithdrawalWithRefund({
                         requestId: req.requestId,
+                        accountUid: req.accountUid,
+                        ownerUid: req.ownerUid,
                         status: nextStatus,
                         adminNote: options?.adminNote,
-                        refunded: willRefund ? true : Boolean(req.refunded),
+                        refundLiveBalance: Boolean(
+                          nextStatus === 'failed' && options?.refundLiveBalance
+                        ),
                       });
                       const reviewedWithdrawal: CloudWithdrawalRequest = {
                         ...req,
-                        status: nextStatus,
-                        adminNote: options?.adminNote ?? req.adminNote,
-                        refunded: willRefund ? true : Boolean(req.refunded),
-                        reviewedAtMs: Date.now(),
-                        reviewedByEmail: authEmail || CLOUD_ADMIN_EMAIL,
+                        status: result.status,
+                        adminNote: result.adminNote,
+                        refunded: result.refunded,
+                        reviewedAtMs: result.reviewedAtMs,
+                        reviewedByEmail: result.reviewedByEmail,
                       };
                       setAdminPendingWithdrawals((prev) =>
-                        nextStatus === 'pending'
+                        result.status === 'pending'
                           ? [reviewedWithdrawal, ...prev.filter((w) => w.requestId !== req.requestId)]
                           : prev.filter((w) => w.requestId !== req.requestId)
                       );
@@ -10154,28 +10389,92 @@ function AppWorkspace() {
                         reviewedWithdrawal,
                         ...prev.filter((w) => w.requestId !== req.requestId),
                       ]);
-                      if (willRefund) {
+                      if (
+                        result.didRefundNow &&
+                        result.accountUid &&
+                        typeof result.newLiveBalance === 'number'
+                      ) {
+                        const targetUid = result.accountUid;
+                        const nextLive = result.newLiveBalance;
                         const targetUser = syncedManagedUsersRef.current.find(
                           (u) =>
-                            u.uid === req.accountUid ||
+                            u.uid === targetUid ||
                             (req.ownerUid && u.cloudOwnerUid === req.ownerUid)
                         );
                         if (targetUser) {
-                          const nextLive = Number((targetUser.liveBalance + req.amount).toFixed(2));
-                          await handleSetUserLiveBalance(targetUser, nextLive);
+                          handleUpdateManagedUser(targetUser.id, (prev) => ({
+                            ...prev,
+                            liveBalance: nextLive,
+                            lastAdminBalanceSetAtMs: result.reviewedAtMs,
+                          }));
                         }
                       }
+                      const isOwnWithdrawal =
+                        Boolean(authUid && req.ownerUid === authUid) ||
+                        Boolean(req.accountUid && req.accountUid === activeAccountId);
+                      if (isOwnWithdrawal) {
+                        if (result.didRefundNow && typeof result.newLiveBalance === 'number') {
+                          lastAppliedAdminBalanceSetAtMsRef.current = result.reviewedAtMs;
+                          setLiveBalance(result.newLiveBalance);
+                          try {
+                            localStorage.setItem('qx_live_balance_v1', String(result.newLiveBalance));
+                            if (authUid) {
+                              localStorage.setItem(
+                                `qx_last_admin_bal_set_at_${authUid}`,
+                                String(result.reviewedAtMs)
+                              );
+                            }
+                          } catch {
+                            // Ignore storage error
+                          }
+                        }
+                        setMyCloudWithdrawals((prev) => {
+                          const exists = prev.some((w) => w.requestId === req.requestId);
+                          if (!exists) return [reviewedWithdrawal, ...prev];
+                          return prev.map((w) =>
+                            w.requestId === req.requestId ? reviewedWithdrawal : w
+                          );
+                        });
+                        const localWds = loadLocalWithdrawals(activeAccountId);
+                        if (localWds.some((w) => w.id === req.requestId)) {
+                          const updated = localWds.map((w) =>
+                            w.id === req.requestId
+                              ? {
+                                  ...w,
+                                  status: result.status,
+                                  refunded: result.refunded,
+                                }
+                              : w
+                          );
+                          saveLocalWithdrawals(activeAccountId, updated);
+                        }
+                        setPaymentsListTick((n) => n + 1);
+                      }
                       const label =
-                        nextStatus === 'succeeded'
+                        result.status === 'succeeded'
                           ? `Request #${req.requestId} marked Succeeded.`
-                          : nextStatus === 'failed'
-                          ? willRefund
+                          : result.status === 'failed'
+                          ? result.didRefundNow
                             ? `Request #${req.requestId} marked Failed and refunded to Live Balance.`
                             : `Request #${req.requestId} marked Failed.`
                           : `Request #${req.requestId} reset to Pending.`;
                       return { ok: true, message: label };
                     } catch (err) {
                       console.error('Review withdrawal error:', err);
+                      const rawMsg = err instanceof Error ? err.message : '';
+                      if (rawMsg === 'WALLET_NOT_FOUND') {
+                        return {
+                          ok: false,
+                          message:
+                            'Could not find the user cloud wallet to refund. Balance was not changed.',
+                        };
+                      }
+                      if (rawMsg === 'WITHDRAWAL_NOT_FOUND') {
+                        return {
+                          ok: false,
+                          message: 'Withdrawal request was not found in Firestore. Please refresh.',
+                        };
+                      }
                       return {
                         ok: false,
                         message:
@@ -11077,6 +11376,8 @@ function AppWorkspace() {
           setAdminSubView('dashboard');
           await handleSwitchGoogleAccount();
         }}
+        onBack={adminSubView !== 'dashboard' ? () => setAdminSubView('dashboard') : undefined}
+        backLabel="Back"
       >
         {adminSubView === 'vipMembers' ? (
           <VipMembersPage
@@ -11720,6 +12021,7 @@ function AppWorkspace() {
                   deletedIds={deletedHistoryIds}
                   historyVersion={paymentsListTick}
                   onSubmitCloudWithdrawal={handleSubmitCloudWithdrawal}
+                  onSaveWithdrawalPreferences={handleSaveWithdrawalPreferences}
                   onCancelCloudWithdrawal={async (item) => {
                     const res = await cancelMyCloudWithdrawalRequest({
                       requestId: item.id,
@@ -12620,15 +12922,33 @@ function AppWorkspace() {
           });
           setPaymentsListTick((n) => n + 1);
         }}
-        onDeposit={(amt, methodName, orderId, authoritativeLiveBalance) => {
-          if (
+        onDeposit={(amt, methodName, orderId, authoritativeLiveBalance, matchedTxId) => {
+          const safeAuthLive =
             typeof authoritativeLiveBalance === 'number' &&
             Number.isFinite(authoritativeLiveBalance) &&
             authoritativeLiveBalance >= 0
-          ) {
-            setLiveBalance(Number(authoritativeLiveBalance.toFixed(2)));
+              ? Number(authoritativeLiveBalance.toFixed(2))
+              : null;
+          if (safeAuthLive !== null) {
+            setLiveBalance(safeAuthLive);
+            try {
+              localStorage.setItem('qx_live_balance_v1', String(safeAuthLive));
+            } catch {
+              // Ignore storage error
+            }
+            const curCode = accountCurrencyRef.current;
+            const curWalletUid = cloudWalletAccountUidRef.current || activeAccountId;
+            lastSyncedWalletKeyRef.current = `${curWalletUid}|${safeAuthLive.toFixed(2)}|${demoBalanceRef.current.toFixed(2)}|${curCode}`;
           } else {
-            setLiveBalance((b) => Number((b + amt).toFixed(2)));
+            setLiveBalance((b) => {
+              const next = Number((b + amt).toFixed(2));
+              try {
+                localStorage.setItem('qx_live_balance_v1', String(next));
+              } catch {
+                // Ignore storage error
+              }
+              return next;
+            });
           }
           const now = new Date();
           const createdAtMs = now.getTime();
@@ -12640,6 +12960,43 @@ function AppWorkspace() {
           } catch {
             // Ignore storage error
           }
+          if (orderId) {
+            const cleanTx = (matchedTxId || '').trim();
+            const isAutoVerified = cleanTx.length >= 6;
+            setMyCloudDeposits((prev) =>
+              prev.map((d) =>
+                d.orderId === orderId
+                  ? {
+                      ...d,
+                      status: 'succeeded',
+                      balanceCredited: true,
+                      verificationSource: isAutoVerified ? 'binance_auto' : d.verificationSource,
+                      matchedTxId: cleanTx || d.matchedTxId,
+                      verifiedAtMs: createdAtMs,
+                      updatedAtMs: createdAtMs,
+                    }
+                  : d
+              )
+            );
+            if (isSuperAdmin) {
+              setAdminPendingDeposits((prev) => prev.filter((d) => d.orderId !== orderId));
+              setAdminHistoryDeposits((prev) =>
+                prev.map((d) =>
+                  d.orderId === orderId
+                    ? {
+                        ...d,
+                        status: 'succeeded',
+                        balanceCredited: true,
+                        verificationSource: isAutoVerified ? 'binance_auto' : d.verificationSource,
+                        matchedTxId: cleanTx || d.matchedTxId,
+                        verifiedAtMs: createdAtMs,
+                        updatedAtMs: createdAtMs,
+                      }
+                    : d
+                )
+              );
+            }
+          }
           setDepositHistory((prev) => {
             if (orderId && prev.some((p) => p.id === orderId)) {
               const next = prev
@@ -12650,6 +13007,7 @@ function AppWorkspace() {
                         status: 'succeeded' as const,
                         method: methodName?.trim() || item.method,
                         amount: Number(amt.toFixed(2)),
+                        balanceApplied: true,
                       }
                     : item
                 )
@@ -12671,6 +13029,7 @@ function AppWorkspace() {
               createdAtMs,
               dateStr,
               timeStr,
+              balanceApplied: true,
             };
             const next = [newDeposit, ...prev].sort(
               (a, b) => b.createdAtMs - a.createdAtMs || Number(b.id) - Number(a.id)
