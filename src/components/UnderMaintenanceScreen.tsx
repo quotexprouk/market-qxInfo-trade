@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Clock, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Clock, ExternalLink, RefreshCw, X } from 'lucide-react';
 
 export interface UnderMaintenanceScreenProps {
   headline?: string;
@@ -16,6 +16,9 @@ export interface UnderMaintenanceScreenProps {
   retrying?: boolean;
   isPreview?: boolean;
   onClosePreview?: () => void;
+  contained?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
 }
 
 function formatCountdown(ms: number): string {
@@ -50,6 +53,9 @@ export const UnderMaintenanceScreen: React.FC<UnderMaintenanceScreenProps> = ({
   retrying = false,
   isPreview = false,
   onClosePreview,
+  contained = false,
+  onBack,
+  backLabel = 'Back',
 }) => {
   const safeBadge = subBadge.trim();
   const safeHeadline = headline.trim() || 'Under maintenance';
@@ -65,8 +71,26 @@ export const UnderMaintenanceScreen: React.FC<UnderMaintenanceScreenProps> = ({
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed inset-0 z-[99999] flex h-[100dvh] w-screen flex-col items-center justify-center overflow-hidden bg-[#141E2E] px-4 text-white select-none"
+      className={`${
+        contained
+          ? 'relative flex-1 w-full h-full min-h-[100%]'
+          : 'fixed inset-0 z-[99999] h-[100dvh] w-screen'
+      } flex flex-col items-center justify-center overflow-hidden bg-[#141E2E] px-4 text-white select-none`}
     >
+      {/* Optional Back button when rendered inside a specific page (e.g. Advance Charts) */}
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className={`${
+            contained ? 'absolute' : 'fixed'
+          } top-3.5 left-3.5 sm:top-4 sm:left-4 z-[30] h-[38px] px-3.5 rounded-[8px] bg-[#1D2A42]/95 hover:bg-[#0077CC] border border-[#2F476E] hover:border-[#38BDF8] text-[#E4EBF5] hover:text-white text-[12.5px] font-bold inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors`}
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>{backLabel}</span>
+        </button>
+      )}
+
       {/* Safe Close button strictly when previewed inside Admin Dashboard */}
       {isPreview && onClosePreview && (
         <button

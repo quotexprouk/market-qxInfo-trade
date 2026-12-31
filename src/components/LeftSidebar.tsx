@@ -15,7 +15,6 @@ export type SidebarSection =
   | 'settings'
   | 'vipIndicators'
   | 'advancedCharts'
-  | 'advanceControl'
   | 'vipMembers'
   | 'vipAccess'
   | 'withdrawal'

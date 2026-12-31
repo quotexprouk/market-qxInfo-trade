@@ -10,6 +10,7 @@ import {
   RotateCw,
   Check,
   X,
+  LogOut,
 } from 'lucide-react';
 import { AccountMode, CurrencyCode } from '../types/trading';
 import { getCurrencyConfig } from '../data/currencies';
@@ -243,9 +244,7 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
       data-open={isOpen ? 'true' : 'false'}
       aria-hidden={!isOpen}
       onClick={(e) => e.stopPropagation()}
-      className={`qx-account-panel fixed md:absolute left-[10px] top-[calc(36px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 right-auto w-[min(260px,calc(100vw-20px))] ${
-        showVipSection ? 'md:w-[392px]' : 'md:w-[260px]'
-      } md:max-w-none max-h-[calc(100dvh-48px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] rounded-[4px] p-[8px] font-['Roboto',Arial,Helvetica,sans-serif] flex items-stretch gap-1.5 z-50 select-none`}
+      className="qx-account-panel fixed md:absolute left-[10px] top-[calc(36px+env(safe-area-inset-top,0px))] md:left-auto md:right-0 md:top-auto md:mt-1.5 right-auto w-[min(260px,calc(100vw-20px))] md:w-[404px] md:max-w-none max-h-[calc(100dvh-48px-env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden dark-scroll bg-[#000000] md:border md:border-[#1E2230] md:shadow-[0_18px_46px_rgba(0,0,0,0.72)] rounded-[4px] md:rounded-[8px] p-[8px] font-['Roboto',Arial,Helvetica,sans-serif] flex items-stretch gap-1.5 md:gap-[8px] z-50 select-none"
     >
       {/* Inner Dark Navy Card (244px wide on mobile inside 8px #000000 frame) */}
       <div className="qx-acc-card flex-1 bg-[#1C1F2D] rounded-[4px] flex flex-col min-w-0 overflow-hidden">
@@ -501,44 +500,44 @@ const AccountSwitcherPanel: React.FC<AccountSwitcherPanelProps> = ({
         </div>
       </div>
 
-      {/* Right Column: Quick Links & Logout — desktop/Windows only */}
-      {showVipSection && (
-        <div className="hidden md:flex w-[106px] min-[340px]:w-[122px] sm:w-[132px] bg-[#000000] px-2.5 min-[340px]:px-3 py-3 flex-col justify-between shrink-0">
-          <div className="flex flex-col gap-2.5">
-            {(
-              [
-                [t('deposit'), 'deposit'],
-                [t('withdrawal'), 'withdrawal'],
-                [t('payments'), 'payments'],
-                [t('trades'), 'trades'],
-                [t('myAccount'), 'account'],
-              ] as const
-            ).map(([label, act]) => (
-              <button
-                key={act}
-                type="button"
-                onClick={() => onNavAction(act)}
-                className="text-left text-[12px] font-semibold text-[#E8ECF7] hover:text-white cursor-pointer transition-colors"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavAction('logout')}
-            className="flex items-center gap-2 text-[#DE4A3F] hover:text-[#FF6256] text-[12px] font-semibold mt-4 pt-3 border-t border-[#1A1A1A] cursor-pointer"
-          >
-            <img
-              src="/assets/icons/icon_logout.png"
-              alt="Logout"
-              className="w-[14px] h-[14px] object-contain shrink-0"
-            />
-            <span>{t('logout')}</span>
-          </button>
+      {/* Right Column: Quick Links & Logout — desktop/tablet/Windows large screens ONLY (mobile untouched) */}
+      <div className="hidden md:flex w-[144px] bg-[#000000] px-[18px] py-[18px] flex-col shrink-0">
+        <div className="flex flex-col gap-[14px]">
+          {(
+            [
+              [t('deposit'), 'deposit'],
+              [t('withdrawal'), 'withdrawal'],
+              [t('payments'), 'payments'],
+              [t('trades'), 'trades'],
+              [t('myAccount'), 'account'],
+            ] as const
+          ).map(([label, act]) => (
+            <button
+              key={act}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onNavAction(act);
+              }}
+              className="text-left text-[13.5px] font-bold text-white hover:text-[#BFC7DC] leading-[1.25] cursor-pointer transition-colors"
+            >
+              {label}
+            </button>
+          ))}
         </div>
-      )}
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNavAction('logout');
+          }}
+          className="flex items-center gap-2 text-[#DE5346] hover:text-[#FF6D5F] text-[13px] font-semibold mt-[18px] pt-[14px] border-t border-[#1E202B] cursor-pointer transition-colors"
+        >
+          <LogOut className="w-[15px] h-[15px] shrink-0 stroke-[2]" />
+          <span>{t('logout')}</span>
+        </button>
+      </div>
     </div>
   );
 };

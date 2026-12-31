@@ -3084,5 +3084,209 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    function isValidIndicatorPlatformConfig(data, configId) {
+      return data.keys().hasAll([
+        'configId',
+        'globalEnabled',
+        'defaultSpacingMode',
+        'defaultTimingMode',
+        'defaultStrengthMode',
+        'soundAlertDefault',
+        'showDirectionTextDefault',
+        'allowUserControls',
+        'forceSyncDefaults',
+        'hideDojiSignals',
+        'showLiveSignalBanner',
+        'openAccessMode',
+        'maintenanceHeadline',
+        'maintenanceMessage',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'configId',
+        'globalEnabled',
+        'defaultSpacingMode',
+        'defaultTimingMode',
+        'defaultStrengthMode',
+        'soundAlertDefault',
+        'showDirectionTextDefault',
+        'allowUserControls',
+        'forceSyncDefaults',
+        'hideDojiSignals',
+        'showLiveSignalBanner',
+        'openAccessMode',
+        'maintenanceHeadline',
+        'maintenanceMessage',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      isValidId(data.configId) &&
+      data.configId == configId &&
+      data.configId == 'global' &&
+      data.globalEnabled is bool &&
+      data.defaultSpacingMode is string &&
+      data.defaultSpacingMode in ['random_1_3', 'fast_1_2', 'every_candle'] &&
+      data.defaultTimingMode is string &&
+      data.defaultTimingMode in ['exact_20', 'exact_30', 'before_1m'] &&
+      data.defaultStrengthMode is string &&
+      data.defaultStrengthMode in ['all_candles', 'medium_only', 'strong_with_doji'] &&
+      data.soundAlertDefault is bool &&
+      data.showDirectionTextDefault is bool &&
+      data.allowUserControls is bool &&
+      data.forceSyncDefaults is bool &&
+      data.hideDojiSignals is bool &&
+      data.showLiveSignalBanner is bool &&
+      data.openAccessMode is bool &&
+      data.maintenanceHeadline is string &&
+      data.maintenanceHeadline.size() >= 1 &&
+      data.maintenanceHeadline.size() <= 80 &&
+      data.maintenanceMessage is string &&
+      data.maintenanceMessage.size() >= 1 &&
+      data.maintenanceMessage.size() <= 300 &&
+      isValidEmailId(data.updatedByEmail) &&
+      request.auth.token.email is string &&
+      data.updatedByEmail == request.auth.token.email.lower() &&
+      (data.updatedAtMs is int || data.updatedAtMs is float) &&
+      data.updatedAtMs >= 0 &&
+      data.updatedAt is timestamp;
+    }
+
+    match /indicatorPlatformConfigs/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isSuperAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidIndicatorPlatformConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidIndicatorPlatformConfig(incoming(), configId)
+        && incoming().configId == existing().configId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    function isValidChartsPlatformConfig(data, configId) {
+      return data.keys().hasAll([
+        'configId',
+        'tradingEnabled',
+        'defaultChartStyle',
+        'defaultTimeframe',
+        'volatilityPreset',
+        'disabledPairIds',
+        'disabledPairIdsCount',
+        'defaultTradeAmount',
+        'minTradeAmount',
+        'maxTradeAmount',
+        'minAllowedPayoutPct',
+        'allowUserTimeframeChange',
+        'allowUserStyleChange',
+        'showPayoutBadge',
+        'showCandleTimer',
+        'pausedTradeMessage',
+        'websiteNoticeEnabled',
+        'websiteNoticeText',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'configId',
+        'tradingEnabled',
+        'defaultChartStyle',
+        'defaultTimeframe',
+        'volatilityPreset',
+        'disabledPairIds',
+        'disabledPairIdsCount',
+        'defaultTradeAmount',
+        'minTradeAmount',
+        'maxTradeAmount',
+        'minAllowedPayoutPct',
+        'allowUserTimeframeChange',
+        'allowUserStyleChange',
+        'showPayoutBadge',
+        'showCandleTimer',
+        'pausedTradeMessage',
+        'websiteNoticeEnabled',
+        'websiteNoticeText',
+        'updatedByEmail',
+        'updatedAtMs',
+        'updatedAt'
+      ]) &&
+      isValidId(data.configId) &&
+      data.configId == configId &&
+      data.configId == 'global' &&
+      data.tradingEnabled is bool &&
+      data.defaultChartStyle is string &&
+      data.defaultChartStyle in ['candles', 'hollow', 'bars', 'area', 'heiken'] &&
+      data.defaultTimeframe is string &&
+      data.defaultTimeframe in ['5s', '10s', '15s', '30s', '1m', '2m', '3m', '5m', '10m', '15m', '30m', '1h', '4h', '1d'] &&
+      data.volatilityPreset is string &&
+      data.volatilityPreset in ['low', 'normal', 'high'] &&
+      data.disabledPairIds is list &&
+      data.disabledPairIds.size() <= 150 &&
+      (data.disabledPairIds.size() == 0 || data.disabledPairIds[0] is string) &&
+      data.disabledPairIdsCount is int &&
+      data.disabledPairIdsCount == data.disabledPairIds.size() &&
+      data.disabledPairIdsCount >= 0 &&
+      data.disabledPairIdsCount <= 150 &&
+      (data.defaultTradeAmount is int || data.defaultTradeAmount is float) &&
+      data.defaultTradeAmount >= 1 &&
+      data.defaultTradeAmount <= 100000 &&
+      (data.minTradeAmount is int || data.minTradeAmount is float) &&
+      data.minTradeAmount >= 1 &&
+      data.minTradeAmount <= 100000 &&
+      (data.maxTradeAmount is int || data.maxTradeAmount is float) &&
+      data.maxTradeAmount >= 1 &&
+      data.maxTradeAmount <= 1000000 &&
+      data.minAllowedPayoutPct is int &&
+      data.minAllowedPayoutPct >= 0 &&
+      data.minAllowedPayoutPct <= 98 &&
+      data.allowUserTimeframeChange is bool &&
+      data.allowUserStyleChange is bool &&
+      data.showPayoutBadge is bool &&
+      data.showCandleTimer is bool &&
+      data.pausedTradeMessage is string &&
+      data.pausedTradeMessage.size() >= 1 &&
+      data.pausedTradeMessage.size() <= 200 &&
+      data.websiteNoticeEnabled is bool &&
+      data.websiteNoticeText is string &&
+      data.websiteNoticeText.size() <= 200 &&
+      isValidEmailId(data.updatedByEmail) &&
+      request.auth.token.email is string &&
+      data.updatedByEmail == request.auth.token.email.lower() &&
+      (data.updatedAtMs is int || data.updatedAtMs is float) &&
+      data.updatedAtMs >= 0 &&
+      data.updatedAt is timestamp;
+    }
+
+    match /chartsPlatformConfigs/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isSuperAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidChartsPlatformConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidChartsPlatformConfig(incoming(), configId)
+        && incoming().configId == existing().configId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
   }
 }

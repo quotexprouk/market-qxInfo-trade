@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
-  ChevronDown,
   Code2,
   EyeOff,
   Info,
@@ -45,6 +44,9 @@ interface MiniAdvanceChartOverlayProps {
   onClose: () => void;
   onOpenControlSettings?: () => void;
   userLabel?: string;
+  embedded?: boolean;
+  controlledActive?: boolean;
+  onControlledActiveChange?: (active: boolean) => void;
 }
 
 type OverlayTab = 'activated' | 'stopped' | 'feature' | 'livedata' | 'controls';
@@ -131,6 +133,9 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   onClose,
   onOpenControlSettings,
   userLabel,
+  embedded = false,
+  controlledActive,
+  onControlledActiveChange,
 }) => {
   const safeOffset = Math.max(1, Math.min(5, Math.round(Number(advanceCandles) || 2)));
   const stepMs = TIMEFRAME_MS[timeframe] ?? 60_000;
@@ -156,8 +161,14 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
     loadAdvanceOverlaySettings()
   );
   const [activeTab, setActiveTab] = useState<OverlayTab>('activated');
-  const [isActivated, setIsActivated] = useState<boolean>(true);
+  const [internalActivated, setInternalActivated] = useState<boolean>(true);
+  const isActivated = typeof controlledActive === 'boolean' ? controlledActive : internalActivated;
+  const setIsActivatedSafe = (next: boolean) => {
+    if (onControlledActiveChange) onControlledActiveChange(next);
+    setInternalActivated(next);
+  };
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isFullScreenMode, setIsFullScreenMode] = useState<boolean>(false);
   const prevTickPriceRef = useRef<number>(pair.basePrice);
   const tickDecayRef = useRef<number | null>(null);
   const [tickEffect, setTickEffect] = useState<{ dir: 'up' | 'down' | 'flat'; active: boolean }>({
@@ -248,6 +259,7 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   // Clamp saved/current position across fullscreen, half-screen, orientation, and mobile viewport changes
   useEffect(() => {
     const clampToViewport = () => {
+      if (embedded || isFullScreenMode) return;
       const el = rootRef.current;
       if (!el) return;
       const { w: vw, h: vh } = getViewportBounds();
@@ -287,6 +299,8 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
     overlayCfg.overlayScalePct,
     overlayCfg.hiddenToLogo,
     isCollapsed,
+    isFullScreenMode,
+    embedded,
     portalTarget,
   ]);
 
@@ -386,6 +400,7 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   };
 
   const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (embedded || isFullScreenMode) return;
     if ((e.target as HTMLElement).closest('button, input')) return;
     const el = rootRef.current;
     if (!el) return;
@@ -448,11 +463,9 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   };
 
   const handleToggleActive = () => {
-    setIsActivated((prev) => {
-      const next = !prev;
-      setActiveTab(next ? 'activated' : 'stopped');
-      return next;
-    });
+    const next = !isActivated;
+    setIsActivatedSafe(next);
+    setActiveTab(next ? 'activated' : 'stopped');
   };
 
   const shiftedExpiryMs = (Math.floor(activeFeed.shiftedNowMs / stepMs) + 1) * stepMs;
@@ -490,14 +503,14 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   const blueAlpha = Math.max(0, Math.min(0.85, overlayCfg.blueLayerOpacityPct / 100));
   const statusActive = isActivated && activeTab !== 'stopped';
 
-  if (overlayCfg.hiddenToLogo) {
+  if (!embedded && overlayCfg.hiddenToLogo) {
     const logoBubble = (
       <div
         ref={rootRef}
         role="button"
         tabIndex={0}
-        aria-label="Open OTC DATA PROGRAMING"
-        title="Click to open OTC DATA PROGRAMING (drag to move)"
+        aria-label="Open OTC DATA FEED"
+        title="Click to open OTC DATA FEED (drag to move)"
         onPointerDown={handleDragStart}
         onPointerMove={handleDragMove}
         onPointerUp={handleLogoPointerEnd}
@@ -535,17 +548,28 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
   const overlayContent = (
     <div
       ref={rootRef}
-      style={{
-        width: `${computedWidth}px`,
-        ...(isCollapsed ? {} : { height: `${computedHeight}px` }),
-        ...(pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : {}),
-      }}
-      className={`fixed ${
-        pos ? '' : 'top-[52px] right-[10px] md:top-[108px] md:right-[294px]'
-      } max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] z-[2147483000] rounded-[12px] border border-white/[0.11] bg-[#0F1016] shadow-[0_24px_60px_rgba(0,0,0,0.82)] overflow-hidden flex flex-col select-none`}
-      aria-label="OTC DATA PROGRAMING"
+      style={
+        isFullScreenMode || embedded
+          ? undefined
+          : {
+              width: `${computedWidth}px`,
+              ...(isCollapsed ? {} : { height: `${computedHeight}px` }),
+              ...(pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : {}),
+            }
+      }
+      className={
+        isFullScreenMode
+          ? 'fixed inset-0 w-screen h-[100dvh] z-[2147483000] rounded-none border-0 bg-[#0F1016] overflow-hidden flex flex-col select-none'
+          : embedded
+          ? 'w-full h-full rounded-[12px] border border-white/[0.11] bg-[#0F1016] shadow-[0_18px_48px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col select-none'
+          : `fixed ${
+              pos ? '' : 'top-[52px] right-[10px] md:top-[108px] md:right-[294px]'
+            } max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] z-[2147483000] rounded-[12px] border border-white/[0.11] bg-[#0F1016] shadow-[0_24px_60px_rgba(0,0,0,0.82)] overflow-hidden flex flex-col select-none`
+      }
+      aria-label="OTC DATA FEED"
     >
-      {/* 1. macOS Traffic-Light Bar (draggable handle) */}
+      {/* 1. macOS Traffic-Light Bar (draggable handle, hidden in full screen or embedded mode) */}
+      {!isFullScreenMode && !embedded && (
       <div
         onPointerDown={handleDragStart}
         onPointerMove={handleDragMove}
@@ -634,6 +658,7 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
           +{safeOffset}C
         </div>
       </div>
+      )}
 
       {/* 2. Brand Header Row */}
       <div
@@ -641,76 +666,35 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
         onPointerMove={handleDragMove}
         onPointerUp={handleDragEnd}
         onPointerCancel={handleDragEnd}
-        className="shrink-0 px-3 py-1.5 bg-[#111218] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none"
+        className={`shrink-0 px-3 py-1.5 bg-[#111218] flex items-center justify-between gap-2 ${
+          isFullScreenMode
+            ? 'pt-[calc(env(safe-area-inset-top,0px)+6px)] cursor-default'
+            : embedded
+            ? 'cursor-default'
+            : 'cursor-grab active:cursor-grabbing touch-none'
+        }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <svg
-            width="20"
-            height="16"
-            viewBox="0 0 24 18"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            className="shrink-0 drop-shadow-[0_0_7px_rgba(168,85,247,0.75)]"
-          >
-            <defs>
-              <linearGradient
-                id="otcCodeGrad"
-                x1="0"
-                y1="0"
-                x2="24"
-                y2="18"
-                gradientUnits="userSpaceOnUse"
-              >
-                <stop offset="0%" stopColor="#E879F9" />
-                <stop offset="52%" stopColor="#A855F7" />
-                <stop offset="100%" stopColor="#38BDF8" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M7.5 3.5L2 9L7.5 14.5"
-              stroke="url(#otcCodeGrad)"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M16.5 3.5L22 9L16.5 14.5"
-              stroke="url(#otcCodeGrad)"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M14 1.8L10 16.2"
-              stroke="url(#otcCodeGrad)"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span className="text-[10.5px] sm:text-[11px] font-black tracking-[0.075em] uppercase truncate flex items-center gap-[4px] leading-none">
+          <img
+            src="/assets/aistudio/otc_diamond_q_transparent.png"
+            alt="OTC DATA FEED logo"
+            draggable={false}
+            className="w-[22px] h-[19px] object-contain shrink-0 pointer-events-none select-none drop-shadow-[0_0_6px_rgba(245,33,255,0.45)]"
+          />
+          <span className="text-[12.5px] sm:text-[13px] font-black tracking-[0.075em] uppercase truncate flex items-center gap-[4.5px] leading-none">
             <span className="text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.28)]">OTC</span>
             <span className="bg-gradient-to-r from-[#E9D5FF] via-[#C084FC] to-[#7DD3FC] bg-clip-text text-transparent">
-              DATA PROGRAMING
+              DATA FEED
             </span>
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (onOpenControlSettings) onOpenControlSettings();
-          }}
-          title="Open Full Dashboard Settings"
-          className="flex items-center gap-1 text-[#707587] hover:text-[#C4CAD9] transition-colors shrink-0 cursor-pointer"
+        <div
+          aria-hidden="true"
+          className="flex items-center justify-center w-[24px] h-[24px] rounded-full text-[#9AA2B8] shrink-0 pointer-events-none select-none"
         >
-          <User className="w-[12px] h-[12px]" />
-          <span className="text-[10px] font-medium max-w-[56px] truncate hidden sm:inline">
-            {userLabel || 'Sign In'}
-          </span>
-          <ChevronDown className="w-[10px] h-[10px] opacity-80" />
-        </button>
+          <User className="w-[16px] h-[16px]" strokeWidth={2} />
+        </div>
       </div>
 
       {/* 3. Tabs Row: Activated / Stopped / Feature */}
@@ -741,7 +725,8 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
         })}
       </div>
 
-      {/* 4. Auto-Synced Broker Pair Status Card */}
+      {/* 4. Auto-Synced Broker Pair Status Card (hidden in full screen mode) */}
+      {!isFullScreenMode && (
       <div className="shrink-0 px-2.5 py-1.5 bg-[#0F1016]">
         <div className="rounded-[9px] bg-[#14161F] border border-white/[0.05] px-2.5 py-1.5 flex items-center gap-2.5">
           {/* Left Uploaded Logo Badge */}
@@ -801,9 +786,10 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
           </button>
         </div>
       </div>
+      )}
 
       {/* 5. Main Chart Area (expanded upward, clean royal blue canvas + crisp candles) */}
-      {!isCollapsed && (
+      {(!isCollapsed || isFullScreenMode) && (
         <div className="relative flex-1 min-h-0 w-full flex overflow-hidden bg-[#05133A]">
           {/* Adjustable Royal Blue Canvas Layer behind candles */}
           <div
@@ -902,11 +888,69 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
                 </span>
                 <button
                   type="button"
-                  onClick={() => updateOverlay({ hiddenToLogo: true })}
+                  onClick={() => {
+                    setIsFullScreenMode(false);
+                    updateOverlay({ hiddenToLogo: true });
+                  }}
                   className="px-2 py-[3px] rounded-[5px] bg-[#A855F7]/20 hover:bg-[#A855F7]/35 border border-[#A855F7]/45 text-[#E9D5FF] text-[8.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <EyeOff className="w-2.5 h-2.5" />
                   <span>Hide Now</span>
+                </button>
+              </div>
+
+              {/* 0. Full Screen ON / OFF Switch */}
+              <div className="rounded-[9px] bg-[#13182B] border border-white/[0.07] px-2.5 py-2 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-[28px] h-[28px] rounded-[7px] bg-[#0A84FF]/18 border border-[#0A84FF]/40 text-[#5CC8FF] shrink-0 flex items-center justify-center">
+                    <Maximize2 className="w-[14px] h-[14px] stroke-[2.2]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-[10px] font-bold text-white leading-tight truncate">
+                        Full Screen
+                      </p>
+                      <span
+                        className={`px-1.5 py-[1px] rounded-[4px] text-[8px] font-extrabold tracking-[0.04em] uppercase ${
+                          isFullScreenMode
+                            ? 'bg-[#0FAF59]/22 border border-[#0FAF59]/50 text-[#49EA8F]'
+                            : 'bg-white/[0.06] border border-white/[0.1] text-[#8E9BB5]'
+                        }`}
+                      >
+                        {isFullScreenMode ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-[8.5px] text-[#7E88A4] leading-tight mt-0.5">
+                      {isFullScreenMode
+                        ? 'Turn OFF to return to compact window'
+                        : 'Show full-screen chart with header & tabs only'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isFullScreenMode}
+                  aria-label={isFullScreenMode ? 'Turn full screen off' : 'Turn full screen on'}
+                  onClick={() => {
+                    setIsFullScreenMode((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setIsCollapsed(false);
+                        setActiveTab('activated');
+                      }
+                      return next;
+                    });
+                  }}
+                  className={`relative w-[34px] h-[19px] rounded-full transition-colors shrink-0 cursor-pointer ${
+                    isFullScreenMode ? 'bg-[#0A84FF]' : 'bg-[#323645]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-[2px] left-[2px] w-[15px] h-[15px] rounded-full bg-white shadow transition-transform ${
+                      isFullScreenMode ? 'translate-x-[15px]' : 'translate-x-0'
+                    }`}
+                  />
                 </button>
               </div>
 
@@ -934,7 +978,11 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
                   role="switch"
                   aria-checked={overlayCfg.hiddenToLogo}
                   aria-label="Hide overlay to logo icon"
-                  onClick={() => updateOverlay({ hiddenToLogo: !overlayCfg.hiddenToLogo })}
+                  onClick={() => {
+                    const nextHidden = !overlayCfg.hiddenToLogo;
+                    if (nextHidden) setIsFullScreenMode(false);
+                    updateOverlay({ hiddenToLogo: nextHidden });
+                  }}
                   className={`relative w-[34px] h-[19px] rounded-full transition-colors shrink-0 cursor-pointer ${
                     overlayCfg.hiddenToLogo ? 'bg-[#0A84FF]' : 'bg-[#323645]'
                   }`}
@@ -1162,7 +1210,7 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
             </div>
           )}
 
-          {/* 3rd Icon View: Quick Basic Controls INSIDE the OTC DATA PROGRAMING overlay */}
+          {/* 3rd Icon View: Quick Basic Controls INSIDE the OTC DATA FEED overlay */}
           {activeTab === 'controls' && (
             <div className="absolute inset-0 z-[6] bg-[#0B0F1E]/95 backdrop-blur-[4px] p-3 overflow-y-auto flex flex-col gap-2">
               <div className="flex items-center justify-between">
@@ -1311,7 +1359,8 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
         </div>
       )}
 
-      {/* 6. Bottom Icon Strip */}
+      {/* 6. Bottom Icon Strip (hidden in full screen mode) */}
+      {!isFullScreenMode && (
       <div className="shrink-0 h-[34px] px-4 bg-[#0D0E14] border-t border-white/[0.06] flex items-center justify-between">
         {/* 1. Live Chart View */}
         <button
@@ -1358,22 +1407,34 @@ export const MiniAdvanceChartOverlay: React.FC<MiniAdvanceChartOverlayProps> = (
           <SlidersHorizontal className="w-[13.5px] h-[13.5px] stroke-[1.9]" />
         </button>
 
-        {/* 4. Full-Screen Dashboard Settings */}
+        {/* 4. Full-Screen Dashboard Settings (opens quick controls when embedded) */}
         <button
           type="button"
           onClick={() => {
-            if (onOpenControlSettings) onOpenControlSettings();
+            if (embedded || !onOpenControlSettings) {
+              setActiveTab((prev) => (prev === 'feature' ? 'activated' : 'feature'));
+            } else {
+              onOpenControlSettings();
+            }
           }}
-          aria-label="Full dashboard settings"
-          title="Dashboard Settings (Full Screen)"
-          className="w-[28px] h-[22px] rounded-[6px] text-[#525666] hover:text-[#C084FC] flex items-center justify-center transition-colors cursor-pointer"
+          aria-label={embedded ? 'Feature settings' : 'Advance Charts Settings'}
+          title={embedded ? 'Feature Settings' : 'Advance Charts Settings'}
+          className={`w-[28px] h-[22px] rounded-[6px] flex items-center justify-center transition-colors cursor-pointer ${
+            embedded && activeTab === 'feature'
+              ? 'bg-[#A855F7]/20 text-[#C084FC]'
+              : 'text-[#525666] hover:text-[#C084FC]'
+          }`}
         >
           <Settings className="w-[13.5px] h-[13.5px] stroke-[1.9]" />
         </button>
       </div>
+      )}
     </div>
   );
 
+  if (embedded && !isFullScreenMode) {
+    return overlayContent;
+  }
   if (!portalTarget) return null;
   return createPortal(overlayContent, portalTarget);
 };

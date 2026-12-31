@@ -14,6 +14,17 @@ export interface AdminChartsSettings {
   defaultTimeframe: TimeframeKey;
   volatilityPreset: ChartVolatilityPreset;
   disabledPairIds: string[];
+  defaultTradeAmount: number;
+  minTradeAmount: number;
+  maxTradeAmount: number;
+  minAllowedPayoutPct: number;
+  allowUserTimeframeChange: boolean;
+  allowUserStyleChange: boolean;
+  showPayoutBadge: boolean;
+  showCandleTimer: boolean;
+  pausedTradeMessage: string;
+  websiteNoticeEnabled: boolean;
+  websiteNoticeText: string;
   updatedAtMs: number;
 }
 
@@ -25,6 +36,12 @@ export interface AdminIndicatorSettings {
   soundAlertDefault: boolean;
   showDirectionTextDefault: boolean;
   allowUserControls: boolean;
+  forceSyncDefaults: boolean;
+  hideDojiSignals: boolean;
+  showLiveSignalBanner: boolean;
+  openAccessMode: boolean;
+  maintenanceHeadline: string;
+  maintenanceMessage: string;
   updatedAtMs: number;
 }
 
@@ -38,6 +55,17 @@ export const DEFAULT_ADMIN_CHARTS_SETTINGS: AdminChartsSettings = {
   defaultTimeframe: '1m',
   volatilityPreset: 'normal',
   disabledPairIds: [],
+  defaultTradeAmount: 10,
+  minTradeAmount: 1,
+  maxTradeAmount: 5000,
+  minAllowedPayoutPct: 0,
+  allowUserTimeframeChange: true,
+  allowUserStyleChange: true,
+  showPayoutBadge: true,
+  showCandleTimer: true,
+  pausedTradeMessage: 'Trading is temporarily paused by Admin.',
+  websiteNoticeEnabled: false,
+  websiteNoticeText: '',
   updatedAtMs: 0,
 };
 
@@ -49,6 +77,13 @@ export const DEFAULT_ADMIN_INDICATOR_SETTINGS: AdminIndicatorSettings = {
   soundAlertDefault: true,
   showDirectionTextDefault: true,
   allowUserControls: true,
+  forceSyncDefaults: true,
+  hideDojiSignals: false,
+  showLiveSignalBanner: true,
+  openAccessMode: false,
+  maintenanceHeadline: 'Under maintenance',
+  maintenanceMessage:
+    'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.',
   updatedAtMs: 0,
 };
 
@@ -67,7 +102,9 @@ const VALID_TIMEFRAMES: ReadonlySet<string> = new Set([
   '30s',
   '1m',
   '2m',
+  '3m',
   '5m',
+  '10m',
   '15m',
   '30m',
   '1h',
@@ -75,57 +112,131 @@ const VALID_TIMEFRAMES: ReadonlySet<string> = new Set([
   '1d',
 ]);
 
+export function normalizeAdminChartsSettings(
+  raw: Partial<AdminChartsSettings> | null | undefined
+): AdminChartsSettings {
+  const p = raw ?? {};
+  const minTrade = Number.isFinite(Number(p.minTradeAmount))
+    ? Math.max(1, Math.min(100000, Number(p.minTradeAmount)))
+    : DEFAULT_ADMIN_CHARTS_SETTINGS.minTradeAmount;
+  const maxTradeRaw = Number.isFinite(Number(p.maxTradeAmount))
+    ? Math.max(1, Math.min(1000000, Number(p.maxTradeAmount)))
+    : DEFAULT_ADMIN_CHARTS_SETTINGS.maxTradeAmount;
+  const maxTrade = Math.max(minTrade, maxTradeRaw);
+  const defTradeRaw = Number.isFinite(Number(p.defaultTradeAmount))
+    ? Math.max(1, Math.min(100000, Number(p.defaultTradeAmount)))
+    : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultTradeAmount;
+  const defTrade = Math.max(minTrade, Math.min(maxTrade, defTradeRaw));
+  const minPayout = Number.isFinite(Number(p.minAllowedPayoutPct))
+    ? Math.max(0, Math.min(98, Math.round(Number(p.minAllowedPayoutPct))))
+    : 0;
+  return {
+    tradingEnabled: p.tradingEnabled !== false,
+    defaultChartStyle:
+      typeof p.defaultChartStyle === 'string' && VALID_CHART_STYLES.has(p.defaultChartStyle)
+        ? (p.defaultChartStyle as ChartStyle)
+        : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultChartStyle,
+    defaultTimeframe:
+      typeof p.defaultTimeframe === 'string' && VALID_TIMEFRAMES.has(p.defaultTimeframe)
+        ? (p.defaultTimeframe as TimeframeKey)
+        : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultTimeframe,
+    volatilityPreset:
+      p.volatilityPreset === 'low' ||
+      p.volatilityPreset === 'normal' ||
+      p.volatilityPreset === 'high'
+        ? p.volatilityPreset
+        : 'normal',
+    disabledPairIds: Array.isArray(p.disabledPairIds)
+      ? Array.from(
+          new Set(p.disabledPairIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+        ).slice(0, 150)
+      : [],
+    defaultTradeAmount: defTrade,
+    minTradeAmount: minTrade,
+    maxTradeAmount: maxTrade,
+    minAllowedPayoutPct: minPayout,
+    allowUserTimeframeChange: p.allowUserTimeframeChange !== false,
+    allowUserStyleChange: p.allowUserStyleChange !== false,
+    showPayoutBadge: p.showPayoutBadge !== false,
+    showCandleTimer: p.showCandleTimer !== false,
+    pausedTradeMessage:
+      (typeof p.pausedTradeMessage === 'string' ? p.pausedTradeMessage : '')
+        .trim()
+        .slice(0, 200) || DEFAULT_ADMIN_CHARTS_SETTINGS.pausedTradeMessage,
+    websiteNoticeEnabled: Boolean(p.websiteNoticeEnabled),
+    websiteNoticeText:
+      (typeof p.websiteNoticeText === 'string' ? p.websiteNoticeText : '').trim().slice(0, 200),
+    updatedAtMs:
+      typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) && p.updatedAtMs >= 0
+        ? p.updatedAtMs
+        : 0,
+  };
+}
+
+export function normalizeAdminIndicatorSettings(
+  raw: Partial<AdminIndicatorSettings> | null | undefined
+): AdminIndicatorSettings {
+  const p = raw ?? {};
+  const validSpacing: VipSignalSpacingMode =
+    p.defaultSpacingMode === 'random_1_3' ||
+    p.defaultSpacingMode === 'fast_1_2' ||
+    p.defaultSpacingMode === 'every_candle'
+      ? p.defaultSpacingMode
+      : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultSpacingMode;
+  const validTiming: VipSignalTimingMode =
+    p.defaultTimingMode === 'exact_20' ||
+    p.defaultTimingMode === 'exact_30' ||
+    p.defaultTimingMode === 'before_1m'
+      ? p.defaultTimingMode
+      : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultTimingMode;
+  const validStrength: VipSignalStrengthMode =
+    p.defaultStrengthMode === 'all_candles' ||
+    p.defaultStrengthMode === 'medium_only' ||
+    p.defaultStrengthMode === 'strong_with_doji'
+      ? p.defaultStrengthMode
+      : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultStrengthMode;
+  return {
+    globalEnabled: p.globalEnabled !== false,
+    defaultSpacingMode: validSpacing,
+    defaultTimingMode: validTiming,
+    defaultStrengthMode: validStrength,
+    soundAlertDefault: p.soundAlertDefault !== false,
+    showDirectionTextDefault: p.showDirectionTextDefault !== false,
+    allowUserControls: p.allowUserControls !== false,
+    forceSyncDefaults: p.forceSyncDefaults !== false,
+    hideDojiSignals: Boolean(p.hideDojiSignals),
+    showLiveSignalBanner: p.showLiveSignalBanner !== false,
+    openAccessMode: Boolean(p.openAccessMode),
+    maintenanceHeadline:
+      (typeof p.maintenanceHeadline === 'string' ? p.maintenanceHeadline : '')
+        .trim()
+        .slice(0, 80) || DEFAULT_ADMIN_INDICATOR_SETTINGS.maintenanceHeadline,
+    maintenanceMessage:
+      (typeof p.maintenanceMessage === 'string' ? p.maintenanceMessage : '')
+        .trim()
+        .slice(0, 300) || DEFAULT_ADMIN_INDICATOR_SETTINGS.maintenanceMessage,
+    updatedAtMs:
+      typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) && p.updatedAtMs >= 0
+        ? p.updatedAtMs
+        : 0,
+  };
+}
+
 export function loadAdminChartsSettings(): AdminChartsSettings {
   try {
     const raw = localStorage.getItem(ADMIN_CHARTS_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_ADMIN_CHARTS_SETTINGS, disabledPairIds: [] };
-    const p = JSON.parse(raw) as Partial<AdminChartsSettings>;
-    return {
-      tradingEnabled: p.tradingEnabled !== false,
-      defaultChartStyle:
-        typeof p.defaultChartStyle === 'string' && VALID_CHART_STYLES.has(p.defaultChartStyle)
-          ? (p.defaultChartStyle as ChartStyle)
-          : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultChartStyle,
-      defaultTimeframe:
-        typeof p.defaultTimeframe === 'string' && VALID_TIMEFRAMES.has(p.defaultTimeframe)
-          ? (p.defaultTimeframe as TimeframeKey)
-          : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultTimeframe,
-      volatilityPreset:
-        p.volatilityPreset === 'low' ||
-        p.volatilityPreset === 'normal' ||
-        p.volatilityPreset === 'high'
-          ? p.volatilityPreset
-          : 'normal',
-      disabledPairIds: Array.isArray(p.disabledPairIds)
-        ? Array.from(new Set(p.disabledPairIds.filter((id): id is string => typeof id === 'string')))
-        : [],
-      updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0,
-    };
+    return normalizeAdminChartsSettings(JSON.parse(raw) as Partial<AdminChartsSettings>);
   } catch {
     return { ...DEFAULT_ADMIN_CHARTS_SETTINGS, disabledPairIds: [] };
   }
 }
 
 export function saveAdminChartsSettings(next: AdminChartsSettings): AdminChartsSettings {
-  const cleaned: AdminChartsSettings = {
-    tradingEnabled: Boolean(next.tradingEnabled),
-    defaultChartStyle: VALID_CHART_STYLES.has(next.defaultChartStyle)
-      ? next.defaultChartStyle
-      : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultChartStyle,
-    defaultTimeframe: VALID_TIMEFRAMES.has(next.defaultTimeframe)
-      ? next.defaultTimeframe
-      : DEFAULT_ADMIN_CHARTS_SETTINGS.defaultTimeframe,
-    volatilityPreset:
-      next.volatilityPreset === 'low' ||
-      next.volatilityPreset === 'normal' ||
-      next.volatilityPreset === 'high'
-        ? next.volatilityPreset
-        : 'normal',
-    disabledPairIds: Array.from(
-      new Set((next.disabledPairIds || []).filter((id): id is string => typeof id === 'string'))
-    ),
+  const cleaned = normalizeAdminChartsSettings({
+    ...next,
     updatedAtMs: next.updatedAtMs > 0 ? next.updatedAtMs : Date.now(),
-  };
+  });
   try {
     localStorage.setItem(ADMIN_CHARTS_SETTINGS_KEY, JSON.stringify(cleaned));
     window.dispatchEvent(new CustomEvent(ADMIN_PLATFORM_SETTINGS_EVENT, { detail: { kind: 'charts' } }));
@@ -139,51 +250,17 @@ export function loadAdminIndicatorSettings(): AdminIndicatorSettings {
   try {
     const raw = localStorage.getItem(ADMIN_INDICATOR_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_ADMIN_INDICATOR_SETTINGS };
-    const p = JSON.parse(raw) as Partial<AdminIndicatorSettings>;
-    const validSpacing: VipSignalSpacingMode =
-      p.defaultSpacingMode === 'random_1_3' ||
-      p.defaultSpacingMode === 'fast_1_2' ||
-      p.defaultSpacingMode === 'every_candle'
-        ? p.defaultSpacingMode
-        : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultSpacingMode;
-    const validTiming: VipSignalTimingMode =
-      p.defaultTimingMode === 'exact_20' ||
-      p.defaultTimingMode === 'exact_30' ||
-      p.defaultTimingMode === 'before_1m'
-        ? p.defaultTimingMode
-        : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultTimingMode;
-    const validStrength: VipSignalStrengthMode =
-      p.defaultStrengthMode === 'all_candles' ||
-      p.defaultStrengthMode === 'medium_only' ||
-      p.defaultStrengthMode === 'strong_with_doji'
-        ? p.defaultStrengthMode
-        : DEFAULT_ADMIN_INDICATOR_SETTINGS.defaultStrengthMode;
-    return {
-      globalEnabled: p.globalEnabled !== false,
-      defaultSpacingMode: validSpacing,
-      defaultTimingMode: validTiming,
-      defaultStrengthMode: validStrength,
-      soundAlertDefault: p.soundAlertDefault !== false,
-      showDirectionTextDefault: p.showDirectionTextDefault !== false,
-      allowUserControls: p.allowUserControls !== false,
-      updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0,
-    };
+    return normalizeAdminIndicatorSettings(JSON.parse(raw) as Partial<AdminIndicatorSettings>);
   } catch {
     return { ...DEFAULT_ADMIN_INDICATOR_SETTINGS };
   }
 }
 
 export function saveAdminIndicatorSettings(next: AdminIndicatorSettings): AdminIndicatorSettings {
-  const cleaned: AdminIndicatorSettings = {
-    globalEnabled: Boolean(next.globalEnabled),
-    defaultSpacingMode: next.defaultSpacingMode,
-    defaultTimingMode: next.defaultTimingMode,
-    defaultStrengthMode: next.defaultStrengthMode,
-    soundAlertDefault: Boolean(next.soundAlertDefault),
-    showDirectionTextDefault: Boolean(next.showDirectionTextDefault),
-    allowUserControls: Boolean(next.allowUserControls),
+  const cleaned = normalizeAdminIndicatorSettings({
+    ...next,
     updatedAtMs: next.updatedAtMs > 0 ? next.updatedAtMs : Date.now(),
-  };
+  });
   try {
     localStorage.setItem(ADMIN_INDICATOR_SETTINGS_KEY, JSON.stringify(cleaned));
     window.dispatchEvent(

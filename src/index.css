@@ -2371,3 +2371,86 @@ html[data-qx-bp="desktop-lg"] .qx-page-max-wrap {
   color: #1c1f2d !important;
 }
 
+/* ============================================================================
+   MOBILE VIEWPORT LOCK, ZERO AUTO-ZOOM ON TYPING & BOUNCE-FREE ADMIN / SETTINGS
+   Prevents iOS Safari & Android Chrome auto-zoom on search/input focus and
+   locks viewport bounds with zero rubber-band bounce across all mobile screens.
+   ============================================================================ */
+html,
+body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Prevent horizontal overflow and rubber-band bounce inside Admin & Settings pages */
+html[data-qx-admin-mode],
+html[data-qx-admin-mode] body,
+html[data-qx-admin-mode] #root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: 100vw;
+  height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  touch-action: pan-x pan-y;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  html,
+  body,
+  #root {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100vw;
+    height: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    overscroll-behavior-y: none !important;
+    overscroll-behavior-x: none !important;
+    touch-action: pan-x pan-y;
+  }
+
+  /* Critical iOS/Android anti-zoom: >= 16px computed font-size on focusable form controls */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+    line-height: 1.35;
+    touch-action: manipulation;
+  }
+
+  .dark-scroll,
+  .overflow-y-auto,
+  .overflow-auto {
+    overscroll-behavior: none !important;
+    overscroll-behavior-y: none !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .dark-scroll {
+    overflow-x: hidden;
+  }
+
+  /* Prevent accidental sideways shift when tapping/typing inside Admin Panel & Settings overlays */
+  html[data-qx-admin-mode] [role="dialog"],
+  html[data-qx-admin-mode] .fixed.inset-0,
+  .qx-mobile-locked-view {
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: none !important;
+  }
+}
+
+/* Keep form boxes strictly inside narrow mobile containers */
+input,
+textarea,
+select {
+  max-width: 100%;
+  box-sizing: border-box;
+}

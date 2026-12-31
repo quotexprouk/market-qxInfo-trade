@@ -131,6 +131,7 @@ import {
   DocumentVerificationAdminOverlay,
 } from './DocumentVerificationAdminOverlay';
 import { ServiceAccessVaultOverlay } from './ServiceAccessVaultOverlay';
+import { AdvanceDataDashboard } from './AdvanceDataDashboard';
 import {
   AdminCreateOwnTransactionInput,
   AdminEditOwnTransactionInput,
@@ -1609,6 +1610,18 @@ interface VipAccessPageProps {
   adminNotifsLoading?: boolean;
   onRefreshAdvancedChartsConfig?: () => Promise<void>;
   adminAdvChartsLoading?: boolean;
+  adminIndicatorSettingsProp?: AdminIndicatorSettings;
+  onSaveAdminIndicatorSettings?: (
+    next: AdminIndicatorSettings
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  onRefreshAdminIndicatorSettings?: () => Promise<void>;
+  adminIndicatorLoading?: boolean;
+  adminChartsSettingsProp?: AdminChartsSettings;
+  onSaveAdminChartsSettings?: (
+    next: AdminChartsSettings
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; message: string }>;
+  onRefreshAdminChartsSettings?: () => Promise<void>;
+  adminChartsLoading?: boolean;
   onBackToTrade: () => void;
 }
 
@@ -1694,6 +1707,14 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   adminNotifsLoading = false,
   onRefreshAdvancedChartsConfig,
   adminAdvChartsLoading = false,
+  adminIndicatorSettingsProp,
+  onSaveAdminIndicatorSettings,
+  onRefreshAdminIndicatorSettings,
+  adminIndicatorLoading = false,
+  adminChartsSettingsProp,
+  onSaveAdminChartsSettings,
+  onRefreshAdminChartsSettings,
+  adminChartsLoading = false,
   onBackToTrade,
 }) => {
   const isBn = false;
@@ -1711,10 +1732,10 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   const [adminPermPageOpen, setAdminPermPageOpen] = useState(false);
   const [notifPageOpen, setNotifPageOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<
-    null | 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess' | 'brokerMaintenance'
+    null | 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'brokerMaintenance'
   >(null);
   const toggleSection = (
-    key: 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'chartsAccess' | 'brokerMaintenance'
+    key: 'website' | 'giveVipAccess' | 'financial' | 'users' | 'documents' | 'paymentPolicy' | 'support' | 'brokerMaintenance'
   ) => {
     setExpandedSection((prev) => (prev === key ? null : key));
   };
@@ -1739,6 +1760,13 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     text: string;
   } | null>(null);
   const effectiveAdvChartsConfig = advancedChartsConfig ?? DEFAULT_ADVANCED_CHARTS_CONFIG;
+  const [otcDataFeedOpen, setOtcDataFeedOpen] = useState(false);
+  const handleOpenOtcDataFeed = () => {
+    setOtcDataFeedOpen(true);
+    if (onRefreshAdvancedChartsConfig) {
+      void onRefreshAdvancedChartsConfig();
+    }
+  };
   const [advanceChartsAdminOpen, setAdvanceChartsAdminOpen] = useState(false);
   const [advDraft, setAdvDraft] = useState<AdvancedChartsConfig>(() => effectiveAdvChartsConfig);
   const [advBusy, setAdvBusy] = useState(false);
@@ -1749,12 +1777,13 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
   // Charts Setting (+ Pair Manage) & Indicator Setting states
   const [chartsSettings, setChartsSettings] = useState<AdminChartsSettings>(() =>
-    loadAdminChartsSettings()
+    adminChartsSettingsProp ?? loadAdminChartsSettings()
   );
   const [chartsDraft, setChartsDraft] = useState<AdminChartsSettings>(() =>
-    loadAdminChartsSettings()
+    adminChartsSettingsProp ?? loadAdminChartsSettings()
   );
   const [chartsSettingOpen, setChartsSettingOpen] = useState(false);
+  const [chartsSaving, setChartsSaving] = useState(false);
   const [chartsStatusMsg, setChartsStatusMsg] = useState<{ ok: boolean; text: string } | null>(
     null
   );
@@ -1765,16 +1794,53 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   >('all');
 
   const [indicatorSettings, setIndicatorSettings] = useState<AdminIndicatorSettings>(() =>
-    loadAdminIndicatorSettings()
+    adminIndicatorSettingsProp ?? loadAdminIndicatorSettings()
   );
   const [indicatorDraft, setIndicatorDraft] = useState<AdminIndicatorSettings>(() =>
-    loadAdminIndicatorSettings()
+    adminIndicatorSettingsProp ?? loadAdminIndicatorSettings()
   );
   const [indicatorSettingOpen, setIndicatorSettingOpen] = useState(false);
+  const [indicatorSaving, setIndicatorSaving] = useState(false);
   const [indicatorStatusMsg, setIndicatorStatusMsg] = useState<{
     ok: boolean;
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (adminChartsSettingsProp) {
+      setChartsSettings(adminChartsSettingsProp);
+      setChartsDraft(adminChartsSettingsProp);
+    }
+  }, [adminChartsSettingsProp]);
+
+  useEffect(() => {
+    if (adminIndicatorSettingsProp) {
+      setIndicatorSettings(adminIndicatorSettingsProp);
+      setIndicatorDraft(adminIndicatorSettingsProp);
+    }
+  }, [adminIndicatorSettingsProp]);
+
+  const handleOpenChartsSetting = () => {
+    const latest = adminChartsSettingsProp ?? loadAdminChartsSettings();
+    setChartsSettings(latest);
+    setChartsDraft(latest);
+    setChartsStatusMsg(null);
+    setChartsSettingOpen(true);
+    if (onRefreshAdminChartsSettings) {
+      void onRefreshAdminChartsSettings();
+    }
+  };
+
+  const handleOpenIndicatorSetting = () => {
+    const latest = adminIndicatorSettingsProp ?? loadAdminIndicatorSettings();
+    setIndicatorSettings(latest);
+    setIndicatorDraft(latest);
+    setIndicatorStatusMsg(null);
+    setIndicatorSettingOpen(true);
+    if (onRefreshAdminIndicatorSettings) {
+      void onRefreshAdminIndicatorSettings();
+    }
+  };
 
   useEffect(() => {
     return subscribeAdminPlatformSettings((kind) => {
@@ -1970,10 +2036,22 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     onRefreshUsers
   );
   useManualPullRefresh(
-    advanceChartsAdminOpen && Boolean(onRefreshAdvancedChartsConfig),
+    (otcDataFeedOpen || advanceChartsAdminOpen) && Boolean(onRefreshAdvancedChartsConfig),
     'vip-adv-charts',
-    'Refreshing charts config...',
+    'Refreshing OTC Data Feed...',
     onRefreshAdvancedChartsConfig
+  );
+  useManualPullRefresh(
+    chartsSettingOpen && Boolean(onRefreshAdminChartsSettings),
+    'vip-charts-setting',
+    'Refreshing Charts Setting...',
+    onRefreshAdminChartsSettings
+  );
+  useManualPullRefresh(
+    indicatorSettingOpen && Boolean(onRefreshAdminIndicatorSettings),
+    'vip-indicator-setting',
+    'Refreshing Indicators Setting...',
+    onRefreshAdminIndicatorSettings
   );
   useManualPullRefresh(
     adminPermPageOpen && Boolean(onRefreshVipAdmins),
@@ -1988,7 +2066,51 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     onRefreshGlobalNotifications
   );
 
+  // Strict per-section lazy fetch: only fetch THAT specific section's live data when opened (zero auto reads on Dashboard mount)
   useEffect(() => {
+    if (depositServiceOpen && onRefreshPendingDeposits) {
+      void onRefreshPendingDeposits();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [depositServiceOpen]);
+
+  useEffect(() => {
+    if ((withdrawalServiceOpen || withdrawalFeeOpen) && onRefreshPendingWithdrawals) {
+      void onRefreshPendingWithdrawals();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withdrawalServiceOpen, withdrawalFeeOpen]);
+
+  useEffect(() => {
+    if ((usersPageOpen || giveVipPageView !== null) && onRefreshUsers) {
+      void onRefreshUsers();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usersPageOpen, giveVipPageView]);
+
+  useEffect(() => {
+    if (adminPermPageOpen && onRefreshVipAdmins) {
+      void onRefreshVipAdmins();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminPermPageOpen]);
+
+  useEffect(() => {
+    if (notifPageOpen && onRefreshGlobalNotifications) {
+      void onRefreshGlobalNotifications();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notifPageOpen]);
+
+  useEffect(() => {
+    if (paymentPolicyOpen) {
+      void handleRefreshPaymentPolicy();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentPolicyOpen]);
+
+  useEffect(() => {
+    if (!depositServiceOpen && !paymentPolicyOpen) return;
     let active = true;
     fetch('/api/binance/config', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
@@ -2013,7 +2135,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [depositServiceOpen, paymentPolicyOpen]);
   const [panelSearchOpen, setPanelSearchOpen] = useState(false);
   const [panelSearchQuery, setPanelSearchQuery] = useState('');
   const [recentPanelIds, setRecentPanelIds] = useState<string[]>(() => {
@@ -2084,6 +2206,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
   useBackHandler(adminPermPageOpen, () => setAdminPermPageOpen(false), 20);
   useBackHandler(notifPageOpen, () => setNotifPageOpen(false), 20);
   useBackHandler(giveVipPageView !== null, () => setGiveVipPageView(null), 20);
+  useBackHandler(otcDataFeedOpen, () => setOtcDataFeedOpen(false), 20);
   useBackHandler(advanceChartsAdminOpen, () => setAdvanceChartsAdminOpen(false), 20);
   useBackHandler(chartsSettingOpen, () => setChartsSettingOpen(false), 20);
   useBackHandler(pairManageOpen, () => setPairManageOpen(false), 20);
@@ -2112,6 +2235,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       !giveVipPageView &&
       !chartsAccessModalView &&
       !managingChartUser &&
+      !otcDataFeedOpen &&
       !advanceChartsAdminOpen &&
       !chartsSettingOpen &&
       !pairManageOpen &&
@@ -2126,6 +2250,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
         else if (indicatorSettingOpen) setIndicatorSettingOpen(false);
         else if (managingChartUser) setManagingChartUser(null);
         else if (chartsAccessModalView) setChartsAccessModalView(null);
+        else if (otcDataFeedOpen) setOtcDataFeedOpen(false);
         else if (advanceChartsAdminOpen) setAdvanceChartsAdminOpen(false);
         else if (giveVipPageView) setGiveVipPageView(null);
         else if (panelSearchOpen) setPanelSearchOpen(false);
@@ -2148,6 +2273,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
     giveVipPageView,
     chartsAccessModalView,
     managingChartUser,
+    otcDataFeedOpen,
     advanceChartsAdminOpen,
     chartsSettingOpen,
     pairManageOpen,
@@ -2765,92 +2891,43 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       onOpen: () => openUsersFullscreen('close'),
     },
     {
-      id: 'doc-pending',
-      title: 'Pending Verification',
-      category: 'Document Verification',
-      keywords: 'pending verification kyc document review approve reject',
-      icon: <Clock className="w-[18px] h-[18px] text-[#FFC470]" />,
-      iconBg: 'bg-[#2B2214]',
-      iconBorder: 'border-[#F5A623]/55',
-      onOpen: () => setDocVerificationTab('pending'),
-    },
-    {
-      id: 'doc-approved',
-      title: 'All Verified User',
-      category: 'Document Verification',
-      keywords: 'verified approved kyc user document',
-      icon: <FileCheck2 className="w-[18px] h-[18px] text-[#2CE07F]" />,
-      iconBg: 'bg-[#132920]',
-      iconBorder: 'border-[#0FAF59]/55',
-      onOpen: () => setDocVerificationTab('approved'),
-    },
-    {
-      id: 'doc-rejected',
-      title: 'All Reject Verification',
-      category: 'Document Verification',
-      keywords: 'rejected failed kyc document verification',
-      icon: <FileX2 className="w-[18px] h-[18px] text-[#FF8C82]" />,
-      iconBg: 'bg-[#2E1A1B]',
-      iconBorder: 'border-[#EC5543]/55',
-      onOpen: () => setDocVerificationTab('rejected'),
-    },
-    {
-      id: 'doc-vault',
-      title: 'Service Access',
-      category: 'Document Verification',
-      keywords: 'service access vault archive verified documents logs',
-      icon: <ShieldCheck className="w-[18px] h-[18px] text-[#4DB8FF]" />,
-      iconBg: 'bg-[#14253B]',
-      iconBorder: 'border-[#0095FF]/55',
-      onOpen: () => setServiceAccessVaultOpen(true),
+      id: 'otc-data-feed',
+      title: 'OTC Data Feed',
+      category: 'OTC Data Feed',
+      keywords: 'otc data feed advance chart control offset candles timeframe style toggle',
+      icon: (
+        <img
+          src="/assets/aistudio/otc_feed_squircle_transparent.png"
+          alt="OTC Data Feed"
+          draggable={false}
+          className="w-[24px] h-[24px] object-contain pointer-events-none"
+        />
+      ),
+      iconBg: 'bg-transparent',
+      iconBorder: 'border-transparent',
+      onOpen: handleOpenOtcDataFeed,
     },
     ...(isSuperAdmin
       ? [
           {
-            id: 'charts-access-advance-charts',
-            title: 'Advance Charts',
-            category: 'Charts Access',
-            keywords: 'charts access advance charts settings offset candles timeframe style toggle',
-            icon: <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />,
-            iconBg: 'bg-[#211836]',
-            iconBorder: 'border-[#8F4DFF]/55',
-            onOpen: () => {
-              setAdvStatusMsg(null);
-              setAdvDraft(effectiveAdvChartsConfig);
-              setAdvanceChartsAdminOpen(true);
-            },
-          },
-          {
             id: 'charts-access-charts-setting',
             title: 'Charts Setting',
-            category: 'Charts Access',
-            keywords: 'charts setting pair manage pairs market otc enable disable trading volatility',
+            category: 'Website Control',
+            keywords: 'charts setting pair manage pairs market otc enable disable trading volatility notice limits payout',
             icon: <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />,
             iconBg: 'bg-[#2E2414]',
             iconBorder: 'border-[#F59E0B]/55',
-            onOpen: () => {
-              const latest = loadAdminChartsSettings();
-              setChartsSettings(latest);
-              setChartsDraft(latest);
-              setChartsStatusMsg(null);
-              setChartsSettingOpen(true);
-            },
+            onOpen: handleOpenChartsSetting,
           },
           {
             id: 'charts-access-indicator-setting',
-            title: 'Indicator Setting',
-            category: 'Charts Access',
-            keywords: 'indicator setting vip indicators spacing timing accuracy sound alerts',
+            title: 'Indicators Setting',
+            category: 'Indicators Setting',
+            keywords: 'indicator setting vip indicators spacing timing accuracy sound alerts maintenance doji banner',
             icon: <Activity className="w-[18px] h-[18px] text-[#49EA8F]" />,
             iconBg: 'bg-[#122B22]',
             iconBorder: 'border-[#0FAF59]/55',
-            onOpen: () => {
-              const latest = loadAdminIndicatorSettings();
-              setIndicatorSettings(latest);
-              setIndicatorDraft(latest);
-              setIndicatorStatusMsg(null);
-              setIndicatorSettingOpen(true);
-            },
+            onOpen: handleOpenIndicatorSetting,
           },
         ]
       : []),
@@ -2879,12 +2956,12 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
 
   return (
     <div
-      className={`flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-3.5 py-3.5 sm:px-6 sm:py-5 select-none ${
+      className={`qx-mobile-locked-view flex-1 min-h-0 w-full max-w-[100vw] overflow-y-auto overflow-x-hidden dark-scroll overscroll-none px-2.5 py-3 sm:px-6 sm:py-5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] select-none ${
         standaloneAdminMode ? 'bg-transparent' : 'bg-[#1C1F2D]'
       }`}
     >
       <div
-        className={`mx-auto flex flex-col gap-3.5 sm:gap-4 pb-8 ${
+        className={`mx-auto w-full min-w-0 flex flex-col gap-3 sm:gap-4 pb-8 ${
           standaloneAdminMode ? 'max-w-[1380px]' : 'max-w-[1320px]'
         }`}
       >
@@ -3666,214 +3743,95 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             </AnimatePresence>
           </section>
 
-          {/* SECTION 4: DOCUMENT VERIFICATION */}
+          {/* SECTION 4: OTC DATA FEED (replaces Document Verification) */}
           <section
             className={`${
               standaloneAdminMode
                 ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
                 : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
-            } border overflow-hidden transition-colors ${
-              expandedSection === 'documents'
-                ? 'border-[#0095FF]/55'
-                : 'border-[#2E354B] hover:border-[#0095FF]/45'
-            }`}
+            } border border-[#2E354B] hover:border-[#8F4DFF]/65 overflow-hidden transition-colors`}
           >
             <button
               type="button"
-              onClick={() => toggleSection('documents')}
-              aria-expanded={expandedSection === 'documents'}
+              onClick={handleOpenOtcDataFeed}
               className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                  <FileCheck2 className="w-5 h-5 text-[#4DB8FF]" />
+                <img
+                  src="/assets/aistudio/otc_feed_squircle_transparent.png"
+                  alt="OTC Data Feed"
+                  draggable={false}
+                  className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] object-contain shrink-0 pointer-events-none"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                      OTC Data Feed
+                    </h2>
+                    <span
+                      className={`px-1.5 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                        effectiveAdvChartsConfig.enabled
+                          ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                          : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                      }`}
+                    >
+                      {effectiveAdvChartsConfig.enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                    Full control dashboard &bull; Live sync on open
+                  </p>
                 </div>
-                <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                  Document Verification
-                </h2>
               </div>
-              <ChevronDown
-                className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
-                  expandedSection === 'documents' ? 'rotate-180 text-[#4DB8FF]' : ''
-                }`}
-              />
+              <ArrowRight className="w-5 h-5 text-[#8E96B0] shrink-0" />
             </button>
+          </section>
 
-            <AnimatePresence initial={false}>
-              {expandedSection === 'documents' && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="overflow-hidden"
-                >
-                  <div className="px-4 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4 border-t border-[#2C3348] flex flex-col gap-4 sm:gap-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[12px] text-[#8E96B0] leading-relaxed">
-                        {docVerificationUnavailable
-                          ? 'Manual document accept/reject review is temporarily unavailable. User submissions now auto-verify after 10 minutes.'
-                          : isBn
-                          ? 'ইউজারদের ম্যানুয়াল ডকুমেন্ট ভেরিফিকেশন পরিচালনা করুন নিচের চারটি কন্ট্রোল বক্স থেকে।'
-                          : 'Manage manual user document verification directly from the control boxes below.'}
-                      </p>
+          {/* SECTION 4B: INDICATORS SETTING (directly below OTC Data Feed) */}
+          {isSuperAdmin && (
+            <section
+              className={`${
+                standaloneAdminMode
+                  ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
+                  : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+              } border border-[#2E354B] hover:border-[#0FAF59]/65 overflow-hidden transition-colors`}
+            >
+              <button
+                type="button"
+                onClick={handleOpenIndicatorSetting}
+                className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[10px] bg-[#122B22] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
+                    <Activity className="w-[22px] h-[22px] text-[#49EA8F]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        INDICATORS SETTING
+                      </h2>
                       <span
-                        className={`px-2 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
-                          docVerificationUnavailable
-                            ? 'bg-[#F5A623]/18 border-[#F5A623]/55 text-[#FFC470]'
-                            : 'bg-[#0095FF]/18 border-[#0095FF]/45 text-[#4DB8FF]'
+                        className={`px-1.5 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                          indicatorSettings.globalEnabled
+                            ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                            : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
                         }`}
                       >
-                        {docVerificationUnavailable ? 'Temporarily Unavailable' : 'Manual Review'}
+                        {indicatorSettings.globalEnabled ? 'ON' : 'OFF'}
                       </span>
                     </div>
-
-                    {docVerificationUnavailable && (
-                      <div className="rounded-[8px] bg-[#282115] border border-[#F5A623]/45 px-4 py-3.5 flex items-start gap-3">
-                        <Clock className="w-5 h-5 text-[#FFC470] shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-extrabold text-[#FFC470]">
-                            Document Verification Review is Temporarily Unavailable
-                          </div>
-                          <p className="text-[11.5px] text-[#E9D7B8] leading-relaxed mt-0.5">
-                            Accept/reject actions and live document downloads are paused to save database quota. Every uploaded account verification automatically completes after 10 minutes.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 4 Box Buttons Grid: Pending Verification, All Verified User, All Reject verification, Service Access */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
-                      {/* BOX 1: Pending Verification */}
-                      <button
-                        type="button"
-                        disabled={docVerificationUnavailable}
-                        onClick={() => !docVerificationUnavailable && setDocVerificationTab('pending')}
-                        className={`group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] border border-[#2C3348] flex items-center justify-between gap-3 transition-all text-left w-full ${
-                          docVerificationUnavailable
-                            ? 'opacity-50 cursor-not-allowed'
-                            : 'hover:bg-[#1D2233] hover:border-[#F5A623]/65 cursor-pointer'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2A2112] border border-[#F5A623]/50 flex items-center justify-center shrink-0">
-                            <Clock className="w-[18px] h-[18px] text-[#FFC470]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
-                                Pending Verification
-                              </span>
-                              {docVerificationCounts.pending > 0 && (
-                                <span className="px-1.5 py-[1px] rounded-[4px] bg-[#F5A623]/22 border border-[#F5A623]/55 text-[#FFC470] text-[10px] font-extrabold font-mono-num shrink-0">
-                                  {docVerificationCounts.pending}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Review submitted verification requests
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FFC470] transition-all shrink-0" />
-                      </button>
-
-                      {/* BOX 2: All Verified User */}
-                      <button
-                        type="button"
-                        disabled={docVerificationUnavailable}
-                        onClick={() => !docVerificationUnavailable && setDocVerificationTab('approved')}
-                        className={`group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] border border-[#2C3348] flex items-center justify-between gap-3 transition-all text-left w-full ${
-                          docVerificationUnavailable
-                            ? 'opacity-50 cursor-not-allowed'
-                            : 'hover:bg-[#1D2233] hover:border-[#0FAF59]/65 cursor-pointer'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#132920] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                            <UserCheck className="w-[18px] h-[18px] text-[#2CE07F]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
-                                All Verified User
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#0FAF59]/18 border border-[#0FAF59]/45 text-[#2CE07F] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {docVerificationCounts.approved}
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Approved &amp; verified accounts
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#2CE07F] transition-all shrink-0" />
-                      </button>
-
-                      {/* BOX 3: All Reject verification */}
-                      <button
-                        type="button"
-                        disabled={docVerificationUnavailable}
-                        onClick={() => !docVerificationUnavailable && setDocVerificationTab('rejected')}
-                        className={`group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] border border-[#2C3348] flex items-center justify-between gap-3 transition-all text-left w-full ${
-                          docVerificationUnavailable
-                            ? 'opacity-50 cursor-not-allowed'
-                            : 'hover:bg-[#1D2233] hover:border-[#EC5543]/65 cursor-pointer'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2D181B] border border-[#EC5543]/55 flex items-center justify-center shrink-0">
-                            <FileX2 className="w-[18px] h-[18px] text-[#FF8C82]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
-                                All Reject verification
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#EC5543]/18 border border-[#EC5543]/45 text-[#FF8C82] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {docVerificationCounts.rejected}
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Declined verification submissions
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FF8C82] transition-all shrink-0" />
-                      </button>
-
-                      {/* BOX 4: Service Access (Standalone Verified Document Vault) */}
-                      <button
-                        type="button"
-                        onClick={() => setServiceAccessVaultOpen(true)}
-                        className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#A36BFF]/65 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#A36BFF]/55 flex items-center justify-center shrink-0">
-                            <KeyRound className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12.5px] font-extrabold text-white tracking-[0.02em] truncate">
-                                Service Access
-                              </span>
-                              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#A36BFF]/18 border border-[#A36BFF]/45 text-[#D8B8FF] text-[10px] font-extrabold font-mono-num shrink-0">
-                                {docVerificationCounts.vault}
-                              </span>
-                            </div>
-                            <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                              Permanent vault of verified documents
-                            </div>
-                          </div>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                      </button>
-                    </div>
+                    <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
+                      {indicatorSettings.globalEnabled
+                        ? 'Live VIP indicators control & signal filters'
+                        : 'Under maintenance on trading website'}
+                      {' '}&bull; Live sync on open
+                    </p>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
+                </div>
+                <ArrowRight className="w-5 h-5 text-[#8E96B0] shrink-0" />
+              </button>
+            </section>
+          )}
 
           {/* SECTION 5: PAYMENT POLICY (Placed directly above Support Center) */}
           <section
@@ -4043,196 +4001,47 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             </AnimatePresence>
           </section>
 
-          {/* SECTION 8: CHARTS ACCESS (Super Admin Only — Advance Charts & Charts Setting) */}
+          {/* SECTION 8: CHARTS SETTING (direct single button replacing Charts Access) */}
           {isSuperAdmin && (
             <section
               className={`${
                 standaloneAdminMode
                   ? 'bg-[#101625]/88 backdrop-blur-md rounded-[13px] shadow-[0_12px_34px_rgba(0,0,0,0.32)]'
-                  : 'bg-[#1F2434] rounded-[10px] shadow-[0_6px_24px_rgba(0,0,0,0.22)]'
-              } border overflow-hidden transition-colors ${
-                expandedSection === 'chartsAccess'
-                  ? 'border-[#0095FF]/60'
-                  : 'border-[#2E354B] hover:border-[#0095FF]/45'
-              }`}
+                  : 'bg-[#212636] rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.28)]'
+              } border border-[#2E354B] hover:border-[#F59E0B]/65 overflow-hidden transition-colors`}
             >
               <button
                 type="button"
-                onClick={() => toggleSection('chartsAccess')}
-                aria-expanded={expandedSection === 'chartsAccess'}
+                onClick={handleOpenChartsSetting}
                 className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 cursor-pointer text-left hover:bg-[#252B3D]/60 transition-colors"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[9px] bg-[#14253B] border border-[#0095FF]/55 flex items-center justify-center shrink-0">
-                    <CandlestickChart className="w-[22px] h-[22px] text-[#7AC7FF]" />
+                  <div className="w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] rounded-[10px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
+                    <Settings className="w-[22px] h-[22px] text-[#FCD34D]" />
                   </div>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
-                      Charts Access
-                    </h2>
-                    <span className="px-2 py-[2px] rounded-[4px] bg-[#8F4DFF]/20 border border-[#A36BFF]/45 text-[#D8B8FF] text-[10px] font-extrabold uppercase shrink-0">
-                      Super Admin Only
-                    </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[16px] sm:text-[17.5px] font-extrabold text-white leading-snug truncate">
+                        CHARTS SETTING
+                      </h2>
+                      <span
+                        className={`px-1.5 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
+                          chartsSettings.tradingEnabled
+                            ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
+                            : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
+                        }`}
+                      >
+                        {chartsSettings.tradingEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
+                      {Math.max(0, ASSET_PAIRS.length - chartsSettings.disabledPairIds.length)}/
+                      {ASSET_PAIRS.length} Pairs &bull; Limits, Payout &amp; Website Notice &bull; Live Sync
+                    </p>
                   </div>
                 </div>
-                <ChevronDown
-                  className={`w-5 h-5 text-[#8E96B0] shrink-0 transition-transform duration-200 ${
-                    expandedSection === 'chartsAccess' ? 'rotate-180 text-[#7AC7FF]' : ''
-                  }`}
-                />
+                <ArrowRight className="w-5 h-5 text-[#8E96B0] shrink-0" />
               </button>
-
-              <AnimatePresence initial={false}>
-                {expandedSection === 'chartsAccess' && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 border-t border-[#2C3348] flex flex-col gap-4">
-                      <p className="text-[12px] text-[#8E96B0] leading-relaxed">
-                        Super Admin only controls for <strong className="text-white">Advance Charts</strong>, <strong className="text-white">Charts Setting</strong>, and <strong className="text-white">Indicator Setting</strong>. Sub-Admins and normal users cannot access this section.
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {/* Advance Charts (Admin Settings & Management) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdvStatusMsg(null);
-                            setAdvDraft(effectiveAdvChartsConfig);
-                            setAdvanceChartsAdminOpen(true);
-                          }}
-                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#8F4DFF]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#211836] border border-[#8F4DFF]/55 flex items-center justify-center shrink-0">
-                              <CandlestickChart className="w-[18px] h-[18px] text-[#D8B8FF]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  Advance Charts
-                                </span>
-                                <span
-                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
-                                    effectiveAdvChartsConfig.enabled
-                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
-                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
-                                  }`}
-                                >
-                                  {effectiveAdvChartsConfig.enabled ? 'ON' : 'OFF'}
-                                </span>
-                              </div>
-                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                +{effectiveAdvChartsConfig.advanceCandles}{' '}
-                                {effectiveAdvChartsConfig.advanceCandles === 1
-                                  ? 'Candle'
-                                  : 'Candles'}{' '}
-                                &bull; {effectiveAdvChartsConfig.defaultTimeframe} &bull; Manage
-                                &amp; Settings
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#D8B8FF] transition-all shrink-0" />
-                        </button>
-
-                        {/* Charts Setting (Trading Chart & Pair Manage) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const latest = loadAdminChartsSettings();
-                            setChartsSettings(latest);
-                            setChartsDraft(latest);
-                            setChartsStatusMsg(null);
-                            setChartsSettingOpen(true);
-                          }}
-                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#F59E0B]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#2E2414] border border-[#F59E0B]/55 flex items-center justify-center shrink-0">
-                              <Settings className="w-[18px] h-[18px] text-[#FCD34D]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  Charts Setting
-                                </span>
-                                <span
-                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
-                                    chartsSettings.tradingEnabled
-                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
-                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
-                                  }`}
-                                >
-                                  {chartsSettings.tradingEnabled ? 'ON' : 'OFF'}
-                                </span>
-                              </div>
-                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5 tabular-nums">
-                                {Math.max(0, ASSET_PAIRS.length - chartsSettings.disabledPairIds.length)}/
-                                {ASSET_PAIRS.length} Pairs &bull; Pair Manage
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#FCD34D] transition-all shrink-0" />
-                        </button>
-
-                        {/* Indicator Setting (VIP Indicators Control) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const latest = loadAdminIndicatorSettings();
-                            setIndicatorSettings(latest);
-                            setIndicatorDraft(latest);
-                            setIndicatorStatusMsg(null);
-                            setIndicatorSettingOpen(true);
-                          }}
-                          className="group min-h-[82px] px-4 py-3.5 rounded-[8px] bg-[#181C29] hover:bg-[#1D2233] border border-[#2C3348] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 cursor-pointer transition-all text-left w-full"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-[40px] h-[40px] rounded-[8px] bg-[#122B22] border border-[#0FAF59]/55 flex items-center justify-center shrink-0">
-                              <Activity className="w-[18px] h-[18px] text-[#49EA8F]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[12.5px] font-extrabold text-white uppercase tracking-[0.03em] truncate">
-                                  Indicator Setting
-                                </span>
-                                <span
-                                  className={`px-1.5 py-[1px] rounded-[4px] border text-[10px] font-extrabold uppercase shrink-0 ${
-                                    indicatorSettings.globalEnabled
-                                      ? 'bg-[#0FAF59]/18 border-[#0FAF59]/45 text-[#49EA8F]'
-                                      : 'bg-[#DE4A3F]/18 border-[#EC5543]/45 text-[#FF9B92]'
-                                  }`}
-                                >
-                                  {indicatorSettings.globalEnabled ? 'ON' : 'OFF'}
-                                </span>
-                              </div>
-                              <div className="text-[11.5px] text-[#8E96B0] truncate mt-0.5">
-                                {indicatorSettings.defaultTimingMode === 'exact_30'
-                                  ? '30s'
-                                  : indicatorSettings.defaultTimingMode === 'before_1m'
-                                  ? '1m'
-                                  : '20s'}{' '}
-                                &bull;{' '}
-                                {indicatorSettings.defaultSpacingMode === 'every_candle'
-                                  ? 'Every'
-                                  : indicatorSettings.defaultSpacingMode === 'fast_1_2'
-                                  ? '1–2'
-                                  : '1–3'}{' '}
-                                Candle &bull; VIP Control
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#6B7490] group-hover:text-[#49EA8F] transition-all shrink-0" />
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </section>
           )}
 
@@ -4560,7 +4369,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={() => setPanelSearchOpen(false)}
-            className="keep-light-text fixed inset-0 z-[125] bg-[#121520]/84 backdrop-blur-[5px] flex items-start justify-center p-4 sm:p-8 overflow-y-auto"
+            className="keep-light-text qx-mobile-locked-view fixed inset-0 z-[125] w-full max-w-[100vw] h-[100dvh] bg-[#121520]/84 backdrop-blur-[5px] flex items-start justify-center p-2.5 sm:p-8 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] overflow-y-auto overflow-x-hidden overscroll-none"
           >
             <motion.div
               initial={{ opacity: 0, y: -12, scale: 0.98 }}
@@ -4568,11 +4377,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
               exit={{ opacity: 0, y: -8, scale: 0.98 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[740px] mt-4 sm:mt-10 rounded-[10px] bg-[#1B2030] border border-[#2F374F] shadow-[0_28px_72px_rgba(0,0,0,0.68)] overflow-hidden text-white"
+              className="w-full max-w-[740px] mt-1 sm:mt-10 rounded-[10px] bg-[#1B2030] border border-[#2F374F] shadow-[0_28px_72px_rgba(0,0,0,0.68)] overflow-hidden text-white"
             >
               {/* Search Bar Header */}
-              <div className="px-4 py-3.5 sm:px-5 sm:py-4 bg-[#161A26] border-b border-[#2C3348] flex items-center gap-3">
-                <Search className="w-5 h-5 text-[#4DB8FF] shrink-0" />
+              <div className="px-3 py-3 sm:px-5 sm:py-4 bg-[#161A26] border-b border-[#2C3348] flex items-center gap-2 sm:gap-3 min-w-0">
+                <Search className="w-4 h-4 sm:w-5 sm:h-5 text-[#4DB8FF] shrink-0" />
                 <input
                   ref={panelSearchInputRef}
                   type="text"
@@ -4584,15 +4393,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       openPanelFromSearch(visibleSearchPanels[0]);
                     }
                   }}
-                  placeholder="Search any section or button (e.g. Withdrawal Fee, Lock User, Deposit)..."
-                  className="flex-1 bg-transparent text-[14.5px] font-semibold text-white placeholder-[#68718C] focus:outline-none"
+                  placeholder="Search section or button..."
+                  className="flex-1 min-w-0 bg-transparent text-[16px] sm:text-[14.5px] font-semibold text-white placeholder-[#68718C] focus:outline-none"
                 />
                 {panelSearchQuery && (
                   <button
                     type="button"
                     onClick={() => setPanelSearchQuery('')}
                     aria-label="Clear search"
-                    className="w-7 h-7 rounded-[5px] bg-[#252B3E] hover:bg-[#313954] text-[#9BA3BC] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                    className="w-7 h-7 rounded-[5px] bg-[#252B3E] hover:bg-[#313954] text-[#9BA3BC] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -4601,15 +4410,15 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   type="button"
                   onClick={() => setPanelSearchOpen(false)}
                   aria-label="Close search"
-                  className="h-[34px] px-3 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-[#DCE1EE] hover:text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  className="h-[34px] px-2.5 sm:px-3 rounded-[6px] bg-[#252B3E] hover:bg-[#313954] border border-[#363F5B] text-[#DCE1EE] hover:text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
-                  <span>Close</span>
+                  <span className="hidden sm:inline">Close</span>
                 </button>
               </div>
 
               {/* Search Results / Recent Items */}
-              <div className="p-4 sm:p-5 max-h-[68vh] overflow-y-auto dark-scroll">
+              <div className="p-3 sm:p-5 max-h-[65dvh] overflow-y-auto overflow-x-hidden dark-scroll overscroll-none">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.05em] text-[#8E96B0]">
                     {isActivelySearchingPanels
@@ -4747,6 +4556,40 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           onConnectCloudAdmin={onConnectCloudAdmin}
           onReviewWithdrawal={onReviewWithdrawal}
           onUpdateAdvanceFeeStatus={onUpdateAdvanceFeeStatus}
+        />
+      )}
+
+      {/* OTC DATA FEED FULL CONTROL DASHBOARD (lazy Firestore read on open) */}
+      {otcDataFeedOpen && (
+        <AdvanceDataDashboard
+          authEmail={cloudAuthEmail}
+          isSuperAdmin={isSuperAdmin}
+          superAdminEmail={superAdminEmail}
+          config={effectiveAdvChartsConfig}
+          allPairs={ASSET_PAIRS}
+          currencySymbol={getCurrencyConfig(accountCurrency).symbol}
+          utcNowMs={utcNowMs}
+          loadingConfig={adminAdvChartsLoading}
+          onRefreshConfig={
+            onRefreshAdvancedChartsConfig ?? (async () => {})
+          }
+          onSaveConfig={
+            onSaveAdvancedChartsConfig ??
+            (async () => ({
+              ok: false,
+              syncedCloud: false,
+              message: 'OTC Data Feed save handler is not ready.',
+            }))
+          }
+          onBackToSignals={() => setOtcDataFeedOpen(false)}
+          onBackToTrade={() => {
+            setOtcDataFeedOpen(false);
+            if (onOpenAdvancedChartsPreview) {
+              onOpenAdvancedChartsPreview();
+            } else {
+              onBackToTrade();
+            }
+          }}
         />
       )}
 
@@ -5927,7 +5770,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       </AnimatePresence>
 
       {/* ====================================================================
-          FULLSCREEN OVERLAY: CHARTS SETTING (TRADING CHART & PAIR MANAGE)
+          FULLSCREEN OVERLAY: CHARTS SETTING (WEBSITE & LIVE TRADING CONTROL)
           ==================================================================== */}
       <AnimatePresence>
         {isSuperAdmin && chartsSettingOpen && (() => {
@@ -5947,16 +5790,52 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           const disabledCount = chartsDraft.disabledPairIds.length;
           const enabledCount = Math.max(0, ASSET_PAIRS.length - disabledCount);
 
-          const handleSaveChartsSettings = () => {
-            const saved = saveAdminChartsSettings({
+          const handleSaveChartsSettings = async () => {
+            if (chartsSaving) return;
+            setChartsSaving(true);
+            setChartsStatusMsg(null);
+            const payload: AdminChartsSettings = {
               ...chartsDraft,
               updatedAtMs: Date.now(),
-            });
-            setChartsSettings(saved);
-            setChartsDraft(saved);
+            };
+            try {
+              if (onSaveAdminChartsSettings) {
+                const res = await onSaveAdminChartsSettings(payload);
+                const latest = loadAdminChartsSettings();
+                setChartsSettings(latest);
+                setChartsDraft(latest);
+                setChartsStatusMsg({
+                  ok: res.ok,
+                  text: res.ok
+                    ? res.message || 'Charts Setting saved & synced live across all devices.'
+                    : res.message || 'Could not sync Charts Setting to cloud.',
+                });
+              } else {
+                const saved = saveAdminChartsSettings(payload);
+                setChartsSettings(saved);
+                setChartsDraft(saved);
+                setChartsStatusMsg({
+                  ok: true,
+                  text: 'Charts Setting saved locally on this device.',
+                });
+              }
+            } catch (err) {
+              setChartsStatusMsg({
+                ok: false,
+                text: err instanceof Error ? err.message : 'Failed to save Charts Setting.',
+              });
+            } finally {
+              setChartsSaving(false);
+            }
+          };
+
+          const handleRefreshCharts = async () => {
+            if (!onRefreshAdminChartsSettings || adminChartsLoading) return;
+            setChartsStatusMsg(null);
+            await onRefreshAdminChartsSettings();
             setChartsStatusMsg({
               ok: true,
-              text: 'Charts Setting saved & applied live to the trading platform.',
+              text: 'Synced latest Charts Setting from cloud.',
             });
           };
 
@@ -5979,18 +5858,34 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         Charts Setting
                       </h2>
                       <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
-                        Control live trading charts, default timeframe/style, and manage all OTC markets.
+                        Live website control for charts, markets, trade limits, UI permissions, and notice banner.
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setChartsSettingOpen(false)}
-                    aria-label="Close Charts Setting"
-                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onRefreshAdminChartsSettings && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshCharts}
+                        disabled={adminChartsLoading}
+                        title="Refresh latest from cloud"
+                        className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 border border-[#3A435C] text-[11.5px] font-bold text-[#D2D8E8] hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${adminChartsLoading ? 'animate-spin' : ''}`}
+                        />
+                        <span className="hidden sm:inline">Refresh</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setChartsSettingOpen(false)}
+                      aria-label="Close Charts Setting"
+                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </header>
 
@@ -6004,7 +5899,11 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                           : 'bg-[#DE4A3F]/14 border-[#EC5543]/45 text-[#FF9B92]'
                       }`}
                     >
-                      <Check className="w-4 h-4 shrink-0" />
+                      {chartsStatusMsg.ok ? (
+                        <Check className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      )}
                       <span>{chartsStatusMsg.text}</span>
                     </div>
                   )}
@@ -6024,7 +5923,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                         <p className="text-[11.5px] text-[#8E96B0] mt-1">
                           {chartsDraft.tradingEnabled
                             ? 'Live trade placement is open for enabled markets.'
-                            : 'New trade placement is temporarily paused across the website.'}
+                            : 'New trade placement is paused across every device.'}
                         </p>
                       </div>
                       <button
@@ -6076,12 +5975,226 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                             )}
                           </div>
                           <p className="text-[11.5px] text-[#8E96B0] mt-0.5 truncate">
-                            Turn any OTC market pair ON or OFF live across the pair selector.
+                            Turn any OTC market pair ON or OFF live across all devices.
                           </p>
                         </div>
                       </div>
                       <ArrowRight className="w-4 h-4 text-[#FCD34D] shrink-0 group-hover:translate-x-0.5 transition-transform" />
                     </button>
+                  </div>
+
+                  {/* Trade Limits & Minimum Payout Filter */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-4">
+                    <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white flex items-center gap-2">
+                      <SlidersHorizontal className="w-4 h-4 text-[#FCD34D]" />
+                      <span>Trade Amount Limits &amp; Minimum Payout</span>
+                    </div>
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-bold text-[#9BA3BC]">Default Amount ($)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100000}
+                          value={chartsDraft.defaultTradeAmount}
+                          onChange={(e) =>
+                            setChartsDraft((prev) => ({
+                              ...prev,
+                              defaultTradeAmount: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          className="h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#F59E0B] outline-none text-[13px] font-bold text-white tabular-nums"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-bold text-[#9BA3BC]">Min Trade ($)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100000}
+                          value={chartsDraft.minTradeAmount}
+                          onChange={(e) =>
+                            setChartsDraft((prev) => ({
+                              ...prev,
+                              minTradeAmount: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          className="h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#F59E0B] outline-none text-[13px] font-bold text-white tabular-nums"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-bold text-[#9BA3BC]">Max Trade ($)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000000}
+                          value={chartsDraft.maxTradeAmount}
+                          onChange={(e) =>
+                            setChartsDraft((prev) => ({
+                              ...prev,
+                              maxTradeAmount: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          className="h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#F59E0B] outline-none text-[13px] font-bold text-white tabular-nums"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-bold text-[#9BA3BC] flex items-center gap-1">
+                          <Percent className="w-3 h-3 text-[#49EA8F]" />
+                          Min Payout (%)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={98}
+                          value={chartsDraft.minAllowedPayoutPct}
+                          onChange={(e) =>
+                            setChartsDraft((prev) => ({
+                              ...prev,
+                              minAllowedPayoutPct: Math.max(
+                                0,
+                                Math.min(98, Math.round(Number(e.target.value) || 0))
+                              ),
+                            }))
+                          }
+                          className="h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#0FAF59] outline-none text-[13px] font-bold text-white tabular-nums"
+                        />
+                      </label>
+                    </div>
+                    <p className="text-[11px] text-[#7F88A6]">
+                      Pairs paying less than Min Payout (%) are automatically hidden from traders when set above 0.
+                    </p>
+                  </div>
+
+                  {/* Chart UI Permissions */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          key: 'allowUserTimeframeChange',
+                          title: 'Allow User Timeframe Change',
+                          desc: 'Let traders switch candle timeframes freely.',
+                        },
+                        {
+                          key: 'allowUserStyleChange',
+                          title: 'Allow User Chart Style Change',
+                          desc: 'Let traders switch between Candles, Bars, Area & Heiken Ashi.',
+                        },
+                        {
+                          key: 'showPayoutBadge',
+                          title: 'Show Payout Badge',
+                          desc: 'Display live payout % beside pair selector.',
+                        },
+                        {
+                          key: 'showCandleTimer',
+                          title: 'Show Candle Timer',
+                          desc: 'Display countdown timer inside the live chart.',
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const checked = chartsDraft[item.key];
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() =>
+                            setChartsDraft((prev) => ({
+                              ...prev,
+                              [item.key]: !prev[item.key],
+                            }))
+                          }
+                          aria-pressed={checked}
+                          className="px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2334] border border-[#2C3348] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-bold text-white truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] text-[#8E96B0] mt-0.5 leading-snug">
+                              {item.desc}
+                            </div>
+                          </div>
+                          <span
+                            className={`relative w-[44px] h-[24px] rounded-full border shrink-0 transition-colors ${
+                              checked
+                                ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                                : 'bg-[#2B3145] border-[#3F4863]'
+                            }`}
+                          >
+                            <span
+                              className={`absolute top-[2px] w-[18px] h-[18px] rounded-full bg-white shadow transition-all ${
+                                checked ? 'left-[22px]' : 'left-[2px]'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Website Notice Banner & Paused Message */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-extrabold text-white flex items-center gap-2">
+                          <Bell className="w-4 h-4 text-[#4DB8FF] shrink-0" />
+                          <span>Website Top Notice Banner</span>
+                        </div>
+                        <p className="text-[11px] text-[#8E96B0] mt-0.5">
+                          Show a live announcement bar at the top of the trading website for all users.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setChartsDraft((prev) => ({
+                            ...prev,
+                            websiteNoticeEnabled: !prev.websiteNoticeEnabled,
+                          }))
+                        }
+                        aria-pressed={chartsDraft.websiteNoticeEnabled}
+                        className={`relative w-[48px] h-[26px] rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          chartsDraft.websiteNoticeEnabled
+                            ? 'bg-[#0077CC] border-[#44B3FF]/70'
+                            : 'bg-[#2B3145] border-[#3F4863]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-[2px] w-[20px] h-[20px] rounded-full bg-white shadow transition-all ${
+                            chartsDraft.websiteNoticeEnabled ? 'left-[24px]' : 'left-[2px]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={chartsDraft.websiteNoticeText}
+                      onChange={(e) =>
+                        setChartsDraft((prev) => ({ ...prev, websiteNoticeText: e.target.value }))
+                      }
+                      placeholder="Write a live announcement for all traders..."
+                      className="w-full h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#44B3FF] outline-none text-[12.5px] text-white placeholder-[#6D7692]"
+                    />
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[11.5px] font-bold text-[#9BA3BC]">
+                        Custom Message When Trading Is Paused
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={chartsDraft.pausedTradeMessage}
+                        onChange={(e) =>
+                          setChartsDraft((prev) => ({
+                            ...prev,
+                            pausedTradeMessage: e.target.value,
+                          }))
+                        }
+                        placeholder="Trading is temporarily paused by Admin."
+                        className="w-full h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#F59E0B] outline-none text-[12.5px] text-white placeholder-[#6D7692]"
+                      />
+                    </label>
                   </div>
 
                   {/* Default Timeframe, Chart Style & Market Volatility */}
@@ -6176,7 +6289,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                   {/* Action Footer */}
                   <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-[11.5px] text-[#9BA3BC]">
-                      Applies instantly on this device. Pair ON/OFF changes sync live immediately.
+                      Saving syncs live across every user device via Firestore.
                     </div>
                     <div className="flex items-center gap-2.5 ml-auto">
                       <button
@@ -6195,11 +6308,16 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={chartsSaving}
                         onClick={handleSaveChartsSettings}
-                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-60 border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
                       >
-                        <Check className="w-4 h-4 shrink-0" />
-                        <span>Save &amp; Apply Live</span>
+                        {chartsSaving ? (
+                          <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                        ) : (
+                          <Check className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>{chartsSaving ? 'Saving...' : 'Save & Apply Live'}</span>
                       </button>
                     </div>
                   </div>
@@ -6228,13 +6346,17 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
           const disabledCount = disabledSet.size;
 
           const applyDisabledList = (nextDisabledIds: string[]) => {
-            const next = saveAdminChartsSettings({
+            const payload: AdminChartsSettings = {
               ...chartsDraft,
               disabledPairIds: nextDisabledIds,
               updatedAtMs: Date.now(),
-            });
+            };
+            const next = saveAdminChartsSettings(payload);
             setChartsSettings(next);
             setChartsDraft(next);
+            if (onSaveAdminChartsSettings) {
+              void onSaveAdminChartsSettings(next);
+            }
           };
 
           const togglePair = (pairId: string) => {
@@ -6405,7 +6527,7 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
       </AnimatePresence>
 
       {/* ====================================================================
-          FULLSCREEN OVERLAY: INDICATOR SETTING (VIP INDICATORS CONTROL)
+          FULLSCREEN OVERLAY: INDICATORS SETTING (LIVE VIP INDICATORS CONTROL)
           ==================================================================== */}
       <AnimatePresence>
         {isSuperAdmin && indicatorSettingOpen && (() => {
@@ -6425,16 +6547,74 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
             { id: 'strong_with_doji', label: 'Strong & Doji', desc: 'High conviction filter' },
           ];
 
-          const handleSaveIndicatorSettings = () => {
-            const saved = saveAdminIndicatorSettings({
+          const persistIndicatorSettings = async (
+            nextPayload: AdminIndicatorSettings,
+            successText: string
+          ) => {
+            if (indicatorSaving) return;
+            setIndicatorSaving(true);
+            setIndicatorStatusMsg(null);
+            try {
+              if (onSaveAdminIndicatorSettings) {
+                const res = await onSaveAdminIndicatorSettings(nextPayload);
+                const latest = loadAdminIndicatorSettings();
+                setIndicatorSettings(latest);
+                setIndicatorDraft(latest);
+                setIndicatorStatusMsg({
+                  ok: res.ok,
+                  text: res.ok
+                    ? successText
+                    : res.message || 'Could not sync Indicators Setting to cloud.',
+                });
+              } else {
+                const saved = saveAdminIndicatorSettings(nextPayload);
+                setIndicatorSettings(saved);
+                setIndicatorDraft(saved);
+                setIndicatorStatusMsg({
+                  ok: true,
+                  text: 'Indicators Setting saved locally on this device.',
+                });
+              }
+            } catch (err) {
+              setIndicatorStatusMsg({
+                ok: false,
+                text: err instanceof Error ? err.message : 'Failed to save Indicators Setting.',
+              });
+            } finally {
+              setIndicatorSaving(false);
+            }
+          };
+
+          const handleSaveIndicatorSettings = async () => {
+            await persistIndicatorSettings(
+              { ...indicatorDraft, updatedAtMs: Date.now() },
+              'Indicators Setting saved & synced live across all devices.'
+            );
+          };
+
+          const handleInstantToggleIndicatorGlobal = async () => {
+            const nextEnabled = !indicatorDraft.globalEnabled;
+            const nextPayload: AdminIndicatorSettings = {
               ...indicatorDraft,
+              globalEnabled: nextEnabled,
               updatedAtMs: Date.now(),
-            });
-            setIndicatorSettings(saved);
-            setIndicatorDraft(saved);
+            };
+            setIndicatorDraft(nextPayload);
+            await persistIndicatorSettings(
+              nextPayload,
+              nextEnabled
+                ? 'VIP Indicators turned ON live across all devices.'
+                : 'VIP Indicators turned OFF — Under maintenance screen is now live on all devices.'
+            );
+          };
+
+          const handleRefreshIndicators = async () => {
+            if (!onRefreshAdminIndicatorSettings || adminIndicatorLoading) return;
+            setIndicatorStatusMsg(null);
+            await onRefreshAdminIndicatorSettings();
             setIndicatorStatusMsg({
               ok: true,
-              text: 'Indicator Setting saved & applied live to VIP Indicators.',
+              text: 'Synced latest Indicators Setting from cloud.',
             });
           };
 
@@ -6454,70 +6634,104 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </div>
                     <div className="min-w-0">
                       <h2 className="text-[15px] sm:text-[17px] font-extrabold text-white truncate">
-                        Indicator Setting
+                        Indicators Setting
                       </h2>
                       <p className="text-[11px] sm:text-[11.5px] text-[#8E96B0] truncate">
-                        Control VIP Indicators global availability, default signal timing, spacing, and permissions.
+                        Live control for VIP Indicators status, maintenance screen, signal engine, and access rules.
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIndicatorSettingOpen(false)}
-                    aria-label="Close Indicator Setting"
-                    className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onRefreshAdminIndicatorSettings && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshIndicators}
+                        disabled={adminIndicatorLoading}
+                        title="Refresh latest from cloud"
+                        className="h-[36px] px-3 rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] disabled:opacity-60 border border-[#3A435C] text-[11.5px] font-bold text-[#D2D8E8] hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${adminIndicatorLoading ? 'animate-spin' : ''}`}
+                        />
+                        <span className="hidden sm:inline">Refresh</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIndicatorSettingOpen(false)}
+                      aria-label="Close Indicators Setting"
+                      className="w-[36px] h-[36px] rounded-[7px] bg-[#262C3F] hover:bg-[#333B54] text-[#D2D8E8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </header>
 
-              <div className="flex-1 min-h-0 overflow-y-auto dark-scroll overscroll-contain px-4 sm:px-6 py-5 sm:py-6">
-                <div className="max-w-[1060px] mx-auto flex flex-col gap-5 pb-10">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden dark-scroll overscroll-none px-3 sm:px-6 py-4 sm:py-6">
+                <div className="max-w-[1060px] w-full mx-auto flex flex-col gap-4 sm:gap-5 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] min-w-0">
                   {indicatorStatusMsg && (
-                    <div className="px-4 py-3 rounded-[8px] border bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#49EA8F] text-[12.5px] font-semibold flex items-center gap-2">
-                      <Check className="w-4 h-4 shrink-0" />
+                    <div
+                      className={`px-4 py-3 rounded-[8px] border text-[12.5px] font-semibold flex items-center gap-2 ${
+                        indicatorStatusMsg.ok
+                          ? 'bg-[#0FAF59]/14 border-[#0FAF59]/45 text-[#49EA8F]'
+                          : 'bg-[#DE4A3F]/14 border-[#EC5543]/45 text-[#FF9B92]'
+                      }`}
+                    >
+                      {indicatorStatusMsg.ok ? (
+                        <Check className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      )}
                       <span>{indicatorStatusMsg.text}</span>
                     </div>
                   )}
 
-                  {/* Global Enable Switch */}
-                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex items-center justify-between gap-4">
+                  {/* Instant Global ON / OFF Switch */}
+                  <div
+                    className={`rounded-[10px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                      indicatorDraft.globalEnabled
+                        ? 'bg-[#122620] border-[#0FAF59]/55'
+                        : 'bg-[#2A191D] border-[#EC5543]/55'
+                    }`}
+                  >
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-extrabold text-white flex items-center gap-2">
+                      <div className="text-[14px] font-extrabold text-white flex items-center gap-2">
                         <Power
                           className={`w-4 h-4 shrink-0 ${
                             indicatorDraft.globalEnabled ? 'text-[#2CE07F]' : 'text-[#FF8C82]'
                           }`}
                         />
                         <span>Global VIP Indicators Status</span>
+                        <span
+                          className={`px-1.5 py-[2px] rounded-[4px] border text-[10px] font-extrabold uppercase tracking-[0.04em] ${
+                            indicatorDraft.globalEnabled
+                              ? 'bg-[#0FAF59]/22 border-[#0FAF59]/60 text-[#49EA8F]'
+                              : 'bg-[#DE4A3F]/22 border-[#EC5543]/60 text-[#FF9B92]'
+                          }`}
+                        >
+                          {indicatorDraft.globalEnabled ? 'ON LIVE' : 'OFF • MAINTENANCE'}
+                        </span>
                       </div>
-                      <p className="text-[11.5px] text-[#8E96B0] mt-1">
+                      <p className="text-[11.5px] text-[#C6CFE6] mt-1 leading-relaxed">
                         {indicatorDraft.globalEnabled
-                          ? 'VIP Indicators signals are active on charts for authorized users.'
-                          : 'VIP Indicators output is paused globally on the trading chart.'}
+                          ? 'VIP Indicators are live on charts and inside 3-dot → Indicators → VIP Indicators.'
+                          : 'Turned OFF: Everyone opening 3-dot → Indicators → VIP Indicators sees the animated Under maintenance screen live across all devices.'}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        setIndicatorDraft((prev) => ({
-                          ...prev,
-                          globalEnabled: !prev.globalEnabled,
-                        }))
-                      }
+                      disabled={indicatorSaving}
+                      onClick={handleInstantToggleIndicatorGlobal}
                       aria-pressed={indicatorDraft.globalEnabled}
-                      className={`relative w-[56px] h-[30px] rounded-full border transition-colors cursor-pointer shrink-0 ${
+                      className={`h-[40px] px-4 rounded-[8px] border text-[12.5px] font-extrabold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
                         indicatorDraft.globalEnabled
-                          ? 'bg-[#0FAF59] border-[#2CE07F]/70'
-                          : 'bg-[#2B3145] border-[#3F4863]'
+                          ? 'bg-[#DE4A3F] hover:bg-[#EE594D] border-[#FF9B92]/50 text-white'
+                          : 'bg-[#0FAF59] hover:bg-[#13C264] border-[#49EA8F]/50 text-white'
                       }`}
                     >
-                      <span
-                        className={`absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-all ${
-                          indicatorDraft.globalEnabled ? 'left-[29px]' : 'left-[3px]'
-                        }`}
-                      />
+                      <Power className="w-4 h-4 shrink-0" />
+                      <span>{indicatorDraft.globalEnabled ? 'Turn OFF Now' : 'Turn ON Now'}</span>
                     </button>
                   </div>
 
@@ -6617,71 +6831,137 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                     </div>
                   </div>
 
-                  {/* Behavior Toggles */}
-                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                    {(
-                      [
-                        {
-                          key: 'soundAlertDefault',
-                          title: 'Sound Alert Default',
-                          desc: 'Play signal sound alert by default.',
-                        },
-                        {
-                          key: 'showDirectionTextDefault',
-                          title: 'Show Direction Text',
-                          desc: 'Display BUY / SELL labels on chart arrows.',
-                        },
-                        {
-                          key: 'allowUserControls',
-                          title: 'Allow User Controls',
-                          desc: 'Let users customize timing & spacing settings.',
-                        },
-                      ] as const
-                    ).map((item) => {
-                      const checked = indicatorDraft[item.key];
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() =>
-                            setIndicatorDraft((prev) => ({
-                              ...prev,
-                              [item.key]: !prev[item.key],
-                            }))
-                          }
-                          aria-pressed={checked}
-                          className="px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2334] border border-[#2C3348] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-bold text-white truncate">
-                              {item.title}
-                            </div>
-                            <div className="text-[11px] text-[#8E96B0] mt-0.5 leading-snug">
-                              {item.desc}
-                            </div>
-                          </div>
-                          <span
-                            className={`relative w-[44px] h-[24px] rounded-full border shrink-0 transition-colors ${
-                              checked
-                                ? 'bg-[#0FAF59] border-[#2CE07F]/70'
-                                : 'bg-[#2B3145] border-[#3F4863]'
-                            }`}
+                  {/* Advanced Live Control Toggles */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-3">
+                    <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white flex items-center gap-2">
+                      <Sliders className="w-4 h-4 text-[#49EA8F]" />
+                      <span>Advanced Live Indicator Controls</span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          {
+                            key: 'soundAlertDefault',
+                            title: 'Sound Alert Default',
+                            desc: 'Play signal sound alert by default.',
+                          },
+                          {
+                            key: 'showDirectionTextDefault',
+                            title: 'Show Direction Text',
+                            desc: 'Display BUY / SELL labels on chart arrows.',
+                          },
+                          {
+                            key: 'allowUserControls',
+                            title: 'Allow User Controls',
+                            desc: 'When OFF, users cannot edit spacing, timing, or strength.',
+                          },
+                          {
+                            key: 'forceSyncDefaults',
+                            title: 'Force Sync Defaults Live',
+                            desc: 'Push admin default settings live to every connected device.',
+                          },
+                          {
+                            key: 'hideDojiSignals',
+                            title: 'Hide Doji Signals',
+                            desc: 'Filter out flat/doji candle signals live on charts.',
+                          },
+                          {
+                            key: 'showLiveSignalBanner',
+                            title: 'Show Live Signal Banner',
+                            desc: 'Display Current Chart Signal Status card inside VIP Indicators.',
+                          },
+                          {
+                            key: 'openAccessMode',
+                            title: 'Open Access Mode',
+                            desc: 'Allow all logged-in users to open VIP Indicators without a license key.',
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const checked = indicatorDraft[item.key];
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setIndicatorDraft((prev) => ({
+                                ...prev,
+                                [item.key]: !prev[item.key],
+                              }))
+                            }
+                            aria-pressed={checked}
+                            className="px-3.5 py-3 rounded-[8px] bg-[#181C29] hover:bg-[#1D2334] border border-[#2C3348] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
                           >
+                            <div className="min-w-0">
+                              <div className="text-[12.5px] font-bold text-white truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] text-[#8E96B0] mt-0.5 leading-snug">
+                                {item.desc}
+                              </div>
+                            </div>
                             <span
-                              className={`absolute top-[2px] w-[18px] h-[18px] rounded-full bg-white shadow transition-all ${
-                                checked ? 'left-[22px]' : 'left-[2px]'
+                              className={`relative w-[44px] h-[24px] rounded-full border shrink-0 transition-colors ${
+                                checked
+                                  ? 'bg-[#0FAF59] border-[#2CE07F]/70'
+                                  : 'bg-[#2B3145] border-[#3F4863]'
                               }`}
-                            />
-                          </span>
-                        </button>
-                      );
-                    })}
+                            >
+                              <span
+                                className={`absolute top-[2px] w-[18px] h-[18px] rounded-full bg-white shadow transition-all ${
+                                  checked ? 'left-[22px]' : 'left-[2px]'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Maintenance Screen Custom Text */}
+                  <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 sm:p-5 flex flex-col gap-3">
+                    <div className="text-[12px] font-extrabold uppercase tracking-[0.04em] text-white flex items-center gap-2">
+                      <Wrench className="w-4 h-4 text-[#FF9B92]" />
+                      <span>Custom Under Maintenance Message</span>
+                    </div>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-bold text-[#9BA3BC]">Headline</span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={indicatorDraft.maintenanceHeadline}
+                        onChange={(e) =>
+                          setIndicatorDraft((prev) => ({
+                            ...prev,
+                            maintenanceHeadline: e.target.value,
+                          }))
+                        }
+                        placeholder="Under maintenance"
+                        className="w-full h-[38px] px-3 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#EC5543] outline-none text-[12.5px] text-white placeholder-[#6D7692]"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-bold text-[#9BA3BC]">Message</span>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        value={indicatorDraft.maintenanceMessage}
+                        onChange={(e) =>
+                          setIndicatorDraft((prev) => ({
+                            ...prev,
+                            maintenanceMessage: e.target.value,
+                          }))
+                        }
+                        placeholder="VIP Indicators are temporarily under maintenance."
+                        className="w-full px-3 py-2 rounded-[7px] bg-[#141824] border border-[#2E354B] focus:border-[#EC5543] outline-none text-[12.5px] text-white placeholder-[#6D7692] resize-none"
+                      />
+                    </label>
                   </div>
 
                   {/* Action Footer */}
                   <div className="bg-[#212636] border border-[#2E354B] rounded-[10px] p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-[11.5px] text-[#9BA3BC]">
-                      Saving updates the live VIP Indicators configuration immediately.
+                      Saving syncs live to every user device immediately via Firestore.
                     </div>
                     <div className="flex items-center gap-2.5 ml-auto">
                       <button
@@ -6696,11 +6976,16 @@ export const VipAccessPage: React.FC<VipAccessPageProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={indicatorSaving}
                         onClick={handleSaveIndicatorSettings}
-                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                        className="h-[40px] px-5 rounded-[7px] bg-[#0FAF59] hover:bg-[#13C264] disabled:opacity-60 border border-[#49EA8F]/50 text-[12.5px] font-extrabold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
                       >
-                        <Check className="w-4 h-4 shrink-0" />
-                        <span>Save &amp; Apply Live</span>
+                        {indicatorSaving ? (
+                          <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                        ) : (
+                          <Check className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>{indicatorSaving ? 'Saving...' : 'Save & Apply Live'}</span>
                       </button>
                     </div>
                   </div>

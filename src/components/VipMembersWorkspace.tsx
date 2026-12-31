@@ -37,6 +37,7 @@ import {
 } from '../types/trading';
 import { getCurrencyConfig } from '../data/currencies';
 import { AccountProfileState } from './WorkspacePages';
+import { UnderMaintenanceScreen } from './UnderMaintenanceScreen';
 import { LEADERBOARD_COUNTRY_OPTIONS, getLeaderboardFlagIcon } from '../data/countryFlags';
 import type { PublicLeaderboardOverride } from '../firebase';
 import {
@@ -1744,6 +1745,12 @@ interface VipIndicatorsPageProps {
   onSaveConfig: (next: VipIndicatorConfig) => void;
   onBackToTrade: () => void;
   onBack?: () => void;
+  globalEnabled?: boolean;
+  isAdmin?: boolean;
+  maintenanceHeadline?: string;
+  maintenanceMessage?: string;
+  allowUserControls?: boolean;
+  showLiveSignalBanner?: boolean;
 }
 
 export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
@@ -1761,11 +1768,18 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
   onSaveConfig,
   onBackToTrade,
   onBack,
+  globalEnabled = true,
+  isAdmin = false,
+  maintenanceHeadline = 'Under maintenance',
+  maintenanceMessage = 'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.',
+  allowUserControls = true,
+  showLiveSignalBanner = true,
 }) => {
   const [lang, setLang] = useVipWorkspaceLang();
   const isBn = lang === 'bn';
   const [draft, setDraft] = useState<VipIndicatorConfig>(config);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const userControlsLocked = !allowUserControls && !isAdmin;
 
   useEffect(() => {
     setDraft(config);
@@ -1898,11 +1912,29 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
       : 0;
   const demoExpiringSoon = accessMode === 'demo' && demoRemainingMs > 0 && demoRemainingMs <= 300_000;
 
+  if (!globalEnabled && !isAdmin) {
+    return (
+      <UnderMaintenanceScreen
+        contained
+        subBadge="VIP Indicators"
+        headline={maintenanceHeadline || (isBn ? 'আন্ডার মেইনটেন্যান্স' : 'Under maintenance')}
+        message={
+          maintenanceMessage ||
+          (isBn
+            ? 'ভিআইপি ইন্ডিকেটর বর্তমানে সাময়িকভাবে বন্ধ আছে।\nআমরা খুব শীঘ্রই আবার ফিরে আসবো।'
+            : 'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.')
+        }
+        onBack={onBack ?? onBackToTrade}
+        backLabel={isBn ? 'ফিরে যান' : 'Back to Chart'}
+      />
+    );
+  }
+
   // SIMPLIFIED DEMO PRACTICE PANEL — Only Master ON/OFF, 3 Signal Apply Sections & Save & Open Chart
   if (accessMode === 'demo') {
     return (
-      <div className="flex-1 bg-[#1C1F2D] overflow-y-auto dark-scroll p-4 sm:p-6 select-none">
-        <div className="max-w-[960px] mx-auto flex flex-col gap-5">
+      <div className="qx-mobile-locked-view flex-1 min-h-0 w-full max-w-[100vw] bg-[#1C1F2D] overflow-y-auto overflow-x-hidden dark-scroll overscroll-none px-2.5 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-[calc(5.2rem+env(safe-area-inset-bottom,0px))] md:pb-6 select-none">
+        <div className="max-w-[960px] w-full mx-auto flex flex-col gap-3.5 sm:gap-5 min-w-0">
           {/* Minimal Demo Top Bar */}
           <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
@@ -2116,10 +2148,10 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
   }
 
   return (
-    <div className="flex-1 bg-[#1C1F2D] overflow-y-auto dark-scroll p-4 sm:p-6 select-none">
-      <div className="max-w-[1280px] mx-auto flex flex-col gap-5">
+    <div className="qx-mobile-locked-view flex-1 min-h-0 w-full max-w-[100vw] bg-[#1C1F2D] overflow-y-auto overflow-x-hidden dark-scroll overscroll-none px-2.5 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-[calc(5.2rem+env(safe-area-inset-bottom,0px))] md:pb-6 select-none">
+      <div className="max-w-[1280px] w-full mx-auto flex flex-col gap-3.5 sm:gap-5 min-w-0">
         {/* Top Bar with Back Button */}
-        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] px-4 py-3 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] px-3 py-2.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -2141,10 +2173,10 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
         {/* Main Indicator Controls + VIP License Info Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-5">
           {/* Left Panel: All Candlestick BUY/SELL Indicator Controls */}
-          <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-5 sm:p-6 flex flex-col gap-5">
+          <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-3.5 sm:p-6 flex flex-col gap-4 sm:gap-5 min-w-0">
             {/* Master Indicator Header + ON/OFF Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#2C3348]">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-[#2C3348] min-w-0">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="w-[42px] h-[42px] rounded-[8px] bg-[#28203D] border border-[#8E4DFF]/45 flex items-center justify-center shrink-0">
                   <img
                     src="/assets/icons/icon_tool_indicators.png"
@@ -2213,6 +2245,17 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
               </button>
             </div>
 
+            {userControlsLocked && (
+              <div className="px-3.5 py-2.5 rounded-[7px] bg-[#2C2214] border border-[#F59E0B]/45 flex items-center gap-2 text-[12px] font-semibold text-[#FFD89A]">
+                <Lock className="w-4 h-4 shrink-0 text-[#FBBF24]" />
+                <span>
+                  {isBn
+                    ? 'সিগন্যাল সেটিংস বর্তমানে অ্যাডমিন দ্বারা লক করা আছে।'
+                    : 'Signal settings are currently managed and locked by Admin.'}
+                </span>
+              </div>
+            )}
+
             {/* Control Group 1: Signal Candle Spacing */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-1.5 text-[12px] font-bold text-white">
@@ -2228,8 +2271,11 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, spacingMode: opt.id }))}
-                      className={`p-3 rounded-[6px] border text-left transition-all cursor-pointer ${
+                      disabled={userControlsLocked}
+                      onClick={() => !userControlsLocked && setDraft((prev) => ({ ...prev, spacingMode: opt.id }))}
+                      className={`p-3 rounded-[6px] border text-left transition-all ${
+                        userControlsLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         active
                           ? 'bg-[#1D2D48] border-[#0095FF] text-white'
                           : 'bg-[#181C29] border-[#2C3348] text-[#B6BED4] hover:border-[#424B68]'
@@ -2260,8 +2306,11 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, timingMode: opt.id }))}
-                      className={`p-3 rounded-[6px] border text-left transition-all cursor-pointer ${
+                      disabled={userControlsLocked}
+                      onClick={() => !userControlsLocked && setDraft((prev) => ({ ...prev, timingMode: opt.id }))}
+                      className={`p-3 rounded-[6px] border text-left transition-all ${
+                        userControlsLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         active
                           ? 'bg-[#1D2D48] border-[#0095FF] text-white'
                           : 'bg-[#181C29] border-[#2C3348] text-[#B6BED4] hover:border-[#424B68]'
@@ -2292,8 +2341,11 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, strengthMode: opt.id }))}
-                      className={`p-3 rounded-[6px] border text-left transition-all cursor-pointer ${
+                      disabled={userControlsLocked}
+                      onClick={() => !userControlsLocked && setDraft((prev) => ({ ...prev, strengthMode: opt.id }))}
+                      className={`p-3 rounded-[6px] border text-left transition-all ${
+                        userControlsLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         active
                           ? 'bg-[#1D2D48] border-[#0095FF] text-white'
                           : 'bg-[#181C29] border-[#2C3348] text-[#B6BED4] hover:border-[#424B68]'
@@ -2384,30 +2436,30 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
           </div>
 
           {/* Right Panel: VIP Access Profile & Live Signal Status */}
-          <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="flex flex-col gap-3.5">
-              <div className="flex items-center justify-between pb-3 border-b border-[#2C3348]">
+          <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-3.5 sm:p-6 flex flex-col justify-between gap-4 min-w-0">
+            <div className="flex flex-col gap-3.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#2C3348]">
                 <h3 className="text-[14px] font-bold text-white">
                   {isBn ? 'ভিআইপি ইন্ডিকেটর অ্যাক্সেস' : 'VIP Indicator Access'}
                 </h3>
-                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] bg-[#0FAF59]/15 text-[#2CE07F] text-[10.5px] font-bold">
+                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] bg-[#0FAF59]/15 text-[#2CE07F] text-[10.5px] font-bold shrink-0">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{isBn ? 'ভেরিফায়েড ডিভাইস' : 'Verified Device'}</span>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 text-[12.5px]">
-                <div className="flex items-center justify-between px-3 py-2.5 rounded-[5px] bg-[#181C29]">
-                  <span className="text-[#8E96B0]">{isBn ? 'নিকনেম' : 'Nickname'}</span>
-                  <span className="font-bold text-white">{profile.nickname || `#${accountId}`}</span>
+              <div className="grid grid-cols-1 gap-2 text-[12px] sm:text-[12.5px] min-w-0">
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[5px] bg-[#181C29] min-w-0">
+                  <span className="text-[#8E96B0] shrink-0">{isBn ? 'নিকনেম' : 'Nickname'}</span>
+                  <span className="font-bold text-white truncate">{profile.nickname || `#${accountId}`}</span>
                 </div>
-                <div className="flex items-center justify-between px-3 py-2.5 rounded-[5px] bg-[#181C29]">
-                  <span className="text-[#8E96B0]">{isBn ? 'অ্যাকাউন্ট ইউআইডি' : 'Account UID'}</span>
-                  <span className="font-mono-num font-bold text-white">{accountId}</span>
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[5px] bg-[#181C29] min-w-0">
+                  <span className="text-[#8E96B0] shrink-0">{isBn ? 'অ্যাকাউন্ট ইউআইডি' : 'Account UID'}</span>
+                  <span className="font-mono-num font-bold text-white truncate">{accountId}</span>
                 </div>
-                <div className="flex items-center justify-between px-3 py-2.5 rounded-[5px] bg-[#181C29]">
-                  <span className="text-[#8E96B0]">{isBn ? 'ইমেইল' : 'Email'}</span>
-                  <span className="font-semibold text-white truncate max-w-[210px]">
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[5px] bg-[#181C29] min-w-0">
+                  <span className="text-[#8E96B0] shrink-0">{isBn ? 'ইমেইল' : 'Email'}</span>
+                  <span className="font-semibold text-white truncate max-w-[180px] sm:max-w-[210px]">
                     {accountEmail}
                   </span>
                 </div>
@@ -2440,6 +2492,7 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
               </div>
             </div>
 
+            {showLiveSignalBanner && (
             <div className="p-3.5 rounded-[6px] bg-[#181C29] border border-[#2C3348]">
               <div className="text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#8E96B0] mb-1.5">
                 {isBn ? 'বর্তমান চার্ট সিগন্যাল স্ট্যাটাস' : 'Current Chart Signal Status'}
@@ -2473,50 +2526,53 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
 
         {/* Bottom Indicator ON/OFF & Save Bar */}
-        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="bg-[#212636] border border-[#2E354B] rounded-[8px] p-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 min-w-0">
+          <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap">
             <span className="text-[12.5px] font-bold text-[#AEB6CC]">
               {isBn ? 'কুইক পাওয়ার:' : 'Quick Power:'}
             </span>
-            <button
-              type="button"
-              onClick={() => handleToggleEnabled(true)}
-              className={`h-[36px] px-4 rounded-[5px] text-[12px] font-extrabold cursor-pointer transition-colors ${
-                draft.enabled
-                  ? 'bg-[#0FAF59] text-white'
-                  : 'bg-[#2B3040] text-[#8E96B0] hover:text-white'
-              }`}
-            >
-              {isBn ? 'চালু (ON)' : 'ON'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleEnabled(false)}
-              className={`h-[36px] px-4 rounded-[5px] text-[12px] font-extrabold cursor-pointer transition-colors ${
-                !draft.enabled
-                  ? 'bg-[#EC5543] text-white'
-                  : 'bg-[#2B3040] text-[#8E96B0] hover:text-white'
-              }`}
-            >
-              {isBn ? 'বন্ধ (OFF)' : 'OFF'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleToggleEnabled(true)}
+                className={`h-[36px] px-4 rounded-[5px] text-[12px] font-extrabold cursor-pointer transition-colors ${
+                  draft.enabled
+                    ? 'bg-[#0FAF59] text-white'
+                    : 'bg-[#2B3040] text-[#8E96B0] hover:text-white'
+                }`}
+              >
+                {isBn ? 'চালু (ON)' : 'ON'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleEnabled(false)}
+                className={`h-[36px] px-4 rounded-[5px] text-[12px] font-extrabold cursor-pointer transition-colors ${
+                  !draft.enabled
+                    ? 'bg-[#EC5543] text-white'
+                    : 'bg-[#2B3040] text-[#8E96B0] hover:text-white'
+                }`}
+              >
+                {isBn ? 'বন্ধ (OFF)' : 'OFF'}
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {savedNotice && (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] bg-[#0FAF59]/15 border border-[#0FAF59]/40 text-[#2CE07F] text-[12px] font-bold">
-                <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+              <div className="w-full sm:w-auto flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] bg-[#0FAF59]/15 border border-[#0FAF59]/40 text-[#2CE07F] text-[12px] font-bold">
+                <Check className="w-3.5 h-3.5 stroke-[2.8] shrink-0" />
                 <span>{savedNotice}</span>
               </div>
             )}
             <button
               type="button"
               onClick={() => handleSave(false)}
-              className="h-[40px] px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
+              className="flex-1 sm:flex-initial h-[40px] px-5 sm:px-6 rounded-[6px] bg-[#0FAF59] hover:bg-[#13C264] text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
               <Check className="w-4 h-4 stroke-[2.8]" />
               <span>{isBn ? 'সেভ করুন' : 'SAVE'}</span>
@@ -2524,7 +2580,7 @@ export const VipIndicatorsPage: React.FC<VipIndicatorsPageProps> = ({
             <button
               type="button"
               onClick={() => handleSave(true)}
-              className="h-[40px] px-5 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
+              className="flex-1 sm:flex-initial h-[40px] px-4 sm:px-5 rounded-[6px] bg-[#0095FF] hover:bg-[#1AA1FF] text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all whitespace-nowrap"
             >
               <span>{isBn ? 'সেভ ও চার্ট ওপেন করুন' : 'Save & Open Chart'}</span>
             </button>

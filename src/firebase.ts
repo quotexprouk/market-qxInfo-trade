@@ -1565,6 +1565,281 @@ export async function saveAdvancedChartsConfig(
   }
 }
 
+const INDICATOR_PLATFORM_CONFIG_COLLECTION = 'indicatorPlatformConfigs';
+const CHARTS_PLATFORM_CONFIG_COLLECTION = 'chartsPlatformConfigs';
+const GLOBAL_PLATFORM_CONFIG_ID = 'global';
+
+const VALID_IND_SPACING = new Set(['random_1_3', 'fast_1_2', 'every_candle']);
+const VALID_IND_TIMING = new Set(['exact_20', 'exact_30', 'before_1m']);
+const VALID_IND_STRENGTH = new Set(['all_candles', 'medium_only', 'strong_with_doji']);
+const VALID_CHART_VOL = new Set(['low', 'normal', 'high']);
+
+export interface CloudIndicatorPlatformConfig {
+  globalEnabled: boolean;
+  defaultSpacingMode: 'random_1_3' | 'fast_1_2' | 'every_candle';
+  defaultTimingMode: 'exact_20' | 'exact_30' | 'before_1m';
+  defaultStrengthMode: 'all_candles' | 'medium_only' | 'strong_with_doji';
+  soundAlertDefault: boolean;
+  showDirectionTextDefault: boolean;
+  allowUserControls: boolean;
+  forceSyncDefaults: boolean;
+  hideDojiSignals: boolean;
+  showLiveSignalBanner: boolean;
+  openAccessMode: boolean;
+  maintenanceHeadline: string;
+  maintenanceMessage: string;
+  updatedAtMs: number;
+}
+
+export interface CloudChartsPlatformConfig {
+  tradingEnabled: boolean;
+  defaultChartStyle: 'candles' | 'hollow' | 'bars' | 'area' | 'heiken';
+  defaultTimeframe: string;
+  volatilityPreset: 'low' | 'normal' | 'high';
+  disabledPairIds: string[];
+  defaultTradeAmount: number;
+  minTradeAmount: number;
+  maxTradeAmount: number;
+  minAllowedPayoutPct: number;
+  allowUserTimeframeChange: boolean;
+  allowUserStyleChange: boolean;
+  showPayoutBadge: boolean;
+  showCandleTimer: boolean;
+  pausedTradeMessage: string;
+  websiteNoticeEnabled: boolean;
+  websiteNoticeText: string;
+  updatedAtMs: number;
+}
+
+function parseCloudIndicatorConfig(d: Record<string, unknown>): CloudIndicatorPlatformConfig {
+  const sp = String(d.defaultSpacingMode ?? 'random_1_3');
+  const tm = String(d.defaultTimingMode ?? 'exact_20');
+  const st = String(d.defaultStrengthMode ?? 'all_candles');
+  return {
+    globalEnabled: d.globalEnabled !== false,
+    defaultSpacingMode: (VALID_IND_SPACING.has(sp) ? sp : 'random_1_3') as CloudIndicatorPlatformConfig['defaultSpacingMode'],
+    defaultTimingMode: (VALID_IND_TIMING.has(tm) ? tm : 'exact_20') as CloudIndicatorPlatformConfig['defaultTimingMode'],
+    defaultStrengthMode: (VALID_IND_STRENGTH.has(st) ? st : 'all_candles') as CloudIndicatorPlatformConfig['defaultStrengthMode'],
+    soundAlertDefault: d.soundAlertDefault !== false,
+    showDirectionTextDefault: d.showDirectionTextDefault !== false,
+    allowUserControls: d.allowUserControls !== false,
+    forceSyncDefaults: d.forceSyncDefaults !== false,
+    hideDojiSignals: Boolean(d.hideDojiSignals),
+    showLiveSignalBanner: d.showLiveSignalBanner !== false,
+    openAccessMode: Boolean(d.openAccessMode),
+    maintenanceHeadline:
+      String(d.maintenanceHeadline ?? 'Under maintenance').trim().slice(0, 80) || 'Under maintenance',
+    maintenanceMessage:
+      String(
+        d.maintenanceMessage ??
+          'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.'
+      )
+        .trim()
+        .slice(0, 300) ||
+      'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.',
+    updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0)),
+  };
+}
+
+function parseCloudChartsConfig(d: Record<string, unknown>): CloudChartsPlatformConfig {
+  const rawStyle = String(d.defaultChartStyle ?? 'candles');
+  const rawTf = String(d.defaultTimeframe ?? '1m');
+  const rawVol = String(d.volatilityPreset ?? 'normal');
+  const disabledRaw = Array.isArray(d.disabledPairIds)
+    ? Array.from(
+        new Set(
+          d.disabledPairIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        )
+      ).slice(0, 150)
+    : [];
+  const minTrade = Math.max(1, Math.min(100000, Number(d.minTradeAmount ?? 1) || 1));
+  const maxTrade = Math.max(minTrade, Math.min(1000000, Number(d.maxTradeAmount ?? 5000) || 5000));
+  const defTrade = Math.max(minTrade, Math.min(maxTrade, Number(d.defaultTradeAmount ?? 10) || 10));
+  return {
+    tradingEnabled: d.tradingEnabled !== false,
+    defaultChartStyle: (VALID_ADV_CHART_STYLES.has(rawStyle)
+      ? rawStyle
+      : 'candles') as CloudChartsPlatformConfig['defaultChartStyle'],
+    defaultTimeframe: VALID_ADV_TIMEFRAMES.has(rawTf) ? rawTf : '1m',
+    volatilityPreset: (VALID_CHART_VOL.has(rawVol)
+      ? rawVol
+      : 'normal') as CloudChartsPlatformConfig['volatilityPreset'],
+    disabledPairIds: disabledRaw,
+    defaultTradeAmount: defTrade,
+    minTradeAmount: minTrade,
+    maxTradeAmount: maxTrade,
+    minAllowedPayoutPct: Math.max(0, Math.min(98, Math.round(Number(d.minAllowedPayoutPct ?? 0) || 0))),
+    allowUserTimeframeChange: d.allowUserTimeframeChange !== false,
+    allowUserStyleChange: d.allowUserStyleChange !== false,
+    showPayoutBadge: d.showPayoutBadge !== false,
+    showCandleTimer: d.showCandleTimer !== false,
+    pausedTradeMessage:
+      String(d.pausedTradeMessage ?? 'Trading is temporarily paused by Admin.').trim().slice(0, 200) ||
+      'Trading is temporarily paused by Admin.',
+    websiteNoticeEnabled: Boolean(d.websiteNoticeEnabled),
+    websiteNoticeText: String(d.websiteNoticeText ?? '').trim().slice(0, 200),
+    updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0)),
+  };
+}
+
+export function subscribeIndicatorPlatformConfig(
+  onData: (cfg: CloudIndicatorPlatformConfig | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const ref = doc(db, INDICATOR_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(parseCloudIndicatorConfig(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function fetchIndicatorPlatformConfigOnce(): Promise<CloudIndicatorPlatformConfig | null> {
+  const ref = doc(db, INDICATOR_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  return parseCloudIndicatorConfig(snap.data() as Record<string, unknown>);
+}
+
+export async function saveIndicatorPlatformConfig(
+  input: Omit<CloudIndicatorPlatformConfig, 'updatedAtMs'>
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('AUTH_REQUIRED');
+  if (!user.emailVerified) throw new Error('EMAIL_UNVERIFIED');
+  const actorEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL);
+  const path = `${INDICATOR_PLATFORM_CONFIG_COLLECTION}/${GLOBAL_PLATFORM_CONFIG_ID}`;
+  const headline =
+    (input.maintenanceHeadline || 'Under maintenance').trim().slice(0, 80) || 'Under maintenance';
+  const message =
+    (
+      input.maintenanceMessage ||
+      'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.'
+    )
+      .trim()
+      .slice(0, 300) ||
+    'VIP Indicators are temporarily under maintenance.\nPlease check again in a little while.';
+  try {
+    await setDoc(doc(db, INDICATOR_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID), {
+      configId: GLOBAL_PLATFORM_CONFIG_ID,
+      globalEnabled: Boolean(input.globalEnabled),
+      defaultSpacingMode: VALID_IND_SPACING.has(input.defaultSpacingMode)
+        ? input.defaultSpacingMode
+        : 'random_1_3',
+      defaultTimingMode: VALID_IND_TIMING.has(input.defaultTimingMode)
+        ? input.defaultTimingMode
+        : 'exact_20',
+      defaultStrengthMode: VALID_IND_STRENGTH.has(input.defaultStrengthMode)
+        ? input.defaultStrengthMode
+        : 'all_candles',
+      soundAlertDefault: Boolean(input.soundAlertDefault),
+      showDirectionTextDefault: Boolean(input.showDirectionTextDefault),
+      allowUserControls: Boolean(input.allowUserControls),
+      forceSyncDefaults: Boolean(input.forceSyncDefaults),
+      hideDojiSignals: Boolean(input.hideDojiSignals),
+      showLiveSignalBanner: Boolean(input.showLiveSignalBanner),
+      openAccessMode: Boolean(input.openAccessMode),
+      maintenanceHeadline: headline,
+      maintenanceMessage: message,
+      updatedByEmail: actorEmail,
+      updatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeChartsPlatformConfig(
+  onData: (cfg: CloudChartsPlatformConfig | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const ref = doc(db, CHARTS_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(parseCloudChartsConfig(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function fetchChartsPlatformConfigOnce(): Promise<CloudChartsPlatformConfig | null> {
+  const ref = doc(db, CHARTS_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  return parseCloudChartsConfig(snap.data() as Record<string, unknown>);
+}
+
+export async function saveChartsPlatformConfig(
+  input: Omit<CloudChartsPlatformConfig, 'updatedAtMs'>
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('AUTH_REQUIRED');
+  if (!user.emailVerified) throw new Error('EMAIL_UNVERIFIED');
+  const actorEmail = normalizeEmailId(user.email || CLOUD_ADMIN_EMAIL);
+  const path = `${CHARTS_PLATFORM_CONFIG_COLLECTION}/${GLOBAL_PLATFORM_CONFIG_ID}`;
+  const safeDisabled = Array.from(
+    new Set(
+      (input.disabledPairIds || []).filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    )
+  ).slice(0, 150);
+  const minTrade = Math.max(1, Math.min(100000, Number(input.minTradeAmount) || 1));
+  const maxTrade = Math.max(minTrade, Math.min(1000000, Number(input.maxTradeAmount) || 5000));
+  const defTrade = Math.max(minTrade, Math.min(maxTrade, Number(input.defaultTradeAmount) || 10));
+  const pausedMsg =
+    (input.pausedTradeMessage || 'Trading is temporarily paused by Admin.').trim().slice(0, 200) ||
+    'Trading is temporarily paused by Admin.';
+  const noticeText = (input.websiteNoticeText || '').trim().slice(0, 200);
+  try {
+    await setDoc(doc(db, CHARTS_PLATFORM_CONFIG_COLLECTION, GLOBAL_PLATFORM_CONFIG_ID), {
+      configId: GLOBAL_PLATFORM_CONFIG_ID,
+      tradingEnabled: Boolean(input.tradingEnabled),
+      defaultChartStyle: VALID_ADV_CHART_STYLES.has(input.defaultChartStyle)
+        ? input.defaultChartStyle
+        : 'candles',
+      defaultTimeframe: VALID_ADV_TIMEFRAMES.has(input.defaultTimeframe)
+        ? input.defaultTimeframe
+        : '1m',
+      volatilityPreset: VALID_CHART_VOL.has(input.volatilityPreset)
+        ? input.volatilityPreset
+        : 'normal',
+      disabledPairIds: safeDisabled,
+      disabledPairIdsCount: safeDisabled.length,
+      defaultTradeAmount: defTrade,
+      minTradeAmount: minTrade,
+      maxTradeAmount: maxTrade,
+      minAllowedPayoutPct: Math.max(0, Math.min(98, Math.round(Number(input.minAllowedPayoutPct) || 0))),
+      allowUserTimeframeChange: Boolean(input.allowUserTimeframeChange),
+      allowUserStyleChange: Boolean(input.allowUserStyleChange),
+      showPayoutBadge: Boolean(input.showPayoutBadge),
+      showCandleTimer: Boolean(input.showCandleTimer),
+      pausedTradeMessage: pausedMsg,
+      websiteNoticeEnabled: Boolean(input.websiteNoticeEnabled),
+      websiteNoticeText: noticeText,
+      updatedByEmail: actorEmail,
+      updatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 async function getMyCloudWalletStrict(ownerUid: string): Promise<CloudWalletAccount | null> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return null;

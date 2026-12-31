@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CloudBrokerMaintenanceConfig } from '../firebase';
 import { isStandaloneAdminUrl } from '../utils/adminRoute';
-import { isStandaloneOtcDataUrl } from '../utils/otcDataRoute';
 import {
   getBrokerMaintenanceConfig,
   isBrokerMaintenanceEffectivelyActive,
@@ -34,8 +33,7 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
   children,
 }) => {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isStandaloneAdminUrl());
-  const [isOtcDataRoute, setIsOtcDataRoute] = useState<boolean>(() => isStandaloneOtcDataUrl());
-  const isBypassedRoute = isAdminRoute || isOtcDataRoute;
+  const isBypassedRoute = isAdminRoute;
   const [lockState, setLockState] = useState<FirestoreQuotaLockState>(() =>
     getFirestoreQuotaLockState()
   );
@@ -48,7 +46,6 @@ export const FirestoreMaintenanceGate: React.FC<FirestoreMaintenanceGateProps> =
   useEffect(() => {
     const syncRoute = () => {
       setIsAdminRoute(isStandaloneAdminUrl());
-      setIsOtcDataRoute(isStandaloneOtcDataUrl());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);

@@ -335,8 +335,8 @@ export const AdvanceDataDashboard: React.FC<AdvanceDataDashboardProps> = ({
     void commitConfig(
       nextCfg,
       nextEnabled
-        ? `OTC DATA PROGRAMING turned ON (+${nextCfg.advanceCandles} candles).`
-        : 'OTC DATA PROGRAMING turned OFF.'
+        ? `OTC Data Feed turned ON (+${nextCfg.advanceCandles} candles).`
+        : 'OTC Data Feed turned OFF.'
     );
   };
 
@@ -384,10 +384,10 @@ export const AdvanceDataDashboard: React.FC<AdvanceDataDashboardProps> = ({
       : 'Default';
 
   return (
-    <div className="fixed inset-0 z-[120] flex flex-col bg-[#161925] text-white overflow-hidden">
+    <div className="qx-mobile-locked-view fixed inset-0 z-[120] w-full max-w-[100vw] h-[100dvh] flex flex-col bg-[#161925] text-white overflow-hidden overscroll-none">
       {/* Full-Screen Dashboard Header */}
-      <header className="shrink-0 border-b border-[#2A3044] bg-[#1C1F2D] px-3 sm:px-5 py-2.5">
-        <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-2.5">
+      <header className="shrink-0 border-b border-[#2A3044] bg-[#1C1F2D] px-2.5 sm:px-5 pt-[calc(0.6rem+env(safe-area-inset-top,0px))] pb-2.5 overflow-x-hidden">
+        <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {!isStandaloneApp && (
               <button
@@ -400,14 +400,15 @@ export const AdvanceDataDashboard: React.FC<AdvanceDataDashboardProps> = ({
               </button>
             )}
             <img
-              src="/otc-pwa-192x192.png?v=1"
-              alt="OTC DATA"
-              className="w-9 h-9 rounded-[10px] border border-[#38BDF8]/35 bg-white object-cover shadow-[0_4px_14px_rgba(124,58,237,0.28)] shrink-0"
+              src="/assets/aistudio/otc_feed_squircle_transparent.png"
+              alt="OTC Data Feed"
+              draggable={false}
+              className="w-9 h-9 object-contain shrink-0 pointer-events-none"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-[13.5px] sm:text-[15px] font-extrabold text-white tracking-[0.02em] leading-none truncate">
-                  OTC DATA PROGRAMING
+                  OTC Data Feed
                 </h1>
                 <span
                   className={`px-1.5 py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase border shrink-0 ${
@@ -455,18 +456,19 @@ export const AdvanceDataDashboard: React.FC<AdvanceDataDashboardProps> = ({
               type="button"
               disabled={saving}
               onClick={handleSaveAndOpenChart}
-              className="h-[34px] px-3 sm:px-3.5 rounded-[8px] bg-[#0095FF] hover:bg-[#19A3FF] border border-[#6BC6FF]/60 text-white text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-[34px] px-2.5 sm:px-3.5 rounded-[8px] bg-[#0095FF] hover:bg-[#19A3FF] border border-[#6BC6FF]/60 text-white text-[11px] sm:text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{hasUnsavedChanges ? 'Save & Open Chart' : 'Open Chart'}</span>
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{hasUnsavedChanges ? 'Save & Open Chart' : 'Open Chart'}</span>
+              <span className="sm:hidden">{hasUnsavedChanges ? 'Save' : 'Chart'}</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Scrollable Pure Controls Workspace (NO embedded chart, NO video settings) */}
-      <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-3 sm:px-5 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-8">
-        <div className="max-w-[1200px] mx-auto flex flex-col gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden dark-scroll overscroll-none px-2.5 sm:px-5 py-3.5 sm:py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-8">
+        <div className="max-w-[1200px] w-full mx-auto flex flex-col gap-3.5 sm:gap-4 min-w-0">
           {!isSuperAdmin && (
             <div className="rounded-[10px] border border-[#F59E0B]/40 bg-[#2C2214] px-3.5 py-2.5 flex items-start gap-2.5 text-[12px] text-[#FFD89A]">
               <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#FBBF24]" />
@@ -1022,15 +1024,16 @@ export const AdvanceDataDashboard: React.FC<AdvanceDataDashboardProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
-                  src="/otc-pwa-192x192.png?v=1"
-                  alt="OTC DATA"
-                  className="w-12 h-12 rounded-[12px] bg-white border border-white/20 shadow-md"
+                  src="/assets/aistudio/otc_feed_squircle_transparent.png"
+                  alt="OTC Data Feed"
+                  draggable={false}
+                  className="w-12 h-12 object-contain shrink-0"
                 />
                 <div>
                   <h3 className="text-[15px] font-extrabold text-white leading-tight">
-                    Install OTC DATA
+                    Install OTC Data Feed
                   </h3>
-                  <p className="text-[11px] text-[#8E9BB5] mt-0.5">OTC DATA PROGRAMING</p>
+                  <p className="text-[11px] text-[#8E9BB5] mt-0.5">OTC Data Feed</p>
                 </div>
               </div>
               <button

@@ -483,15 +483,15 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
 
   // STATE 4: Authenticated Premium Standalone Admin Dashboard
   return (
-    <div className="fixed inset-0 bg-[#0A0D14] text-white flex flex-col overflow-hidden">
+    <div className="fixed inset-0 w-full max-w-[100vw] h-[100dvh] bg-[#0A0D14] text-white flex flex-col overflow-hidden overscroll-none">
       {AmbientBackdrop}
 
       {/* Sticky Obsidian Command Bar */}
-      <header className="relative z-20 shrink-0 border-b border-white/[0.08] bg-[#0D1220]/85 backdrop-blur-xl px-3.5 sm:px-6 pt-[calc(0.65rem+env(safe-area-inset-top,0px))] pb-2.5">
-        <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-2.5">
+      <header className="relative z-20 shrink-0 border-b border-white/[0.08] bg-[#0D1220]/85 backdrop-blur-xl px-3 sm:px-6 pt-[calc(0.6rem+env(safe-area-inset-top,0px))] pb-2.5 overflow-x-hidden">
+        <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-2 min-w-0">
           {/* Brand + Role */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-[11px] bg-[#1B2139] border border-white/18 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] sm:rounded-[11px] bg-[#1B2139] border border-white/18 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
               <img
                 src="/assets/aistudio/b9bf24571fd8591e915eabdc61aa80af_e303bfc6.jpg"
                 alt="QX Admin"
@@ -499,12 +499,12 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[14px] sm:text-[15px] font-extrabold tracking-[0.03em] text-white leading-none truncate">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className="text-[13.5px] sm:text-[15px] font-extrabold tracking-[0.03em] text-white leading-none truncate">
                   QX ADMIN
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-[2px] rounded-[5px] text-[9.5px] font-extrabold uppercase tracking-[0.05em] border shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-[2px] rounded-[5px] text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-[0.05em] border shrink-0 ${
                     isSuperAdmin
                       ? 'bg-[#0FAF59]/16 border-[#0FAF59]/50 text-[#49EA8F]'
                       : 'bg-[#0095FF]/16 border-[#0095FF]/50 text-[#6BC6FF]'
@@ -515,7 +515,7 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 mt-1">
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#7AD0FF]">
+                <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-[#7AD0FF]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
                   Manual Refresh
                 </span>
@@ -570,78 +570,78 @@ export const AdminDashboardShell: React.FC<AdminDashboardShellProps> = ({
       </header>
 
       {/* Scrollable Content Frame with Premium KPI Strip + Full VIP Access Workspace */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden overscroll-none">
         {/* Live KPI Strip */}
-        <div className="shrink-0 px-3.5 sm:px-6 pt-3 pb-1">
-          <div className="max-w-[1380px] mx-auto grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-            <div className="rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+        <div className="shrink-0 px-3 sm:px-6 pt-2.5 sm:pt-3 pb-1 overflow-x-hidden">
+          <div className="max-w-[1380px] mx-auto grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 min-w-0">
+            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7D8BA7] truncate">
+                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
                   Total Users
                 </div>
-                <div className="text-[18px] sm:text-[21px] font-extrabold text-white tabular-nums leading-tight mt-0.5">
+                <div className="text-[16px] sm:text-[21px] font-extrabold text-white tabular-nums leading-tight mt-0.5">
                   {usersLoaded ? totalUsersCount : '—'}
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-[10px] bg-[#0095FF]/14 border border-[#0095FF]/35 flex items-center justify-center shrink-0">
-                <Users className="w-4 h-4 text-[#64C4FF]" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0095FF]/14 border border-[#0095FF]/35 flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#64C4FF]" />
               </div>
             </div>
 
-            <div className="rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7D8BA7] truncate">
+                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
                   Online Now
                 </div>
-                <div className="text-[18px] sm:text-[21px] font-extrabold text-[#49EA8F] tabular-nums leading-tight mt-0.5">
+                <div className="text-[16px] sm:text-[21px] font-extrabold text-[#49EA8F] tabular-nums leading-tight mt-0.5">
                   {usersLoaded ? onlineUsersCount : '—'}
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-[10px] bg-[#0FAF59]/14 border border-[#0FAF59]/35 flex items-center justify-center shrink-0">
-                <Activity className="w-4 h-4 text-[#49EA8F]" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#0FAF59]/14 border border-[#0FAF59]/35 flex items-center justify-center shrink-0">
+                <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#49EA8F]" />
               </div>
             </div>
 
-            <div className="rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7D8BA7] truncate">
+                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
                   Pending Deposits
                 </div>
                 <div
-                  className={`text-[18px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
+                  className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
                     depositsLoaded && pendingDepositsCount > 0 ? 'text-[#FCD34D]' : 'text-white'
                   }`}
                 >
                   {depositsLoaded ? pendingDepositsCount : '—'}
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-[10px] bg-[#F59E0B]/14 border border-[#F59E0B]/35 flex items-center justify-center shrink-0">
-                <ArrowDownLeft className="w-4 h-4 text-[#FCD34D]" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#F59E0B]/14 border border-[#F59E0B]/35 flex items-center justify-center shrink-0">
+                <ArrowDownLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D]" />
               </div>
             </div>
 
-            <div className="rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+            <div className="rounded-[11px] sm:rounded-[12px] bg-[#101625]/88 border border-white/[0.07] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] min-w-0">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7D8BA7] truncate">
+                <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.05em] text-[#7D8BA7] truncate">
                   Pending Withdrawals
                 </div>
                 <div
-                  className={`text-[18px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
+                  className={`text-[16px] sm:text-[21px] font-extrabold tabular-nums leading-tight mt-0.5 ${
                     withdrawalsLoaded && pendingWithdrawalsCount > 0 ? 'text-[#FF9B92]' : 'text-white'
                   }`}
                 >
                   {withdrawalsLoaded ? pendingWithdrawalsCount : '—'}
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-[10px] bg-[#EC5543]/14 border border-[#EC5543]/35 flex items-center justify-center shrink-0">
-                <ArrowUpRight className="w-4 h-4 text-[#FF9B92]" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] sm:rounded-[10px] bg-[#EC5543]/14 border border-[#EC5543]/35 flex items-center justify-center shrink-0">
+                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF9B92]" />
               </div>
             </div>
           </div>
         </div>
 
         {/* Workspace Slot (Full VIP Access Control Center / Nested Admin Sub-views) */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden overscroll-none">{children}</div>
       </div>
 
       {InstallGuideModal}

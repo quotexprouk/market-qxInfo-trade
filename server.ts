@@ -1191,7 +1191,6 @@ async function startServer() {
   });
 
   const ADMIN_KEYS = new Set(['qxinfo_admin', 'admin_panel']);
-  const OTC_DATA_KEYS = new Set(['otc_data', 'data_entry']);
   const matchesRouteKeys = (req: Request, keys: Set<string>): boolean => {
     const pathSegs = req.path
       .split('/')
@@ -1211,7 +1210,6 @@ async function startServer() {
     return false;
   };
   const isAdminHtmlRequest = (req: Request): boolean => matchesRouteKeys(req, ADMIN_KEYS);
-  const isOtcDataHtmlRequest = (req: Request): boolean => matchesRouteKeys(req, OTC_DATA_KEYS);
 
   const injectAdminBrandingHtml = (html: string): string =>
     html
@@ -1272,65 +1270,6 @@ async function startServer() {
         '$1/admin-pwa-512x512.png?v=4$2'
       );
 
-  const injectOtcDataBrandingHtml = (html: string): string =>
-    html
-      .replace(
-        /<title>[\s\S]*?<\/title>/i,
-        '<title>OTC DATA PROGRAMING</title>'
-      )
-      .replace(
-        /(<meta\s+name="description"\s+content=")[^"]*(")/i,
-        '$1Standalone OTC Data control and live chart settings dashboard.$2'
-      )
-      .replace(
-        /(<meta\s+name="theme-color"\s+content=")[^"]*(")/i,
-        '$1#161925$2'
-      )
-      .replace(
-        /(<meta\s+name="apple-mobile-web-app-title"\s+content=")[^"]*(")/i,
-        '$1OTC DATA$2'
-      )
-      .replace(
-        /(<link\s+rel="manifest"\s+href=")[^"]*(")/i,
-        '$1/otc-manifest.json?v=1$2'
-      )
-      .replace(
-        /(<link\s+rel="icon"\s+type="image\/png"\s+sizes="32x32"\s+href=")[^"]*(")/i,
-        '$1/otc-favicon-32x32.png?v=1$2'
-      )
-      .replace(
-        /(<link\s+rel="icon"\s+type="image\/png"\s+sizes="64x64"\s+href=")[^"]*(")/i,
-        '$1/otc-favicon-64x64.png?v=1$2'
-      )
-      .replace(
-        /(<link\s+rel="shortcut icon"\s+href=")[^"]*(")/i,
-        '$1/otc-favicon-32x32.png?v=1$2'
-      )
-      .replace(
-        /(<link\s+rel="apple-touch-icon"\s+sizes="180x180"\s+href=")[^"]*(")/i,
-        '$1/otc-apple-touch-icon.png?v=1$2'
-      )
-      .replace(
-        /(<link\s+rel="apple-touch-icon-precomposed"\s+sizes="180x180"\s+href=")[^"]*(")/i,
-        '$1/otc-apple-touch-icon.png?v=1$2'
-      )
-      .replace(
-        /(<meta\s+property="og:title"\s+content=")[^"]*(")/i,
-        '$1OTC DATA PROGRAMING$2'
-      )
-      .replace(
-        /(<meta\s+property="og:description"\s+content=")[^"]*(")/i,
-        '$1Standalone OTC Data control and live chart settings dashboard.$2'
-      )
-      .replace(
-        /(<meta\s+property="og:image"\s+content=")[^"]*(")/i,
-        '$1/otc-pwa-512x512.png?v=1$2'
-      )
-      .replace(
-        /(<meta\s+name="twitter:image"\s+content=")[^"]*(")/i,
-        '$1/otc-pwa-512x512.png?v=1$2'
-      );
-
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -1341,23 +1280,18 @@ async function startServer() {
       if (
         req.method === 'GET' &&
         !req.path.startsWith('/api/') &&
-        (req.headers.accept || '').includes('text/html')
+        (req.headers.accept || '').includes('text/html') &&
+        isAdminHtmlRequest(req)
       ) {
-        const wantsAdmin = isAdminHtmlRequest(req);
-        const wantsOtcData = !wantsAdmin && isOtcDataHtmlRequest(req);
-        if (wantsAdmin || wantsOtcData) {
-          try {
-            const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-            const brandedHtml = wantsAdmin
-              ? injectAdminBrandingHtml(rawHtml)
-              : injectOtcDataBrandingHtml(rawHtml);
-            const transformed = await vite.transformIndexHtml(req.originalUrl, brandedHtml);
-            res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(transformed);
-            return;
-          } catch (err) {
-            next(err);
-            return;
-          }
+        try {
+          const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+          const brandedHtml = injectAdminBrandingHtml(rawHtml);
+          const transformed = await vite.transformIndexHtml(req.originalUrl, brandedHtml);
+          res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(transformed);
+          return;
+        } catch (err) {
+          next(err);
+          return;
         }
       }
       next();
@@ -1368,14 +1302,10 @@ async function startServer() {
     const indexPath = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
     app.get('*', (req: Request, res: Response) => {
-      const wantsAdmin = isAdminHtmlRequest(req);
-      const wantsOtcData = !wantsAdmin && isOtcDataHtmlRequest(req);
-      if (wantsAdmin || wantsOtcData) {
+      if (isAdminHtmlRequest(req)) {
         try {
           const rawHtml = fs.readFileSync(indexPath, 'utf8');
-          const brandedHtml = wantsAdmin
-            ? injectAdminBrandingHtml(rawHtml)
-            : injectOtcDataBrandingHtml(rawHtml);
+          const brandedHtml = injectAdminBrandingHtml(rawHtml);
           res
             .status(200)
             .setHeader('Content-Type', 'text/html; charset=utf-8')

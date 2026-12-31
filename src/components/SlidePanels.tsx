@@ -1293,6 +1293,42 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
           {subMode === 'signals' && (() => {
             const hasAdvChartsAccess = canAccessAdvancedCharts ?? canAccessVipTools;
             const hasVipIndAccess = canAccessVipIndicators ?? canAccessVipTools;
+
+            if (!canAccessVipTools) {
+              // Normal User view: ONLY the red Make a Deposit box at the top — completely clean below
+              return (
+                <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-5 flex flex-col">
+                  <div
+                    role="alert"
+                    className="w-full px-[18px] py-[20px] rounded-[5px] border border-[#743D3F] bg-[#382C37] flex items-start gap-[14px]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-[28px] h-[28px] mt-[2px] rounded-full bg-[#FF6251] text-white flex items-center justify-center shrink-0 text-[16px] font-extrabold leading-none select-none"
+                    >
+                      !
+                    </span>
+                    <div className="flex flex-col items-start min-w-0">
+                      <p className="text-[13.5px] font-medium text-white leading-[1.48]">
+                        To get free access to VIP Indicators and Advance Charts facilities, please
+                        make a deposit first. After your deposit is verified, our team will activate
+                        access for your account from VIP Access.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onOpenDeposit?.()}
+                        className="mt-[12px] text-[14px] font-bold text-[#0FAF59] hover:text-[#16C667] leading-tight transition-colors cursor-pointer text-left"
+                      >
+                        Make a deposit
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            // Admin / Sub-Admin / Super-Admin / Approved VIP User view:
+            // Two buttons on top (OTC DATA FEED & VIP INDICATORS) + Live Chat Telegram anchored at the very bottom.
             return (
             <div className="flex-1 min-h-0 overflow-y-auto dark-scroll px-4 py-5 flex flex-col gap-3">
               <button
@@ -1304,29 +1340,22 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     setSubMode('signals_advance_charts');
                   }
                 }}
-                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0095FF]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
+                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#FF00FF]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <GlossyNeonIcon variant="advanceCharts" size={44} />
+                  <img
+                    src="/assets/aistudio/otc_data_feed_white_icon.png"
+                    alt="OTC DATA FEED"
+                    draggable={false}
+                    className="w-[46px] h-[46px] object-contain shrink-0 pointer-events-none select-none drop-shadow-[0_2px_8px_rgba(125,0,255,0.22)]"
+                  />
                   <div className="min-w-0">
                     <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
-                      ADVANCE CHARTS
+                      OTC DATA FEED
                     </div>
-                    {!hasAdvChartsAccess && (
-                      <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
-                        2 candles ahead &bull; Min $500
-                      </div>
-                    )}
                   </div>
                 </div>
-                {hasAdvChartsAccess ? (
-                  <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#7AC7FF] transition-colors shrink-0" />
-                ) : (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#7D859F]" />
-                    <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#7AC7FF] transition-colors" />
-                  </div>
-                )}
+                <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#FF7AFF] transition-colors shrink-0" />
               </button>
 
               <button
@@ -1338,59 +1367,65 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
                     setSubMode('signals_vip_indicators');
                   }
                 }}
-                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#0FAF59]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
+                className="group w-full min-h-[76px] px-4 py-3.5 rounded-[10px] bg-[#24293B] border border-[#343B52] hover:bg-[#2A3147] hover:border-[#FF00FF]/70 flex items-center justify-between gap-3 transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <GlossyNeonIcon variant="vipIndicators" size={44} />
+                  <svg
+                    viewBox="0 0 100 100"
+                    fill="none"
+                    aria-hidden="true"
+                    className="w-[46px] h-[46px] shrink-0 pointer-events-none select-none drop-shadow-[0_2px_8px_rgba(125,0,255,0.22)]"
+                  >
+                    <defs>
+                      <linearGradient id="qxVipSquircleGrad" x1="12" y1="44" x2="88" y2="26" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stopColor="#F500FF" />
+                        <stop offset="50%" stopColor="#7A00FF" />
+                        <stop offset="100%" stopColor="#00A6FF" />
+                      </linearGradient>
+                    </defs>
+                    {/* Pure white rounded squircle matching uploaded OTC icon */}
+                    <rect x="0" y="0" width="100" height="100" rx="28" fill="#FFFFFF" />
+                    {/* Bold rounded UP arrow (left) */}
+                    <path
+                      d="M35 58V22M21 36L35 20L49 36"
+                      stroke="url(#qxVipSquircleGrad)"
+                      strokeWidth="9.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {/* Bold rounded DOWN arrow (right) */}
+                    <path
+                      d="M65 20V56M51 42L65 58L79 42"
+                      stroke="url(#qxVipSquircleGrad)"
+                      strokeWidth="9.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {/* Bold geometric VIP text matching OTC weight & purple color */}
+                    <text
+                      x="50"
+                      y="86"
+                      textAnchor="middle"
+                      fill="#6200EA"
+                      fontSize="24"
+                      fontWeight="900"
+                      letterSpacing="1.6"
+                      fontFamily="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif"
+                    >
+                      VIP
+                    </text>
+                  </svg>
                   <div className="min-w-0">
                     <div className="text-[13.5px] font-extrabold text-white tracking-[0.03em] truncate">
                       VIP INDICATORS
                     </div>
-                    {!hasVipIndAccess && (
-                      <div className="text-[11px] text-[#8E96B0] truncate mt-0.5">
-                        BUY / SELL signals &bull; Min $300
-                      </div>
-                    )}
                   </div>
                 </div>
-                {hasVipIndAccess ? (
-                  <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#2CE07F] transition-colors shrink-0" />
-                ) : (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#7D859F]" />
-                    <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#2CE07F] transition-colors" />
-                  </div>
-                )}
+                <ArrowRight className="w-4 h-4 text-[#7D859F] group-hover:text-[#FF7AFF] transition-colors shrink-0" />
               </button>
 
-              <div
-                role="alert"
-                className="mt-2 w-full px-[18px] py-[20px] rounded-[5px] border border-[#743D3F] bg-[#382C37] flex items-start gap-[14px]"
-              >
-                <span
-                  aria-hidden="true"
-                  className="w-[28px] h-[28px] mt-[2px] rounded-full bg-[#FF6251] text-white flex items-center justify-center shrink-0 text-[16px] font-extrabold leading-none select-none"
-                >
-                  !
-                </span>
-                <div className="flex flex-col items-start min-w-0">
-                  <p className="text-[13.5px] font-medium text-white leading-[1.48]">
-                    To get free access to VIP Indicators and Advance Charts facilities, please
-                    make a deposit first. After your deposit is verified, our team will activate
-                    access for your account from VIP Access.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onOpenDeposit?.()}
-                    className="mt-[12px] text-[14px] font-bold text-[#0FAF59] hover:text-[#16C667] leading-tight transition-colors cursor-pointer text-left"
-                  >
-                    Make a deposit
-                  </button>
-                </div>
-              </div>
-
-              {/* Live Chat + Soft Glowing Telegram Logo right under the red Make Deposit box */}
-              <div className="mt-1 pt-2 px-1 overflow-visible flex items-center justify-end gap-3">
+              {/* Live Chat + Soft Glowing Telegram Logo anchored at the bottom */}
+              <div className="mt-auto pt-4 pb-1 px-1 overflow-visible flex items-center justify-end gap-3 shrink-0">
                 <div className="qx-live-chat-nudge-120 flex items-center gap-1.5 pointer-events-none select-none">
                   <img
                     src="/assets/aistudio/5d4934c5cf824ede17dd91b5ee9ce382__1__7afb9c35.jpg"
@@ -1864,64 +1899,6 @@ export const MoreSlidePanel: React.FC<MoreSlidePanelProps> = ({
             </div>
           )}
 
-          {/* Bottom Try Demo Signal Button (visible on Signals main page) */}
-          {subMode === 'signals' && (
-            <div className="shrink-0 px-4 pt-2 pb-5 flex flex-col gap-2">
-              {demoSignalNotice && (
-                <div
-                  role="alert"
-                  className="w-full px-3 py-2 rounded-[8px] bg-[#3A2226] border border-[#EC5543]/55 text-[#FF9B92] text-[12px] font-bold text-center"
-                >
-                  {demoSignalNotice}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (demoSignalStatus === 'used') {
-                    setDemoSignalNotice('You have already used.');
-                    return;
-                  }
-                  setDemoSignalNotice(null);
-                  const res = onTryDemoSignal?.();
-                  if (res && !res.ok) {
-                    setDemoSignalNotice(res.message || 'You have already used.');
-                  }
-                }}
-                className={`w-full h-[50px] px-4 rounded-[10px] border flex items-center justify-center gap-2.5 text-[13.5px] font-extrabold tracking-[0.02em] transition-all cursor-pointer ${
-                  demoSignalStatus === 'used'
-                    ? 'bg-[#232838] border-[#343C54] text-[#8E96B0] hover:bg-[#282E40]'
-                    : demoSignalStatus === 'active'
-                    ? 'bg-[#0FAF59]/20 border-[#0FAF59]/75 text-[#2CE07F] hover:bg-[#0FAF59]/28'
-                    : 'bg-[#0088FF] hover:bg-[#1996FF] border-[#39A6FF]/70 text-white shadow-[0_8px_22px_rgba(0,136,255,0.28)]'
-                }`}
-              >
-                {demoSignalStatus === 'used' ? (
-                  <>
-                    <GlossyNeonIcon variant="demoSignalLocked" size={30} />
-                    <span>Try Demo Signal</span>
-                  </>
-                ) : demoSignalStatus === 'active' ? (
-                  <>
-                    <GlossyNeonIcon variant="demoSignalActive" size={30} />
-                    <span>Demo Signal Active</span>
-                    <span className="ml-1 text-[11.5px] font-bold tabular-nums opacity-90">
-                      ({Math.floor(Math.max(0, demoSignalRemainingMs) / 60000)}:
-                      {String(Math.floor((Math.max(0, demoSignalRemainingMs) % 60000) / 1000)).padStart(2, '0')})
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <GlossyNeonIcon variant="demoSignal" size={30} />
-                    <span>Try Demo Signal</span>
-                    <span className="ml-1 text-[11px] font-bold text-white/80">
-                      (15 min)
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
-          )}
         </>
       )}
 

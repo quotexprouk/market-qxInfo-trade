@@ -16,6 +16,10 @@ import {
   AdminIndicatorSettings,
   loadAdminChartsSettings,
   loadAdminIndicatorSettings,
+  normalizeAdminChartsSettings,
+  normalizeAdminIndicatorSettings,
+  saveAdminChartsSettings,
+  saveAdminIndicatorSettings,
   subscribeAdminPlatformSettings,
 } from './utils/adminPlatformSettings';
 import {
@@ -23,14 +27,8 @@ import {
   getMatchedAdminKey,
   type AdminAccessKey,
 } from './utils/adminRoute';
-import {
-  applyOtcDataDocumentBranding,
-  getMatchedOtcDataKey,
-  type OtcDataAccessKey,
-} from './utils/otcDataRoute';
 import { installBackNavigationGuard, useBackHandler } from './utils/backNavigation';
 import { AdminDashboardShell } from './components/AdminDashboardShell';
-import { AdvanceDataDashboard } from './components/AdvanceDataDashboard';
 import { getCurrencyConfig, getExchangeRate } from './data/currencies';
 import {
   AccountMode,
@@ -237,6 +235,14 @@ import {
   fetchAdminVerifiedDocumentVaultOnce,
   fetchAdvancedChartsConfigOnce,
   CloudAdvancedChartsConfig,
+  CloudChartsPlatformConfig,
+  CloudIndicatorPlatformConfig,
+  fetchChartsPlatformConfigOnce,
+  fetchIndicatorPlatformConfigOnce,
+  saveChartsPlatformConfig,
+  saveIndicatorPlatformConfig,
+  subscribeChartsPlatformConfig,
+  subscribeIndicatorPlatformConfig,
   fetchGlobalNotificationsOnce,
   fetchSuperAdminPendingDepositsOnce,
   fetchSuperAdminPendingWithdrawalsOnce,
@@ -1365,22 +1371,18 @@ function AppWorkspace() {
   const [adminRouteKey, setAdminRouteKey] = useState<AdminAccessKey | null>(() =>
     getMatchedAdminKey()
   );
-  const [otcDataRouteKey, setOtcDataRouteKey] = useState<OtcDataAccessKey | null>(() =>
-    getMatchedOtcDataKey()
-  );
   const isAdminAppMode = adminRouteKey !== null;
-  const isOtcDataAppMode = !isAdminAppMode && otcDataRouteKey !== null;
   const [brokerMaintenanceCfg, setBrokerMaintenanceCfg] = useState<CloudBrokerMaintenanceConfig>(
     () => getBrokerMaintenanceConfig()
   );
   const [bannerDismissedText, setBannerDismissedText] = useState<string>('');
   useEffect(() => {
-    // Do NOT trigger automatic Broker Maintenance Firestore reads on Admin Panel / OTC Data routes.
-    if (isAdminAppMode || isOtcDataAppMode) return;
+    // Do NOT trigger automatic Broker Maintenance Firestore reads on Admin Panel routes.
+    if (isAdminAppMode) return;
     return subscribeBrokerMaintenanceState((next) => {
       setBrokerMaintenanceCfg(next);
     });
-  }, [isAdminAppMode, isOtcDataAppMode]);
+  }, [isAdminAppMode]);
   const [authResolved, setAuthResolved] = useState<boolean>(false);
   const [adminCheckResolved, setAdminCheckResolved] = useState<boolean>(false);
   const [adminSubView, setAdminSubView] = useState<'dashboard' | 'vipMembers' | 'advancedCharts'>(
@@ -1390,7 +1392,6 @@ function AppWorkspace() {
   useEffect(() => {
     const syncRoute = () => {
       setAdminRouteKey(getMatchedAdminKey());
-      setOtcDataRouteKey(getMatchedOtcDataKey());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -1405,14 +1406,8 @@ function AppWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (isAdminAppMode) {
-      applyAdminDocumentBranding(true, adminRouteKey);
-    } else if (isOtcDataAppMode) {
-      applyOtcDataDocumentBranding(true, otcDataRouteKey);
-    } else {
-      applyAdminDocumentBranding(false, null);
-    }
-  }, [isAdminAppMode, adminRouteKey, isOtcDataAppMode, otcDataRouteKey]);
+    applyAdminDocumentBranding(isAdminAppMode, adminRouteKey);
+  }, [isAdminAppMode, adminRouteKey]);
 
   // Unified single-step hardware/browser Back button support across Website & Admin Panel
   const sidebarHistoryRef = useRef<SidebarSection[]>([]);
@@ -1547,6 +1542,9 @@ function AppWorkspace() {
   const [adminIndicatorSettings, setAdminIndicatorSettings] = useState<AdminIndicatorSettings>(() =>
     loadAdminIndicatorSettings()
   );
+  const [adminChartsLoading, setAdminChartsLoading] = useState<boolean>(false);
+  const [adminIndicatorLoading, setAdminIndicatorLoading] = useState<boolean>(false);
+  const [chartsNoticeDismissedText, setChartsNoticeDismissedText] = useState<string>('');
   const lastAppliedChartsAtRef = useRef<number>(adminChartsSettings.updatedAtMs);
   const lastAppliedIndicatorAtRef = useRef<number>(adminIndicatorSettings.updatedAtMs);
   useEffect(() => {
@@ -3586,10 +3584,12 @@ function AppWorkspace() {
     demoBalance,
   };
 
-  // Real-time cloud wallet listener for the currently signed-in Google user (cross-device / cross-IP)
+  // Real-time cloud wallet listener for the currently signed-in Google user (skipped in standalone Admin Dashboard)
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) {
-      setActiveCloudAccountUid(null);
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) {
+      if (!authUid || !auth.currentUser?.emailVerified) {
+        setActiveCloudAccountUid(null);
+      }
       return;
     }
     try {
@@ -4467,6 +4467,158 @@ function AppWorkspace() {
     }
   }, [authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
 
+  const applyCloudIndicatorSettings = useCallback(
+    (cloudCfg: CloudIndicatorPlatformConfig | null) => {
+      if (!cloudCfg) return;
+      const normalized = normalizeAdminIndicatorSettings(cloudCfg);
+      const saved = saveAdminIndicatorSettings(normalized);
+      setAdminIndicatorSettings(saved);
+    },
+    []
+  );
+
+  const applyCloudChartsSettings = useCallback(
+    (cloudCfg: CloudChartsPlatformConfig | null) => {
+      if (!cloudCfg) return;
+      const normalized = normalizeAdminChartsSettings({
+        ...cloudCfg,
+        defaultTimeframe: cloudCfg.defaultTimeframe as TimeframeKey,
+      });
+      const saved = saveAdminChartsSettings(normalized);
+      setAdminChartsSettings(saved);
+    },
+    []
+  );
+
+  const handleRefreshAdminIndicatorSettings = useCallback(async () => {
+    setAdminIndicatorLoading(true);
+    try {
+      const cfg = await fetchIndicatorPlatformConfigOnce();
+      applyCloudIndicatorSettings(cfg);
+    } catch {
+      // Gracefully keep localStorage cache
+    } finally {
+      setAdminIndicatorLoading(false);
+    }
+  }, [applyCloudIndicatorSettings]);
+
+  const handleRefreshAdminChartsSettings = useCallback(async () => {
+    setAdminChartsLoading(true);
+    try {
+      const cfg = await fetchChartsPlatformConfigOnce();
+      applyCloudChartsSettings(cfg);
+    } catch {
+      // Gracefully keep localStorage cache
+    } finally {
+      setAdminChartsLoading(false);
+    }
+  }, [applyCloudChartsSettings]);
+
+  const handleSaveAdminIndicatorSettings = useCallback(
+    async (
+      nextCfg: AdminIndicatorSettings
+    ): Promise<{ ok: boolean; syncedCloud: boolean; message: string }> => {
+      const normalized = saveAdminIndicatorSettings({
+        ...nextCfg,
+        updatedAtMs: Date.now(),
+      });
+      setAdminIndicatorSettings(normalized);
+      if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          message: 'Only verified Super Admin accounts can publish Indicators Setting live.',
+        };
+      }
+      try {
+        await saveIndicatorPlatformConfig({
+          globalEnabled: normalized.globalEnabled,
+          defaultSpacingMode: normalized.defaultSpacingMode,
+          defaultTimingMode: normalized.defaultTimingMode,
+          defaultStrengthMode: normalized.defaultStrengthMode,
+          soundAlertDefault: normalized.soundAlertDefault,
+          showDirectionTextDefault: normalized.showDirectionTextDefault,
+          allowUserControls: normalized.allowUserControls,
+          forceSyncDefaults: normalized.forceSyncDefaults,
+          hideDojiSignals: normalized.hideDojiSignals,
+          showLiveSignalBanner: normalized.showLiveSignalBanner,
+          openAccessMode: normalized.openAccessMode,
+          maintenanceHeadline: normalized.maintenanceHeadline,
+          maintenanceMessage: normalized.maintenanceMessage,
+        });
+        return {
+          ok: true,
+          syncedCloud: true,
+          message: 'Indicators Setting saved & synced live across all devices.',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Saved locally, but could not sync Indicators Setting to Firestore.',
+        };
+      }
+    },
+    [isSuperAdmin]
+  );
+
+  const handleSaveAdminChartsSettings = useCallback(
+    async (
+      nextCfg: AdminChartsSettings
+    ): Promise<{ ok: boolean; syncedCloud: boolean; message: string }> => {
+      const normalized = saveAdminChartsSettings({
+        ...nextCfg,
+        updatedAtMs: Date.now(),
+      });
+      setAdminChartsSettings(normalized);
+      if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          message: 'Only verified Super Admin accounts can publish Charts Setting live.',
+        };
+      }
+      try {
+        await saveChartsPlatformConfig({
+          tradingEnabled: normalized.tradingEnabled,
+          defaultChartStyle: normalized.defaultChartStyle,
+          defaultTimeframe: normalized.defaultTimeframe,
+          volatilityPreset: normalized.volatilityPreset,
+          disabledPairIds: normalized.disabledPairIds,
+          defaultTradeAmount: normalized.defaultTradeAmount,
+          minTradeAmount: normalized.minTradeAmount,
+          maxTradeAmount: normalized.maxTradeAmount,
+          minAllowedPayoutPct: normalized.minAllowedPayoutPct,
+          allowUserTimeframeChange: normalized.allowUserTimeframeChange,
+          allowUserStyleChange: normalized.allowUserStyleChange,
+          showPayoutBadge: normalized.showPayoutBadge,
+          showCandleTimer: normalized.showCandleTimer,
+          pausedTradeMessage: normalized.pausedTradeMessage,
+          websiteNoticeEnabled: normalized.websiteNoticeEnabled,
+          websiteNoticeText: normalized.websiteNoticeText,
+        });
+        return {
+          ok: true,
+          syncedCloud: true,
+          message: 'Charts Setting saved & synced live across all devices.',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Saved locally, but could not sync Charts Setting to Firestore.',
+        };
+      }
+    },
+    [isSuperAdmin]
+  );
+
   // Clear admin caches cleanly when signing out or losing admin privileges
   useEffect(() => {
     if (!isCloudAdmin || !authUid || !authEmailVerified) {
@@ -4518,9 +4670,9 @@ function AppWorkspace() {
     };
   }, [isAdminAppMode, demoAuthSession]);
 
-  // Advanced Charts live listener on trading app & Advance Data dashboard (Admin Dashboard refreshes manually)
+  // Advanced Charts live listener on trading app & Advance Data dashboard (Admin Dashboard reads lazily on open)
   useEffect(() => {
-    if (isAdminAppMode || !authUid || !authEmailVerified) return;
+    if (isAdminAppMode || activeSidebarSection === 'vipAccess' || !authUid || !authEmailVerified) return;
     const unsubAdv = subscribeAdvancedChartsConfig(
       (cloudCfg) => applyCloudAdvancedChartsConfig(cloudCfg),
       () => {
@@ -4528,7 +4680,28 @@ function AppWorkspace() {
       }
     );
     return () => unsubAdv();
-  }, [isAdminAppMode, authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
+  }, [isAdminAppMode, activeSidebarSection, authUid, authEmailVerified, applyCloudAdvancedChartsConfig]);
+
+  // Live Indicators & Charts Setting listeners on trading app (Admin Panel reads lazily on open — zero auto reads)
+  useEffect(() => {
+    if (isAdminAppMode || activeSidebarSection === 'vipAccess') return;
+    const unsubInd = subscribeIndicatorPlatformConfig(
+      (cloudCfg) => applyCloudIndicatorSettings(cloudCfg),
+      () => {
+        // Gracefully fall back to localStorage if offline or rules pending
+      }
+    );
+    const unsubCharts = subscribeChartsPlatformConfig(
+      (cloudCfg) => applyCloudChartsSettings(cloudCfg),
+      () => {
+        // Gracefully fall back to localStorage if offline or rules pending
+      }
+    );
+    return () => {
+      unsubInd();
+      unsubCharts();
+    };
+  }, [isAdminAppMode, activeSidebarSection, applyCloudIndicatorSettings, applyCloudChartsSettings]);
 
   // Instant same-browser cross-tab sync for Advance Chart ON/OFF & candle offset
   useEffect(() => {
@@ -5471,10 +5644,17 @@ function AppWorkspace() {
     [pairPayoutMap, liveVipBonus]
   );
 
-  const disabledPairSet = useMemo(
-    () => new Set(adminChartsSettings.disabledPairIds),
-    [adminChartsSettings.disabledPairIds]
-  );
+  const disabledPairSet = useMemo(() => {
+    const next = new Set(adminChartsSettings.disabledPairIds);
+    if (adminChartsSettings.minAllowedPayoutPct > 0) {
+      for (const pair of allPairsWithPayouts) {
+        if (pair.payout < adminChartsSettings.minAllowedPayoutPct) {
+          next.add(pair.id);
+        }
+      }
+    }
+    return next;
+  }, [adminChartsSettings.disabledPairIds, adminChartsSettings.minAllowedPayoutPct, allPairsWithPayouts]);
 
   const enabledPairsWithPayouts = useMemo(
     () => allPairsWithPayouts.filter((p) => !disabledPairSet.has(p.id)),
@@ -5924,6 +6104,7 @@ function AppWorkspace() {
   // Apply saved Admin Charts Setting defaults live when updated
   const prevAdminChartStyleRef = useRef<ChartStyle>(adminChartsSettings.defaultChartStyle);
   const prevAdminChartTfRef = useRef<TimeframeKey>(adminChartsSettings.defaultTimeframe);
+  const prevAdminTradeAmountRef = useRef<number>(adminChartsSettings.defaultTradeAmount);
   useEffect(() => {
     if (
       adminChartsSettings.updatedAtMs > 0 &&
@@ -5942,15 +6123,32 @@ function AppWorkspace() {
           handleTimeframeChange(adminChartsSettings.defaultTimeframe);
         }
       }
+      if (adminChartsSettings.defaultTradeAmount !== prevAdminTradeAmountRef.current) {
+        prevAdminTradeAmountRef.current = adminChartsSettings.defaultTradeAmount;
+        setInvestment(
+          Math.max(
+            adminChartsSettings.minTradeAmount,
+            Math.min(adminChartsSettings.maxTradeAmount, adminChartsSettings.defaultTradeAmount)
+          )
+        );
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminChartsSettings.updatedAtMs, adminChartsSettings.defaultChartStyle, adminChartsSettings.defaultTimeframe]);
+  }, [
+    adminChartsSettings.updatedAtMs,
+    adminChartsSettings.defaultChartStyle,
+    adminChartsSettings.defaultTimeframe,
+    adminChartsSettings.defaultTradeAmount,
+    adminChartsSettings.minTradeAmount,
+    adminChartsSettings.maxTradeAmount,
+  ]);
 
   // Apply saved Admin Indicator Setting defaults live when updated
   useEffect(() => {
     if (
       adminIndicatorSettings.updatedAtMs > 0 &&
-      adminIndicatorSettings.updatedAtMs !== lastAppliedIndicatorAtRef.current
+      adminIndicatorSettings.updatedAtMs !== lastAppliedIndicatorAtRef.current &&
+      adminIndicatorSettings.forceSyncDefaults
     ) {
       lastAppliedIndicatorAtRef.current = adminIndicatorSettings.updatedAtMs;
       const nextCfg: VipIndicatorConfig = {
@@ -6049,7 +6247,7 @@ function AppWorkspace() {
   );
 
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
 
     const unsubChartState = subscribeMyCloudChartState(
       authUid,
@@ -6160,7 +6358,7 @@ function AppWorkspace() {
       // Ignore storage error
     }
 
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
     if (cloudChartHydratedForUid !== authUid) return;
 
     const sig = buildChartSyncSignature(timeframe, chartStyle, cleanDrawings, cleanIndicators);
@@ -6245,7 +6443,7 @@ function AppWorkspace() {
   );
 
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
 
     const unsubFinancial = subscribeMyCloudFinancialState(
       authUid,
@@ -6458,7 +6656,7 @@ function AppWorkspace() {
   }, [authUid, authEmailVerified, buildFinancialSyncSig]);
 
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
     if (cloudFinancialHydratedForUid !== authUid) return;
 
     const localWds = loadLocalWithdrawals(activeAccountId);
@@ -7692,7 +7890,8 @@ function AppWorkspace() {
       if (!soundMutedRef.current) playTradeFailSound();
       setTradeErrorToast({
         id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        message: 'Trading is temporarily paused by Admin.',
+        message:
+          adminChartsSettings.pausedTradeMessage || 'Trading is temporarily paused by Admin.',
       });
       return;
     }
@@ -7734,14 +7933,25 @@ function AppWorkspace() {
       return;
     }
 
+    const adminMinAmount = Math.max(1, adminChartsSettings.minTradeAmount || 1);
+    const adminMaxAmount = Math.max(adminMinAmount, adminChartsSettings.maxTradeAmount || 3000);
+    if (rawStake < adminMinAmount) {
+      if (!soundMutedRef.current) playTradeFailSound();
+      setTradeErrorToast({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        message: `Min amount: ${currencyCfg.symbol}${adminMinAmount}`,
+      });
+      return;
+    }
+
     if (
-      (investPercentMode && investPercent === 100 && currentBal >= 3000) ||
-      rawStake > 3000
+      (investPercentMode && investPercent === 100 && currentBal >= adminMaxAmount) ||
+      rawStake > adminMaxAmount
     ) {
       if (!soundMutedRef.current) playTradeFailSound();
       setTradeErrorToast({
         id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        message: `Max amount: ${currencyCfg.symbol}3000`,
+        message: `Max amount: ${currencyCfg.symbol}${adminMaxAmount}`,
       });
       return;
     }
@@ -8522,9 +8732,9 @@ function AppWorkspace() {
     [trades]
   );
 
-  // Debounced sync of settled liveBalance & demoBalance back to cloud wallet when signed in with Google
+  // Debounced sync of settled liveBalance & demoBalance back to cloud wallet (skipped in Admin Panel)
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
     if (!demoAuthSession?.userId || activeManagedUserId === 'current-session-user') return;
     if (cloudWalletHydratedForUid !== authUid) return;
     if (hasOpenLiveTrade || pendingLivePayoutCountRef.current > 0) return;
@@ -8572,7 +8782,7 @@ function AppWorkspace() {
 
   // Debounced cross-device sync of Trade History (Analytics & Leaderboard source), Demo/Live Balance, Currency & Mode
   useEffect(() => {
-    if (!authUid || !auth.currentUser?.emailVerified) return;
+    if (isAdminAppMode || !authUid || !auth.currentUser?.emailVerified) return;
     if (cloudTradesHydratedForUid !== authUid) return;
 
     const realTrades = pruneExpiredTrades(
@@ -9351,15 +9561,26 @@ function AppWorkspace() {
       return;
     }
     if (sec === 'vipIndicators') {
-      if (adminGrantedVipIndicators) {
+      // When Indicators Setting is turned OFF globally, send non-admin users straight to the live Under Maintenance screen
+      if (!adminIndicatorSettings.globalEnabled && !isAnyAdmin) {
+        setVipIndicatorsGateOpen(false);
+        if (activeSidebarSection !== 'vipIndicators') {
+          triggerLoading(140);
+        }
+        setActiveSidebarSection('vipIndicators');
+        return;
+      }
+      if (adminGrantedVipIndicators || adminIndicatorSettings.openAccessMode) {
         if (!vipIndicatorsSession || (isAnyAdmin && vipIndicatorsSession.mode !== 'admin')) {
           const adminSession: VipIndicatorsSession = {
             verified: true,
-            mode: 'admin',
+            mode: isAnyAdmin ? 'admin' : 'admin',
             licenseKey: isSuperAdmin
               ? 'SUPER-ADMIN'
               : isCloudAdmin
               ? 'SUB-ADMIN'
+              : adminIndicatorSettings.openAccessMode && !adminGrantedVipIndicators
+              ? 'OPEN-ACCESS'
               : 'ADMIN-GRANTED',
             verifiedAt: Date.now(),
           };
@@ -9397,15 +9618,6 @@ function AppWorkspace() {
         return;
       }
       setAdminSubView('dashboard');
-      return;
-    }
-    if (sec === 'advanceControl') {
-      try {
-        window.history.pushState({}, '', '/otc_data');
-      } catch {
-        // ignore history errors
-      }
-      setOtcDataRouteKey('otc_data');
       return;
     }
     if (sec === 'advancedCharts') {
@@ -9628,7 +9840,6 @@ function AppWorkspace() {
     activeSidebarSection === 'trades' ||
     activeSidebarSection === 'vipIndicators' ||
     activeSidebarSection === 'advancedCharts' ||
-    activeSidebarSection === 'advanceControl' ||
     activeSidebarSection === 'vipMembers' ||
     activeSidebarSection === 'vipAccess';
 
@@ -9696,6 +9907,14 @@ function AppWorkspace() {
                   adminNotifsLoading={adminNotifsLoading}
                   onRefreshAdvancedChartsConfig={handleRefreshAdvancedChartsConfig}
                   adminAdvChartsLoading={adminAdvChartsLoading}
+                  adminIndicatorSettingsProp={adminIndicatorSettings}
+                  onSaveAdminIndicatorSettings={handleSaveAdminIndicatorSettings}
+                  onRefreshAdminIndicatorSettings={handleRefreshAdminIndicatorSettings}
+                  adminIndicatorLoading={adminIndicatorLoading}
+                  adminChartsSettingsProp={adminChartsSettings}
+                  onSaveAdminChartsSettings={handleSaveAdminChartsSettings}
+                  onRefreshAdminChartsSettings={handleRefreshAdminChartsSettings}
+                  adminChartsLoading={adminChartsLoading}
                   onReviewDeposit={async (req, nextStatus: DepositRequestStatus, options) => {
                     if (!isSuperAdmin || !auth.currentUser?.emailVerified) {
                       return {
@@ -10826,46 +11045,6 @@ function AppWorkspace() {
     );
   };
 
-  if (isOtcDataAppMode && otcDataRouteKey) {
-    return (
-      <AdvanceDataDashboard
-        isStandaloneApp
-        matchedRouteKey={otcDataRouteKey}
-        authEmail={authEmail}
-        isSuperAdmin={isSuperAdmin}
-        superAdminEmail={CLOUD_ADMIN_EMAIL}
-        config={advancedChartsConfig}
-        allPairs={allPairsWithPayouts}
-        currencySymbol={currencyCfg.symbol}
-        utcNowMs={utcNowMs}
-        loadingConfig={adminAdvChartsLoading}
-        onRefreshConfig={handleRefreshAdvancedChartsConfig}
-        onSaveConfig={handleSaveAdvancedChartsConfig}
-        onBackToSignals={() => {
-          try {
-            window.history.pushState({}, '', '/');
-          } catch {
-            // ignore history errors
-          }
-          setOtcDataRouteKey(null);
-          setActiveSidebarSection('trade');
-        }}
-        onBackToTrade={() => {
-          try {
-            window.history.pushState({}, '', '/');
-          } catch {
-            // ignore history errors
-          }
-          setOtcDataRouteKey(null);
-          if (advancedChartsConfig.enabled) {
-            setMiniAdvanceChartOpen(true);
-          }
-          setActiveSidebarSection('trade');
-        }}
-      />
-    );
-  }
-
   if (isAdminAppMode && adminRouteKey) {
     const adminPendingDepositsCount = adminDepositRequests.filter((d) => d.status === 'pending').length;
     const adminPendingWithdrawalsCount = adminWithdrawalRequests.filter((w) => w.status === 'pending').length;
@@ -10946,6 +11125,24 @@ function AppWorkspace() {
             accessExpiresAtMs={0}
             utcNowMs={utcNowMs}
             isOpenOnMainChart={miniAdvanceChartOpen}
+            onToggleMainChartOverlay={(enabled, style) => {
+              setMiniAdvanceChartStyle(style);
+              setMiniAdvanceChartOpen(enabled);
+              try {
+                window.localStorage.setItem('qx_mini_advance_chart_open_v1', enabled ? '1' : '0');
+                window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                if (enabled) {
+                  window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+                } else {
+                  window.localStorage.setItem(
+                    'qx_mini_advance_chart_dismissed_at_v1',
+                    String(advancedChartsConfig.updatedAtMs || 0)
+                  );
+                }
+              } catch {
+                // Ignore storage error
+              }
+            }}
             onOpenInMainChart={(style) => {
               setMiniAdvanceChartStyle(style);
               setMiniAdvanceChartOpen(true);
@@ -11032,6 +11229,26 @@ function AppWorkspace() {
               onClick={() => setBannerDismissedText(brokerMaintenanceCfg.bannerNoticeText.trim())}
               aria-label="Dismiss notice"
               className="text-[#9EC6F0] hover:text-white cursor-pointer shrink-0 p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      {/* Live Website Notice Banner (controlled from Admin Dashboard -> Charts Setting) */}
+      {fullscreenMode !== 'viewport' &&
+        adminChartsSettings.websiteNoticeEnabled &&
+        adminChartsSettings.websiteNoticeText.trim() &&
+        chartsNoticeDismissedText !== adminChartsSettings.websiteNoticeText.trim() && (
+          <div className="shrink-0 z-[59] bg-gradient-to-r from-[#2D220E] via-[#3F2E10] to-[#2D220E] border-b border-[#F59E0B]/45 px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px] sm:text-[12px] font-semibold text-[#FEF3C7]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-2 w-2 rounded-full bg-[#FBBF24] shrink-0 animate-pulse" />
+              <span className="truncate">{adminChartsSettings.websiteNoticeText.trim()}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChartsNoticeDismissedText(adminChartsSettings.websiteNoticeText.trim())}
+              aria-label="Dismiss website notice"
+              className="text-[#FCD34D] hover:text-white cursor-pointer shrink-0 p-0.5"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -11319,16 +11536,26 @@ function AppWorkspace() {
               setMoreInitialSubMode('menu');
               handleSidebarSelect('joinus');
             }}
-            canAccessVipTools={isAnyAdmin}
+            canAccessVipTools={isAnyAdmin || effectiveAdvancedChartsAllowed || adminGrantedVipIndicators}
             canAccessAdvancedCharts={effectiveAdvancedChartsAllowed}
-            canAccessVipIndicators={effectiveVipIndicatorsAllowed}
+            canAccessVipIndicators={
+              effectiveVipIndicatorsAllowed ||
+              (!adminIndicatorSettings.globalEnabled && !isAnyAdmin) ||
+              adminIndicatorSettings.openAccessMode
+            }
             onOpenAdvancedCharts={() => {
               if (!effectiveAdvancedChartsAllowed) return;
               setMoreInitialSubMode('menu');
               handleSidebarSelect('advancedCharts');
             }}
             onOpenVipIndicators={() => {
-              if (!effectiveVipIndicatorsAllowed) return;
+              if (
+                !effectiveVipIndicatorsAllowed &&
+                !(!adminIndicatorSettings.globalEnabled && !isAnyAdmin) &&
+                !adminIndicatorSettings.openAccessMode
+              ) {
+                return;
+              }
               setVipIndicatorsFromSignals(true);
               setMoreInitialSubMode('menu');
               handleSidebarSelect('vipIndicators');
@@ -11737,6 +11964,27 @@ function AppWorkspace() {
                   accessExpiresAtMs={myAdvancedChartsExpiresAtMs}
                   utcNowMs={utcNowMs}
                   isOpenOnMainChart={miniAdvanceChartOpen}
+                  onToggleMainChartOverlay={(enabled, style) => {
+                    setMiniAdvanceChartStyle(style);
+                    setMiniAdvanceChartOpen(enabled);
+                    try {
+                      window.localStorage.setItem(
+                        'qx_mini_advance_chart_open_v1',
+                        enabled ? '1' : '0'
+                      );
+                      window.localStorage.setItem('qx_mini_advance_chart_style_v1', style);
+                      if (enabled) {
+                        window.localStorage.removeItem('qx_mini_advance_chart_dismissed_at_v1');
+                      } else {
+                        window.localStorage.setItem(
+                          'qx_mini_advance_chart_dismissed_at_v1',
+                          String(advancedChartsConfig.updatedAtMs || 0)
+                        );
+                      }
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }}
                   onOpenInMainChart={(style) => {
                     setMiniAdvanceChartStyle(style);
                     setMiniAdvanceChartOpen(true);
@@ -11753,39 +12001,23 @@ function AppWorkspace() {
                 />
               )}
 
-              {activeSidebarSection === 'advanceControl' && (
-                <AdvanceDataDashboard
-                  authEmail={authEmail}
-                  isSuperAdmin={isSuperAdmin}
-                  superAdminEmail={CLOUD_ADMIN_EMAIL}
-                  config={advancedChartsConfig}
-                  allPairs={allPairsWithPayouts}
-                  currencySymbol={currencyCfg.symbol}
-                  utcNowMs={utcNowMs}
-                  loadingConfig={adminAdvChartsLoading}
-                  onRefreshConfig={handleRefreshAdvancedChartsConfig}
-                  onSaveConfig={handleSaveAdvancedChartsConfig}
-                  onBackToSignals={() => {
-                    setMoreInitialSubMode('signals');
-                    handleSidebarSelect('more');
-                  }}
-                  onBackToTrade={() => {
-                    if (advancedChartsConfig.enabled) {
-                      setMiniAdvanceChartOpen(true);
-                    }
-                    handleSidebarSelect('trade');
-                  }}
-                />
-              )}
-
-              {activeSidebarSection === 'vipIndicators' && effectiveVipIndicatorsAllowed && (
+              {activeSidebarSection === 'vipIndicators' &&
+                (effectiveVipIndicatorsAllowed ||
+                  (!adminIndicatorSettings.globalEnabled && !isAnyAdmin) ||
+                  adminIndicatorSettings.openAccessMode) && (
                 <VipIndicatorsPage
                   accountEmail={activeAccountEmail}
                   accountId={activeAccountId}
                   profile={accountProfile}
                   licenseKey={
                     vipIndicatorsSession?.licenseKey ??
-                    (isSuperAdmin ? 'SUPER-ADMIN' : isCloudAdmin ? 'SUB-ADMIN' : 'ADMIN-GRANTED')
+                    (isSuperAdmin
+                      ? 'SUPER-ADMIN'
+                      : isCloudAdmin
+                      ? 'SUB-ADMIN'
+                      : adminIndicatorSettings.openAccessMode && !adminGrantedVipIndicators
+                      ? 'OPEN-ACCESS'
+                      : 'ADMIN-GRANTED')
                   }
                   accessMode={vipIndicatorsSession?.mode ?? 'admin'}
                   demoExpiresAtMs={vipIndicatorsSession?.expiresAtMs ?? null}
@@ -11795,9 +12027,16 @@ function AppWorkspace() {
                   latestActiveSignal={
                     (candleSignalsMap[activePair.id] ?? [])
                       .filter((s) => !s.isHistorical)
+                      .filter((s) => !adminIndicatorSettings.hideDojiSignals || s.strength !== 'doji')
                       .slice(-1)[0] ?? null
                   }
                   utcNowMs={utcNowMs}
+                  globalEnabled={adminIndicatorSettings.globalEnabled}
+                  isAdmin={isAnyAdmin}
+                  maintenanceHeadline={adminIndicatorSettings.maintenanceHeadline}
+                  maintenanceMessage={adminIndicatorSettings.maintenanceMessage}
+                  allowUserControls={adminIndicatorSettings.allowUserControls}
+                  showLiveSignalBanner={adminIndicatorSettings.showLiveSignalBanner}
                   onSaveConfig={(nextCfg) => {
                     if (nextCfg.enabled && nextCfg.soundAlert) {
                       getOrUnlockVipAudioContext();
@@ -12073,12 +12312,15 @@ function AppWorkspace() {
                 ...vipIndicatorConfig,
                 enabled:
                   vipIndicatorConfig.enabled &&
-                  effectiveVipIndicatorsAllowed &&
+                  (effectiveVipIndicatorsAllowed || adminIndicatorSettings.openAccessMode) &&
                   adminIndicatorSettings.globalEnabled,
               }}
               candleSignals={
-                effectiveVipIndicatorsAllowed && adminIndicatorSettings.globalEnabled
-                  ? candleSignalsMap[activePair.id] ?? []
+                (effectiveVipIndicatorsAllowed || adminIndicatorSettings.openAccessMode) &&
+                adminIndicatorSettings.globalEnabled
+                  ? (candleSignalsMap[activePair.id] ?? []).filter(
+                      (s) => !adminIndicatorSettings.hideDojiSignals || s.strength !== 'doji'
+                    )
                   : []
               }
               hoveredTradeDirection={hoveredTradeDirection}
@@ -12108,7 +12350,8 @@ function AppWorkspace() {
                   </span>
                 </div>
               )}
-            {miniAdvanceChartOpen &&
+            {activeSidebarSection === 'trade' &&
+              miniAdvanceChartOpen &&
               advancedChartsConfig.enabled &&
               effectiveAdvancedChartsAllowed && (
                 <MiniAdvanceChartOverlay
@@ -12125,12 +12368,9 @@ function AppWorkspace() {
                   utcNowMs={utcNowMs}
                   userLabel={authEmail ? authEmail.split('@')[0] : undefined}
                   onOpenControlSettings={() => {
-                    try {
-                      window.history.pushState({}, '', '/otc_data');
-                    } catch {
-                      // ignore history errors
-                    }
-                    setOtcDataRouteKey('otc_data');
+                    if (!effectiveAdvancedChartsAllowed) return;
+                    setMoreInitialSubMode('menu');
+                    handleSidebarSelect('advancedCharts');
                   }}
                   onClose={() => {
                     setMiniAdvanceChartOpen(false);
@@ -12473,7 +12713,6 @@ function AppWorkspace() {
               activeSidebarSection === 'vipMembers' ||
               activeSidebarSection === 'vipIndicators' ||
               activeSidebarSection === 'advancedCharts' ||
-              activeSidebarSection === 'advanceControl' ||
               activeSidebarSection === 'vipAccess'
             ) {
               setActiveSidebarSection('trade');
